@@ -38,11 +38,11 @@ namespace
 		return FVector(Box.size.z, Box.size.x, Box.size.y) * 50.0;
 	}
 
-	UStaticMesh* CarMesh(const FString& Name)
+	UStaticMesh* CarMesh(const FString& Name, bool bNeeded = true)
 	{
 		const FString Path = FString::Printf(TEXT("/Game/Art/Cars/%s.%s"), *Name, *Name);
-		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path);
-		if (!Mesh)
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!Mesh && bNeeded)
 		{
 			UE_LOG(LogDemolitionHill, Warning, TEXT("No car mesh %s: run Scripts/import_art.py"), *Path);
 		}
@@ -95,9 +95,12 @@ void ADHCar::Setup(const ADHTrack* Track, int32 Style, EDHDriver Driving)
 	Chassis = dh::port::Chassis(Spec.params);
 	Who = Driving;
 	Style_ = Style;
+	// Some cars come with wheels of their own.
+	UStaticMesh* Own = CarMesh(FString(UTF8_TO_TCHAR(Spec.name)) + TEXT("_Wheel"), false);
+	bWheelsFaceOut = Own != nullptr;
 	for (UStaticMeshComponent* Wheel : Wheels)
 	{
-		Wheel->SetStaticMesh(CarMesh(TEXT("Wheel")));
+		Wheel->SetStaticMesh(Own ? Own : CarMesh(TEXT("Wheel")));
 	}
 }
 
@@ -458,7 +461,9 @@ void ADHCar::PlaceWheels()
 	}
 	for (int32 i = 0; i < Wheels.Num(); ++i)
 	{
-		Wheels[i]->SetRelativeLocationAndRotation(Now[i].GetLocation(), Now[i].GetRotation() * MeshTurn);
+		// Left ones are first and third; such a wheel is made for the right.
+		const bool bTurned = bWheelsFaceOut && i % 2 == 0;
+		Wheels[i]->SetRelativeLocationAndRotation(Now[i].GetLocation(), Now[i].GetRotation() * (bTurned ? MeshTurn.Inverse() : MeshTurn));
 	}
 }
 

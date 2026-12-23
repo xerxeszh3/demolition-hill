@@ -126,6 +126,7 @@ private:
 	int32 Style_ = 0;
 	FLinearColor Color_ = FLinearColor::White;
 	bool bPainted = false;
+	bool bWheelsFaceOut = false;
 	dh::port::Grime Grime;
 	dh::port::Grime GrimeShown;
 

@@ -16,6 +16,7 @@
 extends SceneTree
 
 const NAMES := ["Sedan", "Coupe", "Wagon", "Hatch", "Van", "Muscle"]
+const FITTED := ["Coupe"]  # come from fit_car.py; name one to have the Godot car instead
 const SLOTS := ["Paint", "Primer", "Rust", "Chrome", "Trim", "Lamps", "Cab", "Tyre", "Rim"]
 const PIECES := ["Inside", "FrontBumper", "RearBumper", "HoodPanel", "TrunkPanel", "WingFL", "WingFR", "WingRL", "WingRR", "MirrorL", "Exhaust"]
 const PIECE_TABLES := "res://../unreal/Source/DemolitionHill/Core/src/car_pieces"
@@ -33,7 +34,7 @@ func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var only := args[1] if args.size() > 1 else ""
 	for style in NAMES.size():
-		if only != "" and only != NAMES[style]:
+		if NAMES[style] in FITTED if only == "" else only != NAMES[style]:
 			continue
 		var car = load("res://scenes/vehicles/sedan.tscn").instantiate()
 		car.audio_enabled = false

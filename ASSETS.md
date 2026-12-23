@@ -24,6 +24,18 @@ ambient occlusion, roughness and displacement maps into `albedo.jpg`,
 `normal.jpg` and `orh.jpg` (R = AO, G = roughness, B = height), at 2K for the
 ground layers and 1K for the rest. Large binaries are stored with Git LFS.
 
+## Car models
+
+| Path | Author | Source | License |
+| --- | --- | --- | --- |
+| `unreal/Art/Coupe.glb`, `unreal/Art/doutrive/` | Daniel Zhabotinsky | ["Doutrive '78 - Low poly model"](https://sketchfab.com/3d-models/doutrive-78-low-poly-model-30700a84311c4bea9ef722f0773ce92a) | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+
+Changed from the original by `unreal/Scripts/fit_car.py`: resized to the
+game's wheelbase, wheel arches opened up, bigger wheels, window glass left
+out, panels cut apart along their gaps, large triangles split, textures
+recompressed, and our own driver put in the seat. The makes on its badges are
+the author's inventions.
+
 ## Sounds
 
 Everything in `game/assets/audio/` (crashes, tyres, scrapes, glass, crowd,

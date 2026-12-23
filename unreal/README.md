@@ -10,6 +10,7 @@ measured against.
 | `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, and what tyres throw up and leave behind, in plain C++, on top of `native/core` | Matches the Godot game (see below) |
 | `Source/DemolitionHill/DH*` | The Unreal side: cars, track, the county fair round it, flying dirt and tyre tracks, light, camera, self-test | You against seven others, at night or by day |
 | `Art` | Car bodies and noise exported from the Godot game by `Scripts/export_cars.gd`, and a lump of mud | |
+| `Scripts/fit_car.py` | Turns a downloaded car model into one of ours: size, wheels, panels that come off. The coupe is one ([ASSETS.md](../ASSETS.md)) | Works |
 | `Scripts/import_art.py` | Makes Unreal materials and meshes out of `Art` and `game/assets` | Works |
 | `Tests` | Recordings of the Godot game and the test that holds `Core` against them | Runs without either engine |
 

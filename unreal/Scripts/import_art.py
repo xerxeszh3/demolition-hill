@@ -339,9 +339,11 @@ return color * %(tint)s * lerp(0.75, 1.15, macro);
 
 PAINT = SAMPLE + """
 float3 p = Local * 0.01;
-float grime = TEX(Noise, p.xz * 0.9 + p.y * 0.7).r;
-float fine = TEX(Noise, (p.xy + p.z) * 5.0).r;
-float speck = TEX(Noise, (p.xy * 1.7 + p.z * 1.3) * 8.0).r * 0.55 + fine * 0.45;
+// Along the car and up it, with a bit of across for the parts that face ahead or up.
+float2 flat = p.yz + p.x * float2(0.45, 0.8);
+float grime = TEX(Noise, flat * 0.9).r;
+float fine = TEX(Noise, flat * 5.0 + 0.3).r;
+float speck = TEX(Noise, flat * 12.0 + 0.6).r * 0.55 + fine * 0.45;
 // Dirt: r from its own wheels, g thrown at its nose by others, a whether it's snow.
 float low = smoothstep(0.15 + Dirt.r * 0.5, -0.35 + Dirt.r * 0.25, p.z + (grime - 0.5) * 0.5);
 float mud = saturate(low * smoothstep(0.35, 0.6, grime * 0.6 + fine * 0.4 + Dirt.r * 0.15) * 1.3 + low * 0.25);
@@ -349,7 +351,7 @@ float nose = smoothstep(-1.2, 2.3, -p.y);
 float cover = saturate(Dirt.g * (0.3 + 0.9 * nose) + Dirt.r * 0.35 * smoothstep(0.9, 0.0, p.z));
 float splat = smoothstep(0.7 - 0.36 * cover, 0.73 - 0.3 * cover, speck) * step(0.01, cover);
 mud = max(mud, splat);
-float dust = saturate(0.1 + low * 0.35 + (fine - 0.5) * 0.2 + Dirt.r * 0.25 + cover * 0.25);
+float dust = saturate(0.1 + low * 0.35 + (fine - 0.5) * 0.04 + (grime - 0.5) * 0.16 + Dirt.r * 0.25 + cover * 0.25);
 float3 dustColor = lerp(float3(0.26, 0.19, 0.13), float3(0.6, 0.64, 0.7), Dirt.a);
 // Whatever was on it before the snow is still mud.
 float3 mudColor = lerp(float3(0.10, 0.065, 0.04), float3(0.58, 0.62, 0.69), Dirt.a * max(splat, saturate(Dirt.r * 1.5)));
@@ -466,8 +468,13 @@ def puff(noise):
     graph.finish(PUFF, {"Opacity": (F1, P.MP_OPACITY)})
 
 
-def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb * Tint", scars=1.0):
-    graph = Graph(name, unreal.MaterialShadingModel.MSM_CLEAR_COAT if coat else None, two_sided=True)
+def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb * Tint", scars=1.0, pictures=None, cut_out=False):
+    """pictures: BaseC and, for occlusion, roughness and metal, BaseR."""
+    settings = {"blend_mode": unreal.BlendMode.BLEND_MASKED} if cut_out else {}
+    graph = Graph(name, unreal.MaterialShadingModel.MSM_CLEAR_COAT if coat else None, two_sided=True, **settings)
+    if pictures:
+        graph.feed("UV", graph.node(unreal.MaterialExpressionTextureCoordinate))
+        graph.textures(**pictures)
     graph.feed("Side", graph.node(unreal.MaterialExpressionTwoSidedSign))
     graph.feed("Local", graph.node(unreal.MaterialExpressionLocalPosition))
     graph.feed("Color", graph.node(unreal.MaterialExpressionVertexColor))
@@ -481,9 +488,11 @@ def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb 
     if coat:
         outputs["Coat"] = (F1, P.MP_CUSTOM_DATA0)
         outputs["CoatRough"] = (F1, P.MP_CUSTOM_DATA1)
+    if cut_out:
+        outputs["Mask"] = (F1, P.MP_OPACITY_MASK)
     return graph.finish(PAINT % {
         "rough": rough, "metal": metal, "dust": dust, "base": base, "coated": "1.0" if coat else "0.0",
-        "coat": "Coat = (1.0 - max(mud, dust)) * (1.0 - max(bare, crazed * 0.6)) * (1.0 - inside); CoatRough = 0.08 + dust * 0.4;" if coat else "",
+        "coat": "Coat = (1.0 - max(mud, dust)) * (1.0 - max(bare, crazed * 0.6)) * (1.0 - inside); CoatRough = 0.08 + dust * 0.4;" if coat else "Mask = TEX(BaseC, UV).a > 0.4 ? 1.0 : 0.0;" if cut_out else "",
     }, outputs)
 
 
@@ -493,6 +502,38 @@ def lamps(noise):
     graph.feed("Glow", graph.node(unreal.MaterialExpressionVertexColor), "A")
     return graph.finish("Rough = 0.1; Emit = Color.rgb * Glow * 6.0; return Color.rgb * 0.35;",
                         {"Rough": (F1, P.MP_ROUGHNESS), "Emit": (F3, P.MP_EMISSIVE_COLOR)})
+
+
+def lit_lamps(picture):
+    """Lamps with a picture of their glass; the vertex colour says how bright."""
+    graph = Graph("M_CarLampsLit", two_sided=True)
+    graph.feed("UV", graph.node(unreal.MaterialExpressionTextureCoordinate))
+    graph.feed("Color", graph.node(unreal.MaterialExpressionVertexColor))
+    graph.feed("Glow", graph.node(unreal.MaterialExpressionVertexColor), "A")
+    graph.textures(BaseC=picture)
+    return graph.finish(SAMPLE + "float3 glass = TEX(BaseC, UV).rgb * Color.rgb; Rough = 0.08; Emit = glass * Glow * 5.0; return glass;",
+                        {"Rough": (F1, P.MP_ROUGHNESS), "Emit": (F3, P.MP_EMISSIVE_COLOR)})
+
+
+def pictured(noise, folder):
+    """The slots of fit_car.py that bring pictures of their own."""
+    def load(part, kind, ending):
+        return texture(os.path.join(UNREAL, "Art", folder, "%s_%s.%s" % (part, kind, ending)), "T_%s_%s" % (folder, part) + ("_C" if kind == "color" else "_R"), "color" if kind == "color" else "data")
+
+    def part(name, picture, dust, scars=0.3, orm=True, **more):
+        pictures = {"BaseC": load(picture, "color", "jpg" if orm else "png")}
+        if orm:
+            pictures["BaseR"] = load(picture, "orm", "jpg")
+        return car_part(name, noise, unreal.LinearColor(1, 1, 1), "TEX(BaseR, UV).g" if orm else "0.3", "TEX(BaseR, UV).b" if orm else more.pop("metal"), dust,
+                        base="TEX(BaseC, UV).rgb" + (" * lerp(0.4, 1.0, TEX(BaseR, UV).r)" if orm else ""), scars=scars, pictures=pictures, **more)
+    return {
+        "Frame": part("M_CarFrame", "frame", "0.6"),
+        "Seats": part("M_CarSeats", "seats", "0.5", scars=0.0),
+        "Wheel": part("M_CarWheel", "wheel", "0.6", scars=0.0),
+        "Plate": part("M_CarPlate", "plate", "0.6", orm=False, metal="0.0", cut_out=True),
+        "Badge": part("M_CarBadge", "badge", "0.4", scars=0.0, orm=False, metal="0.7", cut_out=True),
+        "LampsLit": lit_lamps(load("lights", "color", "jpg")),
+    }
 
 
 def props(noise):
@@ -616,7 +657,7 @@ def main():
     puff(noise)
 
     color = unreal.LinearColor
-    slots = {
+    slots = dict(pictured(noise, "doutrive"), **{
         "Paint": car_part("M_CarPaint", noise, color(0.42, 0.045, 0.03), "0.38", "0.25", "1.0", coat=True),
         "Primer": car_part("M_CarPrimer", noise, color(0.9, 0.9, 0.9), "0.75", "0.0", "1.0"),
         "Rust": car_part("M_CarRust", noise, color(0.2, 0.075, 0.03), "0.9", "0.0", "0.6"),
@@ -626,7 +667,7 @@ def main():
         "Tyre": car_part("M_CarTyre", noise, color(0.02, 0.019, 0.018), "0.9", "0.0", "0.5", base="Tint", scars=0.0),
         "Rim": car_part("M_CarRim", noise, color(0.35, 0.35, 0.36), "0.45", "0.6", "0.6", base="Tint"),
         "Lamps": lamps(noise),
-    }
+    })
     import_clod()
     import_cars(slots)
     for problem in problems:
