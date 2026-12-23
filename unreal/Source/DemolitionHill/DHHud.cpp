@@ -3,8 +3,10 @@
 
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "Engine/World.h"
 
 #include "DHCar.h"
+#include "DHGameMode.h"
 
 void ADHHud::DrawHUD()
 {
@@ -22,4 +24,19 @@ void ADHHud::DrawHUD()
 		Text += FString::Printf(TEXT("   last %.2f s"), Now.LastLap);
 	}
 	DrawText(Text, FLinearColor::White, 40.0f, Canvas->ClipY - 110.0f, GEngine->GetLargeFont(), 1.6f);
+
+	const ADHGameMode* Race = GetWorld()->GetAuthGameMode<ADHGameMode>();
+	if (!Race || Race->CarCount() < 2)
+	{
+		return;
+	}
+	DrawText(FString::Printf(TEXT("%d / %d"), Race->PlaceOf(Car), Race->CarCount()), FLinearColor::White, 40.0f, 40.0f, GEngine->GetLargeFont(), 3.0f);
+	const FString Call = Now.HeldFor > 0.0 ? FString::FromInt(FMath::CeilToInt(Now.HeldFor))
+		: Now.Laps == 0 && Now.CurrentLap < 1.0 ? FString(TEXT("GO")) : FString();
+	if (!Call.IsEmpty())
+	{
+		float Wide = 0.0f, High = 0.0f;
+		GetTextSize(Call, Wide, High, GEngine->GetLargeFont(), 7.0f);
+		DrawText(Call, FLinearColor(1.0f, 0.75f, 0.2f), (Canvas->ClipX - Wide) * 0.5f, Canvas->ClipY * 0.28f, GEngine->GetLargeFont(), 7.0f);
+	}
 }

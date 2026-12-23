@@ -37,6 +37,8 @@ bool LapClock::update(double along, double lap_length, double dt) {
     time_ += dt;
     if (from_ >= 0.0) {
         covered_ += std::remainder(along - from_, lap_length);
+    } else {
+        covered_ = std::remainder(along, lap_length);
     }
     from_ = along;
     if (covered_ < lap_length) {

@@ -6,7 +6,7 @@
 
 #include "DHHud.generated.h"
 
-/** Speed, gear and lap time in the corner. */
+/** Speed, gear and lap time in the corner; in a race the place and the countdown too. */
 UCLASS()
 class ADHHud : public AHUD
 {

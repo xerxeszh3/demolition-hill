@@ -7,13 +7,14 @@ measured against.
 
 | Folder | What it is | State |
 | --- | --- | --- |
-| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids and a test driver in plain C++, on top of `native/core` | Matches the Godot game (see below) |
-| `Source/DemolitionHill/DH*` | The Unreal side: car, track, light, camera, self-test | Compiles; the car drives itself for two clean laps |
+| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver and the racers' traffic sense in plain C++, on top of `native/core` | Matches the Godot game (see below) |
+| `Source/DemolitionHill/DH*` | The Unreal side: cars, track, the county fair round it, light, camera, self-test | You against seven others, at night or by day |
 | `Art` | Car bodies and noise exported from the Godot game by `Scripts/export_cars.gd` | |
 | `Scripts/import_art.py` | Makes Unreal materials and meshes out of `Art` and `game/assets` | Works |
 | `Tests` | Recordings of the Godot game and the test that holds `Core` against them | Runs without either engine |
 
-First goal: one drivable car on the banked dirt oval.
+Still to come: the truck and its trailer (the hill itself), damage, a proper snow surface, sound, menus and
+playing over the network.
 
 ## Building and running
 
@@ -25,9 +26,17 @@ UE\Engine\Binaries\Win64\UnrealEditor-Cmd.exe C:\full\path\unreal\DemolitionHill
 UE\Engine\Binaries\Win64\UnrealEditor.exe C:\full\path\unreal\DemolitionHill.uproject -game -windowed -resx=1920 -resy=1080
 ```
 
-W, S, A, D or the arrow keys drive and space is the handbrake; a gamepad works too. Add `-car=0..5`,
-`-paving=0..2` (clay, asphalt, snow), `-drive` (it drives itself) or `-test=2` (it drives itself for two laps,
-leaves a report and pictures in `Saved/Test` and quits).
+W, S, A, D or the arrow keys drive, space is the handbrake and R puts you back on the track; a gamepad works too.
+Alt+F4 quits. Add any of these:
+
+| Option | What it does |
+| --- | --- |
+| `-car=0..5` | Sedan, coupe, wagon, hatch, van, muscle |
+| `-paving=0..2` | Clay, asphalt, snow |
+| `-bots=0..15` | How many others race (7 without it) |
+| `-day` | Late afternoon in place of night |
+| `-drive` | Your car drives itself |
+| `-test=2` | It drives itself for two laps, leaves a report and pictures in `Saved/Test` and quits; alone unless `-bots` says so |
 
 ## Checking it against the Godot game
 
@@ -38,6 +47,9 @@ writes down where they go. `Tests/test_port.cpp` does the same with the port and
 cmake -S unreal/Tests -B build/port-tests -DCMAKE_BUILD_TYPE=Release
 cmake --build build/port-tests && ctest --test-dir build/port-tests --output-on-failure
 ```
+
+It also sends eight cars round together on every surface and checks that they pass, keep off the walls and get
+home.
 
 The cars may differ by at most 0.25 m/s, 2 degrees and 1.5 m. Measured: 0.09 m/s, 0.6 degrees and 0.82 m. The test
 stands a plain rigid body in for the engine, so it says nothing about Unreal's own physics.

@@ -35,6 +35,8 @@ namespace
 	constexpr double StartAlong = 20.0;    // m past the line
 	constexpr double StartLateral = -2.16;  // the middle of the groove
 	constexpr double RideHeight = 0.72;
+	constexpr int32 MostBots = 15;
+	constexpr double Countdown = 3.0;        // s on the grid
 	constexpr double SettleTime = 8.0;       // s before frame times count: shaders and textures load
 	constexpr double TestTimeLimit = 240.0;  // s
 }
@@ -72,17 +74,72 @@ void ADHGameMode::StartPlay()
 	Track->Build(Paving);
 	World->SpawnActor<ADHFair>()->Build(Track, bNight);
 
-	dh::port::Pose Start = Track->Shape().pose_at(StartAlong, StartLateral);
-	Start.origin += Start.up * RideHeight;
-	const FTransform At = DHConvert::Transform(Start);
-	Car = World->SpawnActorDeferred<ADHCar>(ADHCar::StaticClass(), At, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-	Car->Setup(Track, Style, TestLaps > 0 || FParse::Param(Line, TEXT("drive")));
-	Car->FinishSpawning(At);
+	int32 Bots = TestLaps > 0 ? 0 : 7;
+	FParse::Value(Line, TEXT("-bots="), Bots);
+	Bots = FMath::Clamp(Bots, 0, MostBots);
+	const bool bSelf = TestLaps > 0 || FParse::Param(Line, TEXT("drive"));
+	SpawnCars(Track, Style, Bots, !bSelf ? EDHDriver::Player : Bots > 0 ? EDHDriver::Racer : EDHDriver::TestDriver);
 	if (APlayerController* Player = World->GetFirstPlayerController())
 	{
 		Player->Possess(Car);
 		Player->SetInputMode(FInputModeGameOnly());
 	}
+}
+
+void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHDriver Driving)
+{
+	const int32 Count = Bots + 1;
+	const TSharedRef<FDHField> Field = MakeShared<FDHField>();
+	TArray<FTransform> Places;
+	for (int32 i = 0; i < Count; ++i)
+	{
+		// The player starts at the back, with everybody to pass.
+		dh::port::TrackCoords Slot{StartAlong, StartLateral};
+		if (Bots > 0)
+		{
+			Slot = dh::port::grid_slot(i == 0 ? Bots : i - 1, Count);
+		}
+		dh::port::Pose Start = Track->Shape().pose_at(Slot.along, Slot.lateral);
+		Start.origin += Start.up * RideHeight;
+		Places.Add(DHConvert::Transform(Start));
+		Field->Cars.push_back({Start, {}});
+	}
+	FRandomStream Dice(FMath::Rand());
+	if (TestLaps > 0)
+	{
+		Dice.Initialize(7);  // the same race every time
+	}
+	const double FirstHue = Dice.FRandRange(0.0f, 360.0f);
+	for (int32 i = 0; i < Count; ++i)
+	{
+		ADHCar* New = GetWorld()->SpawnActorDeferred<ADHCar>(ADHCar::StaticClass(), Places[i], nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		const bool bBot = i > 0;
+		New->Setup(Track, bBot ? Dice.RandRange(0, int32(dh::port::BodyStyle::Count) - 1) : Style, bBot ? EDHDriver::Racer : Driving);
+		if (Bots > 0)
+		{
+			New->Join(Field, i, Countdown);
+		}
+		if (bBot)
+		{
+			New->SetTemper(Dice.FRandRange(0.82f, 0.95f), Dice.FRandRange(-3.2f, 0.5f));
+			// Hues a golden angle apart, so no two look alike.
+			New->Paint(FLinearColor(FMath::Fmod(FirstHue + i * 137.5, 360.0), Dice.FRandRange(0.5f, 0.9f), Dice.FRandRange(0.08f, 0.45f)).HSVToLinearRGB());
+		}
+		New->FinishSpawning(Places[i]);
+		Cars.Add(New);
+	}
+	Car = Cars[0];
+}
+
+int32 ADHGameMode::PlaceOf(const ADHCar* Of) const
+{
+	const double Mine = Of->Status().Progress;
+	int32 Place = 1;
+	for (const ADHCar* Other : Cars)
+	{
+		Place += Other != Of && Other->Status().Progress > Mine ? 1 : 0;
+	}
+	return Place;
 }
 
 FPostProcessSettings& ADHGameMode::AddLook()
@@ -263,10 +320,19 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 	}
 	FrameTimes.Sort();
 	const auto Percentile = [this](double Share) { return FrameTimes.IsEmpty() ? 0.0 : double(FrameTimes[int32((FrameTimes.Num() - 1) * Share)]); };
-	const FString Report = FString::Printf(
+	FString Report = FString::Printf(
 		TEXT("laps %d of %d, last %.2f s\nsteps %lld in %.1f s\nmost sideways %.1f deg, furthest off centre %.2f m, most lean %.1f deg\nframe ms median %.2f, 99th %.2f, worst %.2f over %d frames\n"),
 		Now.Laps, TestLaps, Now.LastLap, Now.Steps, Elapsed, MostSideways, FurthestOut, MostLean,
 		Percentile(0.5), Percentile(0.99), Percentile(1.0), FrameTimes.Num());
+	if (Cars.Num() > 1)
+	{
+		Report += FString::Printf(TEXT("finished %d of %d\n"), PlaceOf(Car), Cars.Num());
+		for (const ADHCar* Other : Cars)
+		{
+			const FDHCarStatus Theirs = Other->Status();
+			Report += FString::Printf(TEXT("  %.0f m, last lap %.2f s, put back on the track %d times\n"), Theirs.Progress, Theirs.LastLap, Theirs.Resets);
+		}
+	}
 	UE_LOG(LogDemolitionHill, Display, TEXT("test done\n%s"), *Report);
 	FFileHelper::SaveStringToFile(Report, *(FPaths::ProjectSavedDir() / TEXT("Test") / TEXT("report.txt")));
 	TestLaps = 0;

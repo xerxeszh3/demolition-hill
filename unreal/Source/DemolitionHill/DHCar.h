@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <atomic>
+#include <vector>
+
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
 #include "HAL/CriticalSection.h"
@@ -10,6 +13,7 @@
 #include "dh/port/chassis.hpp"
 #include "dh/port/driving_aids.hpp"
 #include "dh/port/line_driver.hpp"
+#include "dh/port/race_driver.hpp"
 
 #include "DHCar.generated.h"
 
@@ -28,10 +32,28 @@ struct FDHCarStatus
 	int32 Laps = 0;
 	double LastLap = 0.0;
 	double CurrentLap = 0.0;
+	double Progress = 0.0;  // m since the line, all laps together
+	double HeldFor = 0.0;   // s until the start
+	int32 Resets = 0;       // times it had to be put back on the track
 	double Lateral = 0.0;   // m off the centreline
 	double Sideways = 0.0;  // degrees between heading and travel
 	double Lean = 0.0;      // degrees
 	int64 Steps = 0;
+};
+
+/** Where every car is, for the drivers to look at. Written and read on the physics thread. */
+struct FDHField
+{
+	FCriticalSection Lock;
+	std::vector<dh::port::SeenCar> Cars;
+};
+
+/** Who's at the wheel. */
+enum class EDHDriver : uint8
+{
+	Player,
+	TestDriver,  // alone round the groove, for measuring
+	Racer,
 };
 
 /**
@@ -47,7 +69,12 @@ public:
 	ADHCar();
 
 	/** Before BeginPlay. Style as in dh::port::BodyStyle. */
-	void Setup(const ADHTrack* Track, int32 Style, bool bDriveItself);
+	void Setup(const ADHTrack* Track, int32 Style, EDHDriver Who);
+	/** Before BeginPlay: joins a race as car Index, held on the grid for HoldSeconds. */
+	void Join(const TSharedRef<FDHField>& Race, int32 Index, double HoldSeconds);
+	/** How a Racer drives: share of the sensible corner speed, and its favourite line. */
+	void SetTemper(double Pace, double Lane);
+	void Paint(const FLinearColor& Color);
 	FDHCarStatus Status() const;
 
 	virtual void BeginPlay() override;
@@ -59,6 +86,7 @@ public:
 
 private:
 	void SetMassProperties();
+	void PutBackOnTrack(const dh::port::TrackCoords& At);
 	void ReadControls();
 	void PlaceWheels();
 	void MoveCamera(float DeltaSeconds);
@@ -78,7 +106,11 @@ private:
 
 	FBodyInstanceAsyncPhysicsTickHandle Handle;
 	FVector Heading = FVector::ForwardVector;
-	bool bDrivesItself = false;
+	bool bResetKeyDown = false;
+	EDHDriver Who = EDHDriver::Player;
+	TSharedPtr<FDHField> Field;
+	int32 FieldIndex = 0;
+	int64 HoldSteps = 0;
 
 	// Physics thread only once play has begun.
 	dh::port::OvalTrack Oval;
@@ -88,9 +120,12 @@ private:
 	dh::port::DrivingAids Aids;
 	dh::port::KeyboardThrottle Foot;
 	dh::port::LineDriver Driver;
+	dh::port::RaceDriver Racer;
+	std::vector<dh::port::SeenCar> Others;
 	dh::port::LapClock Clock;
 
 	// Handed between the threads.
+	std::atomic<bool> bWantsReset{false};
 	mutable FCriticalSection Lock;
 	dh::vehicle::DriverInput Controls;
 	FDHCarStatus Shared;

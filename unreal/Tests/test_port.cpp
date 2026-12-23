@@ -15,6 +15,7 @@
 #include "dh/port/chassis.hpp"
 #include "dh/port/driving_aids.hpp"
 #include "dh/port/line_driver.hpp"
+#include "dh/port/race_driver.hpp"
 #include "dh/port/oval_track.hpp"
 
 using namespace dh::port;
@@ -235,6 +236,114 @@ void test_laps(vehicle::Paving paving, const char* name, double fastest, double 
     }
 }
 
+// Whether two cars' outlines overlap, seen from above.
+bool touching(const Pose& a, const Pose& b) {
+    constexpr double kHalfLength = 2.3, kHalfWidth = 0.9;
+    const Vec3 apart = b.origin - a.origin;
+    for (const Vec3& axis : {a.right, a.back, b.right, b.back}) {
+        const double reach = kHalfWidth * (std::abs(axis.dot(a.right)) + std::abs(axis.dot(b.right))) +
+                             kHalfLength * (std::abs(axis.dot(a.back)) + std::abs(axis.dot(b.back)));
+        if (std::abs(axis.dot(apart)) > reach) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Eight cars of all kinds and paces race together, the quickest from the
+// back. Nothing here stops them driving through each other, so it counts how
+// often they would have bumped.
+void test_race(vehicle::Paving paving, const char* name) {
+    constexpr double kStep = 1.0 / 120.0;
+    constexpr int kCars = 8;
+    OvalTrack track;
+    track.paving = paving;
+    std::vector<TestCar> cars;
+    std::vector<RaceDriver> drivers(kCars);
+    std::vector<LapClock> clocks(kCars);
+    for (int i = 0; i < kCars; ++i) {
+        TestCar& car = cars.emplace_back(static_cast<BodyStyle>(i % static_cast<int>(BodyStyle::Count)), 1);
+        car.track = &track;
+        car.track_ground = track.ground();
+        const TrackCoords slot = grid_slot(i, kCars);
+        car.body.pose = track.pose_at(slot.along, slot.lateral);
+        car.body.pose.origin += car.body.pose.up * 0.72;
+        car.body.center_of_mass = car.body.pose.to_world(car.setup.center_of_mass);
+        drivers[static_cast<std::size_t>(i)].pace = 0.8 + 0.15 * i / (kCars - 1);
+    }
+    double strayed = 0.0, raced = 0.0;
+    int stuck = 0, passes = 0, bumps = 0;
+    std::map<std::pair<std::size_t, std::size_t>, double> last_touch;
+    std::vector<SeenCar> others;
+    std::vector<double> before(kCars, 0.0);
+    for (int tick = 0; tick < 120 * 120; ++tick) {
+        std::vector<SeenCar> all;
+        for (const TestCar& car : cars) {
+            all.push_back({car.body.pose, car.body.linear_velocity});
+        }
+        std::vector<double> progress(kCars);
+        for (std::size_t i = 0; i < cars.size(); ++i) {
+            others = all;
+            others.erase(others.begin() + static_cast<std::ptrdiff_t>(i));
+            TestCar& car = cars[i];
+            car.tick(drivers[i].update(track, car.chassis, car.body, others, kStep), kStep);
+            const TrackCoords at = track.coords(car.body.pose.origin);
+            clocks[i].update(at.along, track.lap_length(), kStep);
+            progress[i] = clocks[i].progress(track.lap_length());
+            strayed = std::max(strayed, std::abs(at.lateral));
+            if (drivers[i].stuck()) {
+                ++stuck;
+                drivers[i].was_reset();
+            }
+            for (std::size_t j = 0; j < i; ++j) {
+                if (touching(cars[i].body.pose, cars[j].body.pose)) {
+                    const auto met = last_touch.find({i, j});
+                    bumps += met == last_touch.end() || raced - met->second > 1.0 ? 1 : 0;
+                    last_touch[{i, j}] = raced;
+                }
+                passes += tick > 0 && (progress[i] > progress[j]) != (before[i] > before[j]) ? 1 : 0;
+            }
+        }
+        raced += kStep;
+        before = progress;
+    }
+    int fewest = 99;
+    for (const LapClock& clock : clocks) {
+        fewest = std::min(fewest, clock.laps());
+    }
+    std::printf("%-8s race of %d: slowest did %d laps in %.0f s, %d passes, %d bumps, %.1f m off the centreline, stuck %d times\n",
+                name, kCars, fewest, raced, passes, bumps, strayed, stuck);
+    const std::string who = std::string("race on ") + name;
+    check(fewest >= 2, who + ": someone got left behind");
+    check(passes >= 3, who + ": nobody passes anybody");
+    check(bumps <= 12, who + ": they keep running into each other");
+    check(strayed < track.track_width * 0.5 - 0.9, who + ": into the wall");
+    check(stuck == 0, who + ": someone got stuck");
+}
+
+// Facing the wrong way after a spin: turns round and carries on.
+void test_turns_round() {
+    constexpr double kStep = 1.0 / 120.0;
+    OvalTrack track;
+    TestCar car(BodyStyle::Sedan, 1);
+    car.track = &track;
+    car.track_ground = track.ground();
+    car.body.pose = track.pose_at(30.0, 4.0);
+    car.body.pose.right = -car.body.pose.right;
+    car.body.pose.back = -car.body.pose.back;
+    car.body.pose.origin += car.body.pose.up * 0.72;
+    car.body.center_of_mass = car.body.pose.to_world(car.setup.center_of_mass);
+    RaceDriver driver;
+    double strayed = 0.0;
+    for (int i = 0; i < 120 * 12; ++i) {
+        car.tick(driver.update(track, car.chassis, car.body, {}, kStep), kStep);
+        strayed = std::max(strayed, std::abs(track.coords(car.body.pose.origin).lateral));
+    }
+    const double along = track.coords(car.body.pose.origin).along;
+    std::printf("spun round at 30 m: at %.0f m after 12 s, %.1f m off the centreline at most\n", along, strayed);
+    check(car.chassis.ground_speed() > 5.0 && along > 45.0, "a car facing the wrong way doesn't turn round");
+}
+
 }  // namespace
 
 int main() {
@@ -246,6 +355,10 @@ int main() {
     test_laps(vehicle::Paving::Clay, "clay", 22.0, 32.0);
     test_laps(vehicle::Paving::Asphalt, "asphalt", 20.0, 30.0);
     test_laps(vehicle::Paving::Snow, "snow", 28.0, 42.0);
+    test_race(vehicle::Paving::Clay, "clay");
+    test_race(vehicle::Paving::Asphalt, "asphalt");
+    test_race(vehicle::Paving::Snow, "snow");
+    test_turns_round();
     std::printf(failures == 0 ? "all port checks passed\n" : "%d checks failed\n", failures);
     return failures == 0 ? 0 : 1;
 }

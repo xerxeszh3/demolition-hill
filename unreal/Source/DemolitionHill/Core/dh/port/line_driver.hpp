@@ -23,7 +23,7 @@ public:
     vehicle::DriverInput update(const OvalTrack& track, const Chassis& car, const BodyState& body) const;
 };
 
-// Counts laps from positions along the lap.
+// Counts laps from positions along the lap: one each time the line is crossed.
 class LapClock {
 public:
     // Returns true on the tick a lap is completed.
@@ -32,10 +32,11 @@ public:
     int laps() const { return laps_; }
     double last_lap() const { return last_; }  // s
     double current() const { return time_; }   // s
+    double progress(double lap_length) const { return laps_ * lap_length + covered_; }  // m since the line, for places
 
 private:
     double from_ = -1.0;
-    double covered_ = 0.0;
+    double covered_ = 0.0;  // m past the line, below 0 when starting behind it
     double time_ = 0.0;
     double last_ = 0.0;
     int laps_ = 0;

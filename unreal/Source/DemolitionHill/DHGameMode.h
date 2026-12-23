@@ -7,14 +7,17 @@
 #include "DHGameMode.generated.h"
 
 class ADHCar;
+class ADHTrack;
+enum class EDHDriver : uint8;
 struct FPostProcessSettings;
 
 /**
- * Sets up the oval, the light and one car in an empty level.
+ * Sets up the oval, the light and the cars in an empty level.
  *
- * Command line: -paving=0..2 (clay, asphalt, snow), -car=0..5, -day (the
- * fair is at night otherwise), -drive (it drives itself), -test=N (drives itself for N laps, writes down how it went
- * and the frame rate, takes pictures and quits).
+ * Command line: -paving=0..2 (clay, asphalt, snow), -car=0..5, -bots=0..15
+ * (7 without it), -day (the fair is at night otherwise), -drive (your car
+ * drives itself), -test=N (drives itself for N laps, writes down how it went
+ * and the frame rate, takes pictures and quits; alone unless -bots says so).
  */
 UCLASS()
 class ADHGameMode : public AGameModeBase
@@ -26,7 +29,12 @@ public:
 	virtual void StartPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
+	/** 1 for the car in front, and how many there are. */
+	int32 PlaceOf(const ADHCar* Of) const;
+	int32 CarCount() const { return Cars.Num(); }
+
 private:
+	void SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHDriver Driving);
 	void LightNight(bool bSnow);
 	void LightDay(bool bSnow);
 	FPostProcessSettings& AddLook();
@@ -35,6 +43,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<ADHCar> Car;
+	/** All of them, the player's first. */
+	UPROPERTY()
+	TArray<TObjectPtr<ADHCar>> Cars;
 
 	int32 TestLaps = 0;
 	int32 Pictures = 0;
