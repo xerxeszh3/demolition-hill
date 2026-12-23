@@ -19,7 +19,17 @@ const WHEELS_TO_COUNT := 2
 @export var tongue_length := 2.0
 @export var hitch_height := -0.25  # local y of the hitch ball
 
+## Lifts the ramp's toe clear of banked ground; null leaves the ramp as built.
+var track: OvalTrack
+
+## The toe hangs this far off the ground at least, metres.
+const TOE_CLEARANCE := 0.07
+const RAMP_RAISE_LIMIT := 0.35  # rad
+const RAMP_SPEED := 0.6  # rad/s
+const RAMP_STEP := 0.004  # rad; moving a collider costs, so not for less
+
 var _wheels: Array[Node3D] = []
+var _ramp_raise := 0.0
 
 
 func _ready() -> void:
@@ -35,6 +45,44 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	for i in _wheels.size():
 		_wheels[i].transform = get_wheel_transform(i)
+
+
+func _physics_process(delta: float) -> void:
+	if track == null:
+		return
+	var wanted := _ramp_raise_wanted()
+	if absf(wanted - _ramp_raise) < RAMP_STEP:
+		return
+	_set_ramp_raise(move_toward(_ramp_raise, wanted, RAMP_SPEED * delta))
+
+
+## The ramp is hinged where it meets the deck. The rig is 17 m long and a
+## banked turn is a bowl: held stiff, the toe would dig in and lift the
+## trailer off its wheels.
+func _ramp_raise_wanted() -> float:
+	var top := deck_top()
+	var root_z := deck_length * 0.5
+	var short := -INF  # how far the toe is under its clearance, as built
+	for side: float in [-0.5, 0.5]:
+		var toe := track.to_local(to_global(Vector3(side * (deck_width - 0.2), top - ramp_drop, root_z + ramp_length)))
+		var at := track.track_coords(toe)
+		short = maxf(short, track.height_at(at.x, at.y) + TOE_CLEARANCE - toe.y)
+	return clampf(short / ramp_length, 0.0, RAMP_RAISE_LIMIT)
+
+
+func _set_ramp_raise(angle: float) -> void:
+	_ramp_raise = angle
+	var hinge := Vector3(0.0, deck_top(), deck_length * 0.5)
+	var turned := Basis(Vector3.RIGHT, -angle)
+	var pose := Transform3D(turned, hinge - turned * hinge)
+	($RampCollider as CollisionShape3D).transform = pose
+	($Ramp as Node3D).transform = pose
+
+
+## Puts the ramp straight where it belongs, for a trailer that was just placed.
+func settle_ramp() -> void:
+	if track != null:
+		_set_ramp_raise(_ramp_raise_wanted())
 
 
 ## Local position of the hitch coupler at the front of the tongue.

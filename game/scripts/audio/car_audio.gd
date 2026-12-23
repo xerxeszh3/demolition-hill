@@ -16,8 +16,6 @@ extends Node3D
 
 ## Surface ids below this are soft ground; from here up, concrete and the
 ## trailer's steel and wood (dh::vehicle::Surface).
-const FIRST_HARD_SURFACE := 4
-const SURFACE_ASPHALT := 7
 ## Impulses (N s) where a hit starts to sound like a knock, a crash and a wreck.
 const KNOCK := 1200.0
 const CRASH := 3500.0
@@ -232,7 +230,7 @@ func _update_tyres(delta: float) -> void:
 	var spin := 0.0
 	if _vehicle.freeze:
 		# A network copy: no wheel data, but sideways motion is a slide.
-		if _vehicle.get_wheel_surface(0) == SURFACE_ASPHALT:
+		if _vehicle.get_wheel_surface(0) == GroundSurface.ASPHALT:
 			asphalt = 1.0
 			hard = 1.0
 		else:
@@ -242,11 +240,11 @@ func _update_tyres(delta: float) -> void:
 		for wheel in 4:
 			if not _vehicle.is_wheel_in_contact(wheel):
 				continue
-			if _vehicle.get_wheel_surface(wheel) < FIRST_HARD_SURFACE:
+			if GroundSurface.is_soft(_vehicle.get_wheel_surface(wheel)):
 				dirt += 0.25
 			else:
 				hard += 0.25
-				if _vehicle.get_wheel_surface(wheel) == SURFACE_ASPHALT:
+				if _vehicle.get_wheel_surface(wheel) == GroundSurface.ASPHALT:
 					asphalt += 0.25
 			var slip := _vehicle.get_wheel_slip(wheel)
 			spin = maxf(spin, absf(slip.x))

@@ -6,19 +6,19 @@
 class_name CarEffects
 extends Node3D
 
-const SURFACE_PACKED_DIRT := 1
-const SURFACE_LOOSE_DIRT := 0
-const SURFACE_DAMP := 2
-const SURFACE_ASPHALT := 7
 ## How much mud each kind of clay gives up; the track is watered, so even the
-## packed groove throws plenty.
-const MUDDINESS := {SURFACE_LOOSE_DIRT: 0.4, SURFACE_PACKED_DIRT: 0.85, SURFACE_DAMP: 1.0}
+## packed groove throws plenty. Snow comes off the tyres the same way.
+const MUDDINESS := {GroundSurface.LOOSE_DIRT: 0.4, GroundSurface.PACKED_DIRT: 0.85, GroundSurface.MUD: 1.0,
+	GroundSurface.SNOW: 0.7, GroundSurface.DEEP_SNOW: 1.0, GroundSurface.ICE: 0.15}
+## How much of a dust cloud follows a car over it.
+const DUSTINESS := {GroundSurface.LOOSE_DIRT: 1.0, GroundSurface.SNOW: 0.5, GroundSurface.DEEP_SNOW: 1.0}
 const WHEELS := 4
 const FRONT_WHEELS := 2
 ## m/s. The body stops most of what comes off faster, so mud stays about
 ## roof height at most instead of raining from the sky.
 const FASTEST_THROW := 17.0
 const DUST_COLOR := Color(0.36, 0.27, 0.2, 0.17)
+const POWDER_COLOR := Color(0.72, 0.77, 0.85, 0.2)
 const SMOKE_COLOR := Color(0.78, 0.78, 0.8, 0.32)
 
 static var _puff_texture: Texture2D
@@ -36,7 +36,8 @@ var _dust: GPUParticles3D
 var _sparks: GPUParticles3D
 var _clods: GPUParticles3D
 var _spatter: GPUParticles3D
-var _smoking := false
+var _haze_color := DUST_COLOR
+var _snowy := false
 
 
 ## Soft, lumpy round puff used by dust and smoke.
@@ -105,15 +106,23 @@ func _process(delta: float) -> void:
 	var smoke := 0.0
 	var spin := 0.0
 	var speed := _car.linear_velocity.length()
+	var snowy := _snowy
 	for wheel in WHEELS:
 		if not _car.is_wheel_in_contact(wheel):
 			continue
 		var slip := _car.get_wheel_slip(wheel)
-		var thrown := thrown_up(_car.get_wheel_surface(wheel), speed, slip)
+		var surface := _car.get_wheel_surface(wheel)
+		if GroundSurface.is_soft(surface):
+			snowy = GroundSurface.is_snowy(surface)
+		var thrown := thrown_up(surface, speed, slip)
 		mud += thrown.x / WHEELS
 		dust += thrown.y / WHEELS
 		smoke = maxf(smoke, thrown.z)
 		spin = maxf(spin, absf(slip.x))
+	if snowy != _snowy:
+		_snowy = snowy
+		for particles: GPUParticles3D in [_clods, _spatter]:
+			(particles.process_material as ParticleProcessMaterial).color_initial_ramp = _mud_shades(particles == _clods, _snowy)
 	if mud > 0.05:
 		# Mud leaves the tread at the speed the tread is turning.
 		var tread := clampf(maxf(speed * (1.0 + minf(spin, 1.0)), minf(spin, 1.5) * 6.0), 1.5, FASTEST_THROW)
@@ -123,22 +132,23 @@ func _process(delta: float) -> void:
 	_run(_clods, mud)
 	_run(_spatter, mud)
 	var haze := maxf(dust, smoke)
-	if haze > 0.05 and _smoking != (smoke > dust):
-		_smoking = smoke > dust
-		(_dust.process_material as ParticleProcessMaterial).color_ramp = _fade(SMOKE_COLOR if _smoking else DUST_COLOR)
+	var color := SMOKE_COLOR if smoke > dust else (POWDER_COLOR if _snowy else DUST_COLOR)
+	if haze > 0.05 and color != _haze_color:
+		_haze_color = color
+		(_dust.process_material as ParticleProcessMaterial).color_ramp = _fade(color)
 	_run(_dust, haze)
 
 
 ## What one tyre throws up, each 0-1: (mud, dust, rubber smoke).
 static func thrown_up(surface: int, speed: float, slip: Vector2) -> Vector3:
 	var slide := absf(slip.x) * 0.8 + absf(slip.y) * 1.8
-	if surface == SURFACE_ASPHALT:
+	if surface == GroundSurface.ASPHALT:
 		# Rubber only smokes when it's really sliding.
 		return Vector3(0.0, 0.0, clampf((slide - 0.35) * 1.4, 0.0, 1.0) if speed > 1.0 else 0.0)
 	if not MUDDINESS.has(surface):
 		return Vector3.ZERO
 	var work := clampf(speed / 22.0, 0.0, 0.7) + clampf(slide, 0.0, 1.0) * 0.7
-	var dry := 1.0 if surface == SURFACE_LOOSE_DIRT else 0.0
+	var dry: float = DUSTINESS.get(surface, 0.0)
 	return Vector3(minf(work * MUDDINESS[surface], 1.0), minf(work * dry, 1.0) * 0.6, 0.0)
 
 
@@ -211,19 +221,14 @@ func _make_mud(title: String, count: int, lifetime: float, mesh: Mesh) -> GPUPar
 	process.gravity = Vector3(0.0, -9.8, 0.0)
 	process.angle_min = -180.0
 	process.angle_max = 180.0
-	var shades := Gradient.new()
 	if mesh == _clod_mesh:
 		process.scale_min = 0.2
 		process.scale_max = 1.2
-		shades.set_color(0, Color(0.02, 0.011, 0.006))
-		shades.set_color(1, Color(0.075, 0.04, 0.022))
 		process.collision_mode = ParticleProcessMaterial.COLLISION_HIDE_ON_CONTACT
 		particles.collision_base_size = 0.02
 	else:
 		process.scale_min = 0.5
 		process.scale_max = 1.3
-		shades.set_color(0, Color(0.055, 0.033, 0.021, 1.0))
-		shades.set_color(1, Color(0.13, 0.08, 0.052, 0.95))
 		process.damping_min = 0.5
 		process.damping_max = 2.0
 		process.color_ramp = _fade(Color.WHITE)
@@ -233,13 +238,28 @@ func _make_mud(title: String, count: int, lifetime: float, mesh: Mesh) -> GPUPar
 		var grow_texture := CurveTexture.new()
 		grow_texture.curve = grow
 		process.scale_curve = grow_texture
-	var shades_texture := GradientTexture1D.new()
-	shades_texture.gradient = shades
-	process.color_initial_ramp = shades_texture
+	process.color_initial_ramp = _mud_shades(mesh == _clod_mesh, false)
 	particles.process_material = process
 	particles.draw_pass_1 = mesh
 	particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return particles
+
+
+## Colours clods and spatter are picked from.
+static func _mud_shades(clods: bool, snowy: bool) -> GradientTexture1D:
+	var shades := Gradient.new()
+	if snowy:
+		shades.set_color(0, Color(0.5, 0.55, 0.63))
+		shades.set_color(1, Color(0.72, 0.76, 0.82, 0.8))
+	elif clods:
+		shades.set_color(0, Color(0.02, 0.011, 0.006))
+		shades.set_color(1, Color(0.075, 0.04, 0.022))
+	else:
+		shades.set_color(0, Color(0.055, 0.033, 0.021, 1.0))
+		shades.set_color(1, Color(0.13, 0.08, 0.052, 0.95))
+	var texture := GradientTexture1D.new()
+	texture.gradient = shades
+	return texture
 
 
 ## A torn lump of clay: a faceted ball with its corners pushed about.

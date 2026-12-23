@@ -6,8 +6,8 @@
 # model in res://assets/cars or user://cars replaces a style's generated
 # body (see CarModels and docs/CAR_MODELS.md).
 #
-# Styles are cosmetic only: every car keeps the same colliders and physics,
-# so nobody gets an advantage from the look they pick.
+# Every style keeps the same colliders and wheel positions; what it weighs
+# and how it goes is in CarSpecs.
 class_name CarBodyBuilder
 extends RefCounted
 

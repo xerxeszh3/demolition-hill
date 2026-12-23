@@ -22,7 +22,8 @@ enum Zone { FRONT, REAR, LEFT, RIGHT, ENGINE, RADIATOR, WHEEL_FL, WHEEL_FR, WHEE
 		paint = value
 		_apply_paint()
 
-## Procedural body style (CarBodyBuilder.Style), or -1 to keep the scene's meshes.
+## Body style (CarBodyBuilder.Style), which also sets what the car weighs
+## (CarSpecs), or -1 to keep the scene's meshes.
 @export var body_style := -1
 ## Number painted on the doors and roof.
 @export var number := 0
@@ -47,6 +48,7 @@ func _ready() -> void:
 	for path in WHEEL_NODES:
 		_wheels.append(get_node(path) as Node3D)
 	if body_style >= 0:
+		CarSpecs.apply(self, body_style)
 		CarBodyBuilder.build(self, body_style, number, hash(name) ^ number)
 	elif truck_body:
 		CarBodyBuilder.build_pickup(self, hash(name))

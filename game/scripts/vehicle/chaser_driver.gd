@@ -63,8 +63,7 @@ var _turn_side := 0.0
 var _progress_at := 0.0
 var _no_progress_for := 0.0
 var _traffic: Traffic
-var _throttle_limit := 1.0
-var _brake_limit := 1.0
+var _aids := DrivingAids.new()
 ## Seconds spent queuing behind someone, and left of shoving through.
 var _queued_for := 0.0
 var _barging_left := 0.0
@@ -187,11 +186,13 @@ func _drive_to(target: Vector3, desired: float) -> void:
 		steer = _traffic.guard_steer(steer)
 	var pedals := DrivingUtil.speed_control(_car.get_forward_speed(), desired)
 	var throttle := minf(pedals[0], DrivingUtil.heading_throttle_cap(_car, target))
-	# Feather both pedals like a driver who can feel the tyres let go.
-	var delta := get_physics_process_delta_time()
-	_throttle_limit = DrivingUtil.ease_throttle(_car, _throttle_limit, delta)
-	_brake_limit = DrivingUtil.ease_brake(_car, _brake_limit, delta)
-	_car.set_driver_input(minf(throttle, _throttle_limit), minf(pedals[1], _brake_limit), steer, false)
+	_drive(throttle, pedals[1], steer)
+
+
+## With the same feel for the tyres letting go that players get.
+func _drive(throttle: float, brake: float, steer: float) -> void:
+	_aids.update(_car, throttle, brake, steer, false, get_physics_process_delta_time())
+	_car.set_driver_input(_aids.throttle, _aids.brake, _aids.steer, false)
 
 
 ## Whether to wait for the car ahead of us at the ramp. Patience is finite:
@@ -250,9 +251,13 @@ func _flank_attack(local: Vector3, tr: Transform3D, truck_speed: float) -> bool:
 func _unstick(delta: float) -> bool:
 	var wrong_way := _wrong_way()
 	if _reverse_left > 0.0:
-		_reverse_left -= delta
+		# Seconds of actually backing up: wheels scrabbling uphill don't count
+		# in full.
+		var backing := -_car.get_forward_speed()
+		_reverse_left -= delta * (1.0 if backing > 0.8 else 0.4)
 		state = "reverse"
-		_car.set_driver_input(0.0, 1.0, -_reverse_steer, false)
+		# Straight out first: full lock scrubs off what little pull there is.
+		_drive(0.0, 1.0, -_reverse_steer * clampf(backing, 0.0, 1.0))
 		return true
 	var input := _car.get_driver_input()
 	var speed := _car.get_forward_speed()
@@ -277,7 +282,7 @@ func _unstick(delta: float) -> bool:
 			# orbit it forever, so commit to one slow U-turn across the
 			# width (backing off whatever wall stops it, above).
 			state = "turn round"
-			_car.set_driver_input(0.5, 0.0, _turn_side, false)
+			_drive(0.5, 0.0, _turn_side)
 			return true
 	return false
 

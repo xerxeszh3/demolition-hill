@@ -31,8 +31,10 @@ func test_berms_stay_low_and_against_their_wall() -> void:
 		var mesh := (track.get_node("Details/" + berm) as MeshInstance3D).mesh
 		var arrays := mesh.surface_get_arrays(0)
 		for vertex in arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array:
-			var lateral := track.track_coords(vertex).y
-			if vertex.y < 0.0 or vertex.y > 0.45 or lateral * side < half - 2.2 or lateral * side > half + 0.05:
+			var coords := track.track_coords(vertex)
+			var lateral := coords.y
+			var height := vertex.y - track.height_at(coords.x, lateral)
+			if height < 0.0 or height > 0.45 or lateral * side < half - 2.2 or lateral * side > half + 0.05:
 				assert_true(false, "%s vertex out of place: %s (lateral %.2f)" % [berm, vertex, lateral])
 				break
 		var up := 0

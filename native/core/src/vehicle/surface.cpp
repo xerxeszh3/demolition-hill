@@ -9,6 +9,7 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kDampToMud = 0.6;
+constexpr double kIcyToIce = 0.6;
 
 double mix(double a, double b, double t) {
     return a + (b - a) * t;
@@ -21,6 +22,9 @@ double mix(double a, double b, double t) {
 // 0.55 / 0.40-0.50. The groove sits a little above dry earth because it's
 // watered, packed clay. Pavement peaks early and lets go; loose ground has
 // no real peak, keeps pulling at large slip, and piles up beside the tire.
+// Winter tires on packed snow measure 0.28-0.44, best at 20-30% slip and
+// nearly as good well past it, because it's the snow that shears. Ice peaks
+// at very little slip and lets go.
 SurfaceGrip surface_grip(int surface) {
     switch (static_cast<Surface>(surface)) {
         //                                mu   slide scale plow  rolling
@@ -32,6 +36,9 @@ SurfaceGrip surface_grip(int surface) {
         case Surface::Steel: return {0.50, 0.80, 1.0, 0.0, 0.012};
         case Surface::Wood: return {0.65, 0.85, 1.1, 0.0, 0.015};
         case Surface::Asphalt: return {0.85, 0.88, 1.0, 0.0, 0.012};
+        case Surface::Snow: return {0.46, 0.94, 2.1, 0.05, 0.030};
+        case Surface::DeepSnow: return {0.40, 0.96, 2.6, 0.18, 0.055};
+        case Surface::Ice: return {0.16, 0.75, 0.8, 0.0, 0.010};
         case Surface::Count: break;
     }
     return surface_grip(static_cast<int>(Surface::LooseDirt));
@@ -85,13 +92,14 @@ GroundSample OvalGround::sample(double x, double z) const {
     double along = 0.0;
     double lateral = 0.0;
     track_coords(x, z, along, lateral);
+    const bool snowy = paving == Paving::Snow;
     if (lateral < -half_width) {
-        return pure(Surface::Grass);
+        return pure(snowy ? Surface::DeepSnow : Surface::Grass);
     }
     if (lateral > half_width) {
-        return pure(Surface::LooseDirt);
+        return pure(snowy ? Surface::DeepSnow : Surface::LooseDirt);
     }
-    if (paved) {
+    if (paving == Paving::Asphalt) {
         return pure(Surface::Asphalt);
     }
     const double off = (std::fabs(lateral - groove_center) - groove_half_width) / std::max(groove_fade, 1e-6);
@@ -99,14 +107,18 @@ GroundSample OvalGround::sample(double x, double z) const {
     const double loose = t * t * (3.0 - 2.0 * t);
     const double wet = dampness(along, lateral);
 
-    GroundSample out = pure(loose < 0.5 ? Surface::PackedDirt : Surface::LooseDirt);
-    out.grip = blend_grip(surface_grip(static_cast<int>(Surface::PackedDirt)),
-                          surface_grip(static_cast<int>(Surface::LooseDirt)), loose);
+    const Surface packed = snowy ? Surface::Snow : Surface::PackedDirt;
+    const Surface piled = snowy ? Surface::DeepSnow : Surface::LooseDirt;
+    const Surface slick = snowy ? Surface::Ice : Surface::Mud;
+    GroundSample out = pure(loose < 0.5 ? packed : piled);
+    out.grip = blend_grip(out.grip, surface_grip(static_cast<int>(loose < 0.5 ? piled : packed)),
+                          loose < 0.5 ? loose : 1.0 - loose);
     // Damp clay is greasy on top but firm below, so it only goes part of the
-    // way to mud: about the published wet-earth figure at its wettest.
-    out.grip = blend_grip(out.grip, surface_grip(static_cast<int>(Surface::Mud)), kDampToMud * wet);
+    // way to mud: about the published wet-earth figure at its wettest. Polished
+    // snow is still rough enough to stay well short of a rink.
+    out.grip = blend_grip(out.grip, surface_grip(static_cast<int>(slick)), (snowy ? kIcyToIce : kDampToMud) * wet);
     if (wet > 0.5) {
-        out.surface = static_cast<int>(Surface::Mud);
+        out.surface = static_cast<int>(slick);
     }
     return out;
 }

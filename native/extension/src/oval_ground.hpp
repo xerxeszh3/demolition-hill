@@ -9,7 +9,7 @@
 
 namespace dh {
 
-// Where the grip is on a dirt oval. Set as "dh_ground_map" metadata on the
+// Where the grip is on an oval track. Set as "dh_ground_map" metadata on the
 // ground body; DHVehicle then asks it what each wheel stands on. Positions
 // are in the body's own space.
 class DHOvalGround : public godot::RefCounted {
@@ -19,8 +19,9 @@ public:
     void set_shape(double straight_length, double turn_radius, double track_width);
     // `center`, `half_width` and `fade` in metres (see dh::vehicle::OvalGround).
     void set_groove(double center, double half_width, double fade);
-    void set_paved(bool paved) { ground_.paved = paved; }
-    // Dampness 0..1, `columns` values from inner to outer wall per row.
+    // An OvalTrack.Paving (dh::vehicle::Paving).
+    void set_paving(int paving);
+    // Dampness (on snow: ice) 0..1, `columns` values from inner to outer wall per row.
     void set_damp_map(const godot::PackedFloat32Array& values, int columns);
 
     int get_surface(const godot::Vector3& position) const;

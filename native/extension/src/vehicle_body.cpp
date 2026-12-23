@@ -30,6 +30,7 @@ constexpr double kDegToRad = kPi / 180.0;
 constexpr real_t kWheelWidth = 0.24f;          // m, width of the wheel probe cylinder
 constexpr real_t kMinGroundNormalDot = 0.35f;  // steeper contacts (walls) aren't ground
 constexpr real_t kMovingGroundSpeed = 0.5f;    // m/s; ground body counts as moving above this
+constexpr real_t kTouchNudge = 0.004f;         // m
 // Constructed on first use: godot-cpp isn't initialized while static
 // globals are being constructed at library load.
 const StringName& surface_meta_key() {
@@ -187,7 +188,7 @@ void DHVehicle::flush_impact(const PendingImpact& p) {
     if (normal.length_squared() > 1e-8f) {
         normal.normalize();
     }
-    const double dealt = apply_impact(point, p.impulse);
+    const double dealt = apply_impact(point, p.impulse * fragility_);
     emit_signal("impacted", point, normal, p.impulse, dealt);
 }
 
@@ -217,6 +218,11 @@ void DHVehicle::update_damage_effects() {
 
 void DHVehicle::set_damage_enabled(bool enabled) {
     damage_enabled_ = enabled;
+}
+
+void DHVehicle::set_fragility(double value) {
+    ERR_FAIL_COND_MSG(!std::isfinite(value) || value < 0.1 || value > 10.0, "DHVehicle.fragility out of range [0.1, 10].");
+    fragility_ = value;
 }
 
 double DHVehicle::get_zone_health(int zone) const {
@@ -284,9 +290,15 @@ DHVehicle::WheelHit DHVehicle::probe_wheel(PhysicsDirectSpaceState3D* space, con
     touching.origin += motion * fractions[1];
     wheel_query_->set_transform(touching);
     wheel_query_->set_motion(Vector3());
-    const Dictionary info = space->get_rest_info(wheel_query_);
+    Dictionary info = space->get_rest_info(wheel_query_);
     if (info.is_empty()) {
-        return hit;
+        // Just touching a sloped mesh can round to not touching: look a hair deeper.
+        touching.origin -= up * kTouchNudge;
+        wheel_query_->set_transform(touching);
+        info = space->get_rest_info(wheel_query_);
+        if (info.is_empty()) {
+            return hit;
+        }
     }
     const Vector3 normal = info["normal"];
     if (normal.dot(up) < kMinGroundNormalDot) {
@@ -362,6 +374,7 @@ void DHVehicle::physics_tick(double delta) {
         ws.collider_id = hit.collider_id;
         const vehicle::GroundSample under = ground_under(collider, hit.shape, point);
         ws.surface = under.surface;
+        ws.grip = under.grip;
 
         const double steer = sim_.wheels()[idx].steer_angle;
         const Vector3 steered = body_forward.rotated(up, static_cast<real_t>(-steer));
@@ -478,6 +491,15 @@ int DHVehicle::get_wheel_surface(int wheel) const {
     return wheels_[static_cast<std::size_t>(wheel)].surface;
 }
 
+Vector3 DHVehicle::get_wheel_grip(int wheel) const {
+    ERR_FAIL_COND_V(!valid_wheel(wheel), Vector3());
+    const auto idx = static_cast<std::size_t>(wheel);
+    const vehicle::SurfaceGrip& grip = wheels_[idx].grip;
+    return Vector3(static_cast<real_t>(grip.mu * params_.grip_scale * std::clamp(sim_.modifiers().grip[idx], 0.0, 1.0)),
+                   static_cast<real_t>(params_.tire.peak_slip_ratio * grip.slip_scale),
+                   static_cast<real_t>(params_.tire.peak_slip_angle * grip.slip_scale));
+}
+
 Vector3 DHVehicle::get_wheel_contact_point(int wheel) const {
     ERR_FAIL_COND_V(!valid_wheel(wheel), Vector3());
     return wheels_[static_cast<std::size_t>(wheel)].contact_point;
@@ -586,6 +608,9 @@ void DHVehicle::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_wheel_load", "wheel"), &DHVehicle::get_wheel_load);
     ClassDB::bind_method(D_METHOD("get_wheel_slip", "wheel"), &DHVehicle::get_wheel_slip);
     ClassDB::bind_method(D_METHOD("get_wheel_surface", "wheel"), &DHVehicle::get_wheel_surface);
+    ClassDB::bind_method(D_METHOD("get_wheel_grip", "wheel"), &DHVehicle::get_wheel_grip);
+    ClassDB::bind_method(D_METHOD("get_steer_angle"), &DHVehicle::get_steer_angle);
+    ClassDB::bind_method(D_METHOD("get_steer_limit"), &DHVehicle::get_steer_limit);
     ClassDB::bind_method(D_METHOD("get_wheel_contact_point", "wheel"), &DHVehicle::get_wheel_contact_point);
     ClassDB::bind_method(D_METHOD("get_wheel_transform", "wheel"), &DHVehicle::get_wheel_transform);
     ClassDB::bind_static_method("DHVehicle", D_METHOD("consume_sim_time_usec"), &DHVehicle::consume_sim_time_usec);
@@ -639,6 +664,9 @@ void DHVehicle::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_damage_enabled", "enabled"), &DHVehicle::set_damage_enabled);
     ClassDB::bind_method(D_METHOD("get_damage_enabled"), &DHVehicle::get_damage_enabled);
     ADD_PROPERTY(PropertyInfo(Variant::BOOL, "damage_enabled"), "set_damage_enabled", "get_damage_enabled");
+    ClassDB::bind_method(D_METHOD("set_fragility", "value"), &DHVehicle::set_fragility);
+    ClassDB::bind_method(D_METHOD("get_fragility"), &DHVehicle::get_fragility);
+    ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "fragility"), "set_fragility", "get_fragility");
     ClassDB::bind_method(D_METHOD("get_zone_health", "zone"), &DHVehicle::get_zone_health);
     ClassDB::bind_method(D_METHOD("is_alive"), &DHVehicle::is_alive);
     ClassDB::bind_method(D_METHOD("apply_impact", "local_point", "impulse"), &DHVehicle::apply_impact);

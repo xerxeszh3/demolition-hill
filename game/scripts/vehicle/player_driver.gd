@@ -6,8 +6,10 @@ signal reset_requested
 
 ## How fast the throttle can open, per second. Keyboard input is all-or-nothing,
 ## so this stops it from instantly lighting up the tires; analog triggers are
-## rarely faster than this anyway. Closing is instant.
+## rarely faster than this anyway. Closing is instant. On slippery ground it
+## opens slower in proportion, like a foot that knows better.
 @export var throttle_rise_rate := 3.0
+const RISE_RATE_GRIP := 0.72  # packed clay
 ## Ease the pedals and catch slides like the bots do (see DrivingAids).
 @export var aids_enabled := true
 
@@ -39,7 +41,8 @@ func _physics_process(delta: float) -> void:
 		_car.set_driver_input(last_throttle, last_brake, last_steer, false)
 		return
 	var target := Input.get_action_strength("throttle")
-	_throttle = minf(target, _throttle + throttle_rise_rate * delta)
+	var grip := DrivingAids.rear_grip(_car).x if aids_enabled else RISE_RATE_GRIP
+	_throttle = minf(target, _throttle + throttle_rise_rate * clampf(grip / RISE_RATE_GRIP, 0.4, 1.0) * delta)
 	last_throttle = _throttle
 	last_brake = Input.get_action_strength("brake")
 	last_steer = Input.get_axis("steer_left", "steer_right")

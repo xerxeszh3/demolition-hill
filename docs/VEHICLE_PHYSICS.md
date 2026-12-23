@@ -72,7 +72,10 @@ Set by collider metadata `dh_surface` (see `surface.hpp`), or by a
 | Loose dirt, gravel | 0.60 | 95% | ×2.0 | 0.12 | 0.045 |
 | Steel deck (greasy) | 0.50 | 80% | ×1.0 | – | 0.012 |
 | Grass | 0.50 | 82% | ×1.6 | 0.06 | 0.050 |
+| Packed snow (studded tyres) | 0.46 | 94% | ×2.1 | 0.05 | 0.030 |
 | Mud | 0.45 | 88% | ×2.4 | 0.15 | 0.090 |
+| Deep snow | 0.40 | 96% | ×2.6 | 0.18 | 0.055 |
+| Ice (polished snow goes 60% of the way) | 0.16 | 75% | ×0.8 | – | 0.010 |
 
 The dry pavement, earth and gravel rows follow a
 [published table](https://hpwizard.com/tire-friction-coefficient.html) of peak
@@ -86,7 +89,24 @@ On the oval, `TrackGround` builds the map from the same numbers and noise as
 slick damp patches (part-way to mud), with grass inside and gravel outside.
 The paved track (`OvalTrack.paving`) is asphalt from wall to wall, which makes
 it the cleaner place to test handling and bots: run with `--track=paved`.
+The snow track (`--track=snow`) swaps in packed snow, deep snow and ice for
+the groove, the cushion and the damp patches (`track_snow.gdshader`).
 **If you change the look in the shader, change `track_ground.gd` too.**
+
+Drivers can ask what a tyre stands on with `get_wheel_grip(wheel)`: peak
+grip, and the slip ratio and slip angle (rad) where the tyre reaches it.
+
+### Banked turns
+
+`OvalTrack.bank_angle` tips the turns up toward the outer wall (10°; 6° on
+snow). Track coordinates are measured on the plan view, so lap progress, the
+grip map and tyre wear don't care about the slope; for a point standing on the
+ground use `point_at`, `transform_at` or `raised` instead of assuming y = 0.
+
+Two things limit how steep it can be. A rear-wheel-drive car that has nosed
+into the inner wall has to back up the slope on less than half its weight. And
+the rig is 17 m long in what is really a shallow bowl, which is why the
+trailer's ramp is hinged (`trailer.gd`).
 
 ## Tuning knobs (Inspector on any `DHVehicle`)
 
@@ -102,6 +122,24 @@ it the cleaner place to test handling and bots: run with `--track=paved`.
 | Suspension | `front_anti_roll` / `rear_anti_roll` | More rear = more oversteer. |
 | Geometry | `mount_height`, center of mass (on the body) | Lower center of mass = harder to roll over. |
 
+## Body styles (`car_specs.gd`)
+
+`Car` applies a style's specs before it enters the round, on the host and on
+every client. Springs, dampers, anti-roll bars and brakes scale with the
+weight, so all of them ride level at the same height.
+
+| Style | Weight | Engine | Tyres | 0–20 m/s on clay | Steady cornering on clay |
+| --- | --- | --- | --- | --- | --- |
+| Hatch | 1350 kg | 80% | 103% | 5.8 s | 0.64 g |
+| Coupe | 1700 kg | 98% | 101% | 5.9 s | 0.62 g |
+| Muscle | 1780 kg | 135% | 104% | 5.9 s (4.9 s on tarmac) | 0.64 g |
+| Sedan | 1900 kg | 100% | 100% | 6.2 s | 0.61 g |
+| Wagon | 2150 kg | 95% | 98% | 7.0 s | 0.59 g |
+| Van | 2400 kg | 102% | 95% | 7.3 s | 0.54 g |
+
+`fragility` multiplies a hit before it becomes damage: 1.4 for the hatch, 0.8
+for the van.
+
 ## Controls
 
 - **Pedals:** hold the brake at a standstill to engage reverse. In reverse,
@@ -113,33 +151,40 @@ it the cleaner place to test handling and bots: run with `--track=paved`.
 
 First gear runs to about 24 m/s and makes more torque than the rear tires can
 hold, so a floored car is at the limit of grip nearly everywhere on the oval.
-Bots always eased their pedals and caught slides; players drove the same car
-with raw inputs, and a held key plus full throttle ended in a spin within a
-few seconds. `DrivingAids` gives players the same help, on keyboard and
-gamepad:
+With raw inputs a held key plus full throttle ended in a spin within a few
+seconds. `DrivingAids` shapes the inputs of players (keyboard and gamepad) and
+bots alike. Its limits are shares of what the ground under each tyre can give,
+so they fit tarmac, clay and snow without a table per surface:
 
-- **Throttle** eases off when the rear wheels spin, sooner when cornering.
-- **Brakes** ease off before the fronts lock, so the car still steers.
-- **Lock** shrinks above 8 m/s, because more only scrubs the front tires.
-  Steering into a slide always gets all of it.
-- **Slides** past about 9 degrees at the rear tires get countersteer.
+- **Pedal curve:** the throttle opens gently first, more so the less grip
+  there is. The keyboard's ramp slows down with grip too.
+- **Throttle** settles where the driven tyres pull hardest, with less
+  wheelspin allowed the harder the car corners.
+- **Brakes** ease off before a wheel locks; the rears get less in a turn,
+  because a locked rear tyre has no side grip.
+- **Lock** is held where the front tyres still grip (75% of their best slip
+  angle), and a key turns the wheel over at a human pace. Steering into a
+  slide always gets all of it.
+- **Slides** are judged by where they'll be 0.2 s later and met with
+  countersteer. Without the look-ahead the car swung from side to side.
 - **Handbrake** turns the throttle and slide help off until 0.6 s after it's
   released: a flick starts a slide you can hold, a long pull spins the car.
 
-It only shapes inputs, before they're applied and sent to the host, so the
-physics, the bots and the network format are unchanged. Turn it off with
-`aids_enabled` on the player driver. Raise `FREE_SLIDE` for bigger slides;
-raise `CATCH_GAIN` for tamer ones.
+It only shapes inputs, before they're applied and sent to the host. Turn it
+off with `aids_enabled` on the player driver. Raise `FREE_SLIDE` for bigger
+slides, `FRONT_SLIP` for sharper (and looser) turn-in.
 
 Measured with a simulated keyboard driver (on/off keys, 0.17 s reactions,
-full throttle), alone on the track:
+full throttle), alone on the banked track, all six styles, two runs each:
 
-| Track | Aids | Lap | Spins a minute |
+| Track | Lap | Spins | Front minus rear slip angle, floored turn |
 | --- | --- | --- | --- |
-| Dirt | off | about 150 s | 7 |
-| Dirt | on | 30 s | 0 |
-| Paved | off | about 95 s | 9 |
-| Paved | on | 26 s | 0 |
+| Dirt | 25.6–28.2 s | 0 | +0.3° to +0.6° |
+| Paved | 22.3–24.7 s | 0 | +0.3° to +0.5° |
+| Snow | 35.3–38.3 s | 0 | −0.8° to −0.3° |
+
+Positive is understeer. `test_car_specs.gd` keeps every style on every
+surface within 3°.
 
 ## Known gaps (next)
 

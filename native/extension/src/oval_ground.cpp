@@ -24,6 +24,11 @@ void DHOvalGround::set_groove(double center, double half_width, double fade) {
     ground_.groove_fade = fade;
 }
 
+void DHOvalGround::set_paving(int paving) {
+    ERR_FAIL_INDEX(paving, static_cast<int>(vehicle::Paving::Count));
+    ground_.paving = static_cast<vehicle::Paving>(paving);
+}
+
 void DHOvalGround::set_damp_map(const PackedFloat32Array& values, int columns) {
     ERR_FAIL_COND(columns < 1 || values.size() % columns != 0);
     ground_.damp.assign(values.ptr(), values.ptr() + values.size());
@@ -46,7 +51,7 @@ void DHOvalGround::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_shape", "straight_length", "turn_radius", "track_width"),
                          &DHOvalGround::set_shape);
     ClassDB::bind_method(D_METHOD("set_groove", "center", "half_width", "fade"), &DHOvalGround::set_groove);
-    ClassDB::bind_method(D_METHOD("set_paved", "paved"), &DHOvalGround::set_paved);
+    ClassDB::bind_method(D_METHOD("set_paving", "paving"), &DHOvalGround::set_paving);
     ClassDB::bind_method(D_METHOD("set_damp_map", "values", "columns"), &DHOvalGround::set_damp_map);
     ClassDB::bind_method(D_METHOD("get_surface", "position"), &DHOvalGround::get_surface);
     ClassDB::bind_method(D_METHOD("get_friction", "position"), &DHOvalGround::get_friction);

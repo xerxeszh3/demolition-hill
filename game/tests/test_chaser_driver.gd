@@ -25,7 +25,7 @@ func _bot(round_node: Node, behind: float, lateral: float, turned := 0.0) -> Car
 	var track: OvalTrack = round_node.get_node("Track")
 	var truck_at := track.lap_fraction(round_node.rig.front_bumper()) * track.lap_length()
 	var xform := track.transform_at(truck_at - behind, lateral)
-	xform.basis = xform.basis.rotated(Vector3.UP, turned)
+	xform = xform.rotated_local(Vector3.UP, turned)  # flat on a sloping turn too
 	var car: Car = SEDAN.instantiate()
 	car.audio_enabled = false
 	car.transform = Transform3D(xform.basis, xform.origin + Vector3.UP * 0.6)
@@ -44,7 +44,7 @@ func _bot(round_node: Node, behind: float, lateral: float, turned := 0.0) -> Car
 func test_spun_bot_turns_round_to_face_the_race() -> void:
 	# Arrange: facing backwards in the middle of a straight, well behind the rig.
 	var round_node: Node = await _round()
-	var bot := _bot(round_node, 90.0, 0.0, PI)
+	var bot := _bot(round_node, 177.0, 0.0, PI)
 	var chaser: Node = bot.get_node("Chaser")
 
 	# Act: the three-point turn takes 9 s or a little over, depending on how
@@ -55,6 +55,20 @@ func test_spun_bot_turns_round_to_face_the_race() -> void:
 	var off := absf(chaser._wrong_way())
 	assert_true(off < 45.0, "bot still %.0f degrees off the race direction (state %s)" % [off, chaser.state])
 	assert_true(bot.get_forward_speed() > 4.0, "bot isn't driving on (%.1f m/s)" % bot.get_forward_speed())
+	round_node.free()
+
+
+func test_spun_bot_gets_out_of_a_banked_turn() -> void:
+	# Regression guard: the U-turn ends nose down against the inner wall, and
+	# backing up the slope from there takes some finding of grip.
+	var round_node: Node = await _round()
+	var bot := _bot(round_node, 90.0, 0.0, PI)
+	var chaser: Node = bot.get_node("Chaser")
+
+	await physics_frames(20 * TICKS_PER_SECOND)
+
+	assert_true(absf(chaser._wrong_way()) < 45.0, "bot still %.0f degrees off the race direction" % chaser._wrong_way())
+	assert_true(bot.get_forward_speed() > 3.0, "bot isn't driving on (%.1f m/s)" % bot.get_forward_speed())
 	round_node.free()
 
 

@@ -5,15 +5,15 @@ extends "res://tests/test_base.gd"
 
 const SEDAN := preload("res://scenes/vehicles/sedan.tscn")
 const TICKS_PER_SECOND := 120
-const PACKED_DIRT := 1
+const PACKED_DIRT := GroundSurface.PACKED_DIRT
 
 var _aids: DrivingAids
 
 
-## A car at `speed` m/s along -Z on flat clay.
-func _moving_car(speed: float) -> DHVehicle:
+## A car at `speed` m/s along -Z on flat ground.
+func _moving_car(speed: float, surface := PACKED_DIRT) -> DHVehicle:
 	var ground := StaticBody3D.new()
-	ground.set_meta("dh_surface", PACKED_DIRT)
+	ground.set_meta("dh_surface", surface)
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(1000.0, 2.0, 1000.0)
 	var collider := CollisionShape3D.new()
@@ -66,6 +66,28 @@ func test_car_still_steers_with_the_brakes_full_on() -> void:
 	var turned := absf(rad_to_deg(car.global_basis.get_euler().y))
 	assert_true(turned > 12.0, "locked up and went straight on (%.0f degrees)" % turned)
 	assert_true(car.get_forward_speed() < 14.0, "barely slowed: %.1f m/s" % car.get_forward_speed())
+
+
+func test_pedal_opens_gently_and_more_so_the_less_grip_there_is() -> void:
+	for grip: float in [0.2, 0.46, 0.72, 0.85]:
+		assert_almost(DrivingAids.pedal_curve(0.0, grip), 0.0, "engine pulls with the pedal up")
+		assert_almost(DrivingAids.pedal_curve(1.0, grip), 1.0, "floored isn't full throttle")
+	var snow := DrivingAids.pedal_curve(0.4, 0.46)
+	var clay := DrivingAids.pedal_curve(0.4, 0.72)
+	var tarmac := DrivingAids.pedal_curve(0.4, 0.85)
+	assert_true(snow < clay and clay < tarmac and tarmac < 0.4, "at 40%% pedal: snow %.2f, clay %.2f, tarmac %.2f" % [snow, clay, tarmac])
+
+
+func test_braking_in_a_turn_does_not_bring_the_tail_round() -> void:
+	# Regression guard: the rear wheels used to lock before the help eased off.
+	for surface: int in [PACKED_DIRT, GroundSurface.SNOW]:
+		var car: DHVehicle = await _moving_car(16.0, surface)
+		await _drive(car, 1.0, 0.5, 0.0, 1.0)
+
+		var slide: float = await _drive(car, 1.5, 0.0, 1.0, 1.0)
+
+		assert_true(slide < 25.0, "%s: slid to %.0f degrees" % [GroundSurface.name_of(surface), slide])
+		cleanup()
 
 
 func test_a_long_handbrake_pull_still_spins_the_car() -> void:

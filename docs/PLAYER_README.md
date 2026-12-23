@@ -12,6 +12,11 @@ in the lobby; everyone else types it into **Host address** and presses
 **Join**. You need to be on the same network, or on one VPN such as
 Tailscale. If Windows asks about the firewall, allow access.
 
+**Cars and tracks:** body styles differ in weight. A light hatch darts about
+and gets shoved around; a heavy van is slow to start and hard to move. The
+host picks the track: dirt, paved or snow. On snow, be gentle with the
+throttle and brake early.
+
 **Update:** the menu shows **Update and restart** when a new version is out.
 Everyone in a game needs the same version. If that fails, download the newest
 version from https://github.com/benzmac16v/demo-hill/releases/latest

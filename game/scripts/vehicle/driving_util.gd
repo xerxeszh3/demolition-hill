@@ -34,20 +34,3 @@ static func speed_control(current: float, target: float, gain := 0.35) -> Array[
 	if error < -1.0:
 		return [0.0, clampf(-error * 0.2, 0.0, 0.7)]
 	return [clampf(0.15 + error * gain, 0.0, 1.0), 0.0]
-
-
-## Moves a throttle limit (0-1) down while the driven wheels spin and back up
-## once they grip. Below the peak of the clay's grip curve the tyres still
-## hold the car sideways; far past it they don't.
-static func ease_throttle(car: DHVehicle, limit: float, delta: float) -> float:
-	var ratio := maxf(car.get_wheel_slip(2).x, car.get_wheel_slip(3).x)
-	var spin := ratio * maxf(absf(car.get_ground_relative_speed()), 1.0)  # m/s
-	var spinning := ratio > 0.2 and spin > 1.5
-	return clampf(limit + (-4.0 if spinning else 1.2) * delta, 0.25, 1.0)
-
-
-## The same for the brakes: a locked front wheel can't steer.
-static func ease_brake(car: DHVehicle, limit: float, delta: float) -> float:
-	var ratio := minf(car.get_wheel_slip(0).x, car.get_wheel_slip(1).x)
-	var locking := ratio < -0.25 and absf(car.get_ground_relative_speed()) > 3.0
-	return clampf(limit + (-5.0 if locking else 2.0) * delta, 0.2, 1.0)

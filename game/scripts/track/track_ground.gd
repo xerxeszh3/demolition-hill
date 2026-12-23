@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Tells the physics where the grip is: the same packed groove, loose cushion
-# and damp patches that shaders/track_dirt.gdshader draws. Keep the numbers
-# here in step with that shader.
+# and damp patches that shaders/track_dirt.gdshader draws, or the packed and
+# deep snow and icy patches of shaders/track_snow.gdshader. Keep the numbers
+# here in step with those shaders.
 class_name TrackGround
 extends RefCounted
 
@@ -18,8 +19,8 @@ static func build(track: OvalTrack) -> DHOvalGround:
 	var width := track.track_width
 	var ground := DHOvalGround.new()
 	ground.set_shape(track.straight_length, track.turn_radius, width)
+	ground.set_paving(track.paving)
 	if track.paving == OvalTrack.Paving.PAVED:
-		ground.set_paved(true)
 		return ground
 	ground.set_groove(
 		(GROOVE_CENTER - 0.5) * width,
@@ -30,7 +31,7 @@ static func build(track: OvalTrack) -> DHOvalGround:
 	return ground
 
 
-## How wet the clay is, 0-1, inner wall to outer for each step along the lap.
+## How wet the clay (or icy the snow) is, 0-1, inner wall to outer for each step along the lap.
 static func damp_map(width: float, lap: float) -> PackedFloat32Array:
 	var noise := SurfaceMaterials.macro_noise_image()
 	var map := PackedFloat32Array()

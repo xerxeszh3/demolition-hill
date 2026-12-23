@@ -16,6 +16,10 @@ extends Node
 @export var jackknife_seconds := 1.0
 @export var stuck_seconds := 6.0
 
+## Share of `base_speed` on each surface (OvalTrack.Paving). The cars lose a
+## third of their pace on snow; at its usual speed the truck couldn't be caught.
+const PAVING_SPEED := [1.0, 1.0, 0.75]
+
 signal recovered
 
 var track: OvalTrack
@@ -36,7 +40,7 @@ func setup(track_node: OvalTrack, seed_value: int, personality: TruckBehavior.Pe
 	track = track_node
 	rig = rig_value
 	var max_lateral := track.track_width * 0.5 - 4.0
-	behavior = TruckBehavior.new(seed_value, personality, base_speed, max_lateral)
+	behavior = TruckBehavior.new(seed_value, personality, base_speed * PAVING_SPEED[track.paving], max_lateral)
 
 
 func _physics_process(delta: float) -> void:
@@ -45,7 +49,7 @@ func _physics_process(delta: float) -> void:
 	behavior.step(delta)
 	var here := track.lap_fraction(_truck.global_position) * track.lap_length()
 	if _needs_recovery(delta):
-		rig.reset_to(track.transform_at(here, behavior.lateral_offset), riders)
+		rig.reset_to(track.transform_at(here, behavior.lateral_offset), riders, track)
 		recoveries += 1
 		recovered.emit()
 		return

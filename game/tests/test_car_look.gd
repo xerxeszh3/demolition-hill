@@ -57,15 +57,14 @@ func test_styled_body_crushes_and_keeps_its_panel_colours() -> void:
 	assert_true(arrays[Mesh.ARRAY_COLOR] != null, "crushing lost the panel colours")
 
 
-func test_body_style_is_cosmetic_only() -> void:
+func test_body_style_keeps_the_same_colliders() -> void:
 	# Arrange / Act
 	var plain: Car = SEDAN.instantiate()
 	plain.audio_enabled = false
 	spawn(plain)
 	var van := _styled_car(CarBodyBuilder.Style.VAN)
 
-	# Assert: same mass and colliders whatever the look.
-	assert_almost(van.mass, plain.mass, "style changed the mass")
+	# Assert: what it weighs differs (test_car_specs.gd), what it hits with doesn't.
 	assert_true(van.get_node("LowerCollider").shape.size == plain.get_node("LowerCollider").shape.size, "style changed the collider")
 
 

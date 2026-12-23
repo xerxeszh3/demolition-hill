@@ -7,6 +7,9 @@ extends RefCounted
 const TEXTURES := "res://assets/textures/"
 const TRACK_SHADER := preload("res://shaders/track_dirt.gdshader")
 const ASPHALT_SHADER := preload("res://shaders/track_asphalt.gdshader")
+const SNOW_TRACK_SHADER := preload("res://shaders/track_snow.gdshader")
+const SNOW_GROUND_SHADER := preload("res://shaders/snow_ground.gdshader")
+const SNOW_DUSTED_SHADER := preload("res://shaders/snow_dusted.gdshader")
 const GROUND_SHADER := preload("res://shaders/terrain_ground.gdshader")
 const WALL_SHADER := preload("res://shaders/wall_concrete.gdshader")
 const DECK_SHADER := preload("res://shaders/trailer_deck.gdshader")
@@ -84,6 +87,39 @@ static func asphalt(wear_map: Texture2D = null) -> ShaderMaterial:
 	return material
 
 
+## Snow oval, with its own wear map like the clay one.
+static func snow_track(wear_map: Texture2D = null) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = SNOW_TRACK_SHADER
+	material.set_shader_parameter("macro_noise", macro_noise())
+	if wear_map != null:
+		material.set_shader_parameter("wear_map", wear_map)
+	return material
+
+
+## Snow over the infield and fairground of the snow track.
+static func snow_ground() -> ShaderMaterial:
+	if not _cache.has("snow_ground"):
+		var material := ShaderMaterial.new()
+		material.shader = SNOW_GROUND_SHADER
+		material.set_shader_parameter("macro_noise", macro_noise())
+		_cache["snow_ground"] = material
+	return _cache["snow_ground"]
+
+
+## Vertex-coloured things with snow lying on them, on faces nearer level than
+## `settles` (a cosine).
+static func snow_dusted(roughness := 0.85, metallic := 0.0, settles := 0.55, albedo: Texture2D = null) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = SNOW_DUSTED_SHADER
+	material.set_shader_parameter("roughness", roughness)
+	material.set_shader_parameter("metallic", metallic)
+	material.set_shader_parameter("settles", settles)
+	if albedo != null:
+		material.set_shader_parameter("albedo_tex", albedo)
+	return material
+
+
 ## Fairground outside the oval: gravel with patches of trampled grass.
 static func fairground() -> ShaderMaterial:
 	if not _cache.has("fairground"):
@@ -122,8 +158,9 @@ static func infield() -> ShaderMaterial:
 	return _cache["infield"]
 
 
-static func wall() -> ShaderMaterial:
-	if not _cache.has("wall"):
+static func wall(snowy := false) -> ShaderMaterial:
+	var key := "wall:%s" % snowy
+	if not _cache.has(key):
 		var material := ShaderMaterial.new()
 		material.shader = WALL_SHADER
 		material.set_shader_parameter("albedo_tex", load(TEXTURES + "concrete034/albedo.jpg"))
@@ -131,8 +168,9 @@ static func wall() -> ShaderMaterial:
 		material.set_shader_parameter("orh_tex", load(TEXTURES + "concrete034/orh.jpg"))
 		material.set_shader_parameter("mud_albedo", load(TEXTURES + "muddytracks/albedo.jpg"))
 		material.set_shader_parameter("macro_noise", macro_noise())
-		_cache["wall"] = material
-	return _cache["wall"]
+		material.set_shader_parameter("snowy", snowy)
+		_cache[key] = material
+	return _cache[key]
 
 
 ## Sponsor signs (see wall_sign.gdshader for the per-instance data).

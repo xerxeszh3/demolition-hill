@@ -339,10 +339,38 @@ TEST_SUITE("oval ground") {
         CHECK(surface_at(oval, 60.0, 0.0) == static_cast<int>(Surface::LooseDirt));
     }
 
+    TEST_CASE("snow lies packed in the groove, deep along the walls and icy in patches") {
+        OvalGround oval;
+        oval.paving = Paving::Snow;
+        const double groove = 32.0 + oval.groove_center;
+
+        CHECK(surface_at(oval, groove, 0.0) == static_cast<int>(Surface::Snow));
+        CHECK(surface_at(oval, 32.0 + 8.5, 0.0) == static_cast<int>(Surface::DeepSnow));
+        CHECK(surface_at(oval, 0.0, 0.0) == static_cast<int>(Surface::DeepSnow));
+        CHECK(surface_at(oval, 60.0, 0.0) == static_cast<int>(Surface::DeepSnow));
+
+        const double packed = oval.sample(groove, 0.0).grip.mu;
+        oval.damp = {1.0f};
+        oval.damp_columns = 1;
+        oval.damp_rows = 1;
+        const GroundSample icy = oval.sample(groove, 0.0);
+        CHECK(icy.surface == static_cast<int>(Surface::Ice));
+        CHECK(icy.grip.mu < packed * 0.75);
+        CHECK(icy.grip.mu > surface_grip(static_cast<int>(Surface::Ice)).mu);  // not a rink
+    }
+
+    TEST_CASE("snow is slipperier than driven clay, and peaks at more slip") {
+        const SurfaceGrip snow = surface_grip(static_cast<int>(Surface::Snow));
+        const SurfaceGrip clay = surface_grip(static_cast<int>(Surface::PackedDirt));
+        CHECK(snow.mu < clay.mu * 0.75);
+        CHECK(snow.slip_scale > clay.slip_scale);
+        CHECK(surface_grip(static_cast<int>(Surface::Ice)).mu < snow.mu * 0.5);
+    }
+
     TEST_CASE("paved track is asphalt from wall to wall and grippier than clay") {
         OvalGround oval;
         const double clay = oval.sample(30.0, 0.0).grip.mu;
-        oval.paved = true;
+        oval.paving = Paving::Asphalt;
 
         CHECK(surface_at(oval, 24.0, 0.0) == static_cast<int>(Surface::Asphalt));
         CHECK(surface_at(oval, 40.0, 0.0) == static_cast<int>(Surface::Asphalt));

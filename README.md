@@ -20,9 +20,12 @@ win. Everyone else is trying to knock you off.
   same network: at home that's automatic (games also show up in a list);
   over the internet, put everyone on one VPN such as Tailscale or ZeroTier.
   Up to 16 players; bots fill the empty slots.
-- Pick your paint, body style and number in the menu. **Settings** has
-  quality presets (a Steam Deck preset is chosen automatically on a Deck),
-  render scale, fullscreen, vsync and volume.
+- Pick your paint, body style and number in the menu. Styles differ in
+  weight: a hatch darts about and gets shoved around, a van is slow to start
+  and hard to move. The host picks the track: dirt, paved or snow (dressed
+  for Christmas).
+- **Settings** has quality presets (a Steam Deck preset is chosen
+  automatically on a Deck), render scale, fullscreen, vsync and volume.
 - **The rules:** a car counts as on the trailer when at least two wheels are
   on it and its middle is over the deck. Stay on for one full lap of the
   truck to win. A second car still aboard when the winner finishes takes

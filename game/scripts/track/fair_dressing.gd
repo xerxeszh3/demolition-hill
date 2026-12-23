@@ -28,16 +28,21 @@ const SKY_HDRI := preload("res://assets/sky/kloppenheim_02_4k.hdr")
 ## Where the moon sits in that panorama (u, v), measured from the image.
 const MOON_UV := Vector2(0.599, 0.404)
 const SKY_ENERGY := 0.2
+## Snow throws back several times the light clay does, so the lamps are turned
+## down for it.
+const SNOW_LIGHT := 0.45
 
 var _track: OvalTrack
 var _wheel: Node3D
 var _bulb_material: ShaderMaterial
+var _snowy := false
 
 
 func _ready() -> void:
 	_track = get_node_or_null(track_path) as OvalTrack
 	if _track == null:
 		return
+	_snowy = _track.paving == OvalTrack.Paving.SNOW
 	_bulb_material = ShaderMaterial.new()
 	var shader := Shader.new()
 	shader.code = BULB_SHADER
@@ -57,6 +62,11 @@ func _ready() -> void:
 	_build_grandstand()
 	_build_booths()
 	_build_ferris_wheel()
+	if _snowy:
+		var christmas := Christmas.new()
+		christmas.name = "Christmas"
+		add_child(christmas)
+		christmas.build(_track, _bulb_material, _light_budget())
 	_build_reflections()
 
 
@@ -87,11 +97,11 @@ func _set_night() -> void:
 		env.tonemap_exposure = 1.0
 		env.fog_enabled = true
 		env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-		env.fog_light_color = Color(0.035, 0.04, 0.05)
+		env.fog_light_color = Color(0.05, 0.062, 0.085) if _snowy else Color(0.035, 0.04, 0.05)
 		env.fog_density = 0.0035
 		env.fog_sky_affect = 0.15
 		env.fog_aerial_perspective = 0.5
-		var ground := SurfaceMaterials.fairground()
+		var ground := SurfaceMaterials.snow_ground() if _snowy else SurfaceMaterials.fairground()
 		ground.set_shader_parameter("horizon_panorama", SKY_HDRI)
 		ground.set_shader_parameter("horizon_energy", SKY_ENERGY)
 		ground.set_shader_parameter("fog_color", env.fog_light_color)
@@ -158,9 +168,9 @@ func _build_infield() -> void:
 	var mesh := MeshInstance3D.new()
 	mesh.name = "Infield"
 	mesh.mesh = st.commit()
-	mesh.material_override = SurfaceMaterials.infield()
+	mesh.material_override = SurfaceMaterials.snow_ground() if _snowy else SurfaceMaterials.infield()
 	add_child(mesh)
-	if _light_budget() >= 16:  # not on the Low and Deck presets
+	if _light_budget() >= 16 and not _snowy:  # not on the Low and Deck presets
 		var grass := InfieldGrass.new()
 		grass.name = "Grass"
 		add_child(grass)
@@ -211,7 +221,7 @@ func _build_towers() -> void:
 		lamps.material_override = _glow_material(Color(1.0, 0.95, 0.85), 6.0)
 		var spot := SpotLight3D.new()
 		spot.light_color = Color(1.0, 0.94, 0.82)
-		spot.light_energy = 30.0
+		spot.light_energy = 30.0 * (SNOW_LIGHT if _snowy else 1.0)
 		spot.light_volumetric_fog_energy = 3.0
 		spot.spot_range = 95.0
 		spot.spot_angle = 58.0
@@ -237,7 +247,8 @@ func _build_string_lights() -> void:
 	var top := _track.wall_height + FENCE_HEIGHT - 0.05
 	var spacing := 1.0
 	var count := int(_track.lap_length() / spacing)
-	var colors := [Color(1, 0.3, 0.2), Color(1, 0.78, 0.35), Color(0.35, 0.9, 0.4), Color(0.35, 0.55, 1.0), Color(1, 0.5, 0.85)]
+	var colors: Array = Christmas.LIGHT_COLORS if _snowy \
+		else [Color(1, 0.3, 0.2), Color(1, 0.78, 0.35), Color(0.35, 0.9, 0.4), Color(0.35, 0.55, 1.0), Color(1, 0.5, 0.85)]
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.045
 	sphere.height = 0.1
@@ -251,7 +262,7 @@ func _build_string_lights() -> void:
 	for i in count:
 		var d := _track.lap_length() * i / count
 		var sag := 0.32 * sin(PI * fmod(d, FENCE_POST_SPACING) / FENCE_POST_SPACING)
-		points.append(_track.point_at(d, lateral) + Vector3.UP * (top - sag))
+		points.append(_track.raised(d, lateral, top - sag))
 	for i in count:
 		var p := points[i]
 		var q := points[(i + 1) % count]
@@ -260,7 +271,8 @@ func _build_string_lights() -> void:
 		var xform := Transform3D.IDENTITY.looking_at(q - p, Vector3.UP)
 		xform.origin = (p + q) * 0.5
 		wires.set_instance_transform(i, xform.scaled_local(Vector3(1.0, 1.0, p.distance_to(q))))
-	_bulb_material.set_shader_parameter("brightness", 6.0)
+	# Dimmer among the snow: brighter bulbs burn out to white, colour and all.
+	_bulb_material.set_shader_parameter("brightness", 2.2 if _snowy else 6.0)
 	_add_multimesh("StringLights", bulbs, _bulb_material)
 	_add_multimesh("StringWire", wires, _material(Color(0.02, 0.02, 0.02), 0.6))
 
@@ -286,15 +298,15 @@ func _build_catch_fence() -> void:
 	for i in steps:
 		var d0 := _track.lap_length() * i / steps
 		var d1 := _track.lap_length() * (i + 1) / steps
-		var a := _track.point_at(d0, lateral)
-		var b := _track.point_at(d1, lateral)
+		var a := _track.transform_at(d0, lateral)
+		var b := _track.transform_at(d1, lateral)
 		var corners := [[a, Vector2(d0, 0)], [b, Vector2(d1, 0)], [a, Vector2(d0, FENCE_HEIGHT)],
 			[b, Vector2(d1, 0)], [b, Vector2(d1, FENCE_HEIGHT)], [a, Vector2(d0, FENCE_HEIGHT)]]
 		for c in corners:
 			var uv: Vector2 = c[1]
-			st.set_normal((a - Vector3.ZERO).normalized())
+			st.set_normal(a.basis.x)
 			st.set_uv(uv / 0.32)  # one texture tile = 4 diamonds = 32 cm
-			st.add_vertex(c[0] + Vector3.UP * (bottom + uv.y))
+			st.add_vertex(c[0].origin + c[0].basis.y * (bottom + uv.y))
 	var fence := MeshInstance3D.new()
 	fence.name = "CatchFence"
 	fence.mesh = st.commit()
@@ -327,12 +339,12 @@ func _build_catch_fence() -> void:
 	var rail_mm := _multimesh(rail_mesh, posts, false)
 	for i in posts:
 		var d := _track.lap_length() * i / posts
-		var p := _track.point_at(d, lateral)
-		var q := _track.point_at(_track.lap_length() * (i + 1) / posts, lateral)
-		post_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, p + Vector3.UP * (bottom + FENCE_HEIGHT * 0.5)))
+		var p := _track.raised(d, lateral, bottom + FENCE_HEIGHT)
+		var q := _track.raised(_track.lap_length() * (i + 1) / posts, lateral, bottom + FENCE_HEIGHT)
+		post_mm.set_instance_transform(i, Transform3D(_track.transform_at(d, lateral).basis, _track.raised(d, lateral, bottom + FENCE_HEIGHT * 0.5)))
 		var along := (q - p)
 		var basis := Basis(Quaternion(Vector3.UP, along.normalized())) * Basis.from_scale(Vector3(1.0, along.length(), 1.0))
-		rail_mm.set_instance_transform(i, Transform3D(basis, (p + q) * 0.5 + Vector3.UP * (bottom + FENCE_HEIGHT)))
+		rail_mm.set_instance_transform(i, Transform3D(basis, (p + q) * 0.5))
 	var steel := _material(Color(0.55, 0.56, 0.57), 0.4)
 	steel.metallic = 0.8
 	_add_multimesh("FencePosts", post_mm, steel)
@@ -385,7 +397,7 @@ func _build_tyre_stacks() -> void:
 			multimesh.set_instance_color(index, Color(0.5, 0.48, 0.44) if white else Color(shade, shade, shade))
 	var material := _material(Color.WHITE, 0.82)
 	material.vertex_color_use_as_albedo = true
-	_add_multimesh("TyreStacks", multimesh, material)
+	_add_multimesh("TyreStacks", multimesh, SurfaceMaterials.snow_dusted(0.82) if _snowy else material)
 
 
 # --- Grandstand and crowd -------------------------------------------------------
@@ -474,6 +486,8 @@ func _build_grandstand() -> void:
 	(roof.material_override as StandardMaterial3D).roughness = 0.55
 	roof.global_position = mid + out * (first + tiers * 0.6) + Vector3.UP * roof_height
 	roof.global_basis = facing
+	if _snowy:
+		_snow_on(roof)
 	var columns := int(stand_length / 8.0) + 1
 	for c in columns:
 		var at := -stand_length * 0.5 + c * stand_length / (columns - 1)
@@ -532,6 +546,8 @@ func _build_booths() -> void:
 			var cloth := _box(booth, Vector3(width, 0.06, 1.6), Vector3((stripe + 0.5) * width - 2.2, 2.5, -2.0),
 				signs[i].darkened(0.25) if stripe % 2 == 0 else Color(0.8, 0.78, 0.72))
 			cloth.rotation = Vector3(deg_to_rad(15.0), 0, 0)
+		if _snowy:
+			_snow_on(walls)
 		var sign := _box(booth, Vector3(3.0, 0.6, 0.1), Vector3(0, 3.2, -1.4), Color.WHITE)
 		sign.material_override = _glow_material(signs[i], 3.0)
 		if _light_budget() < 16:
@@ -626,7 +642,7 @@ func _build_parking() -> void:
 		for i in list.size():
 			multimesh.set_instance_transform(i, list[i])
 			multimesh.set_instance_color(i, paints[rng.randi_range(0, paints.size() - 1)])
-		_add_multimesh("ParkedCars%d" % k, multimesh, material)
+		_add_multimesh("ParkedCars%d" % k, multimesh, SurfaceMaterials.snow_dusted(0.35, 0.4, 0.75) if _snowy else material)
 
 
 ## One merged mesh per body style from the derby cars' own generator, kept
@@ -705,6 +721,13 @@ func _box(parent: Node3D, size: Vector3, position: Vector3, color: Color) -> Mes
 	instance.position = position
 	parent.add_child(instance)
 	return instance
+
+
+## A blanket of snow on top of a box.
+func _snow_on(box: MeshInstance3D) -> void:
+	var size := (box.mesh as BoxMesh).size
+	var snow := _box(box, Vector3(size.x, 0.22, size.z), Vector3(0.0, size.y * 0.5 + 0.1, 0.0), Color.WHITE)
+	snow.material_override = SurfaceMaterials.snow_ground()
 
 
 func _material(color: Color, roughness: float) -> StandardMaterial3D:

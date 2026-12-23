@@ -5,7 +5,6 @@ extends CanvasLayer
 
 const MPS_TO_MPH := 2.23694
 const WHEEL_NAMES := ["FL", "FR", "RL", "RR"]
-const SURFACE_NAMES := ["loose dirt", "packed dirt", "mud", "grass", "concrete", "steel", "wood", "asphalt"]
 
 @export var car: DHVehicle
 @export var track: OvalTrack
@@ -109,6 +108,6 @@ func _debug_text() -> String:
 			roundi(car.get_wheel_load(i)),
 			slip.x,
 			rad_to_deg(slip.y),
-			SURFACE_NAMES[surface] if surface < SURFACE_NAMES.size() else "?",
+			GroundSurface.name_of(surface),
 		])
 	return "\n".join(lines)

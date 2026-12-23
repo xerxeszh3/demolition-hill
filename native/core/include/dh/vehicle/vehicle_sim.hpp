@@ -97,6 +97,7 @@ public:
     const std::array<WheelOutput, kWheelCount>& wheels() const { return wheels_; }
     const VehicleTelemetry& telemetry() const { return telemetry_; }
     const VehicleParams& params() const { return params_; }
+    const Steering& steering() const { return steering_; }
 
     void set_modifiers(const HandlingModifiers& modifiers) { modifiers_ = modifiers; }
     const HandlingModifiers& modifiers() const { return modifiers_; }

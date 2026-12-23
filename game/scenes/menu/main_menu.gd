@@ -4,7 +4,7 @@
 # wait in the lobby until the host starts the round.
 #
 # Headless/test flags (after `--`): --host, --join=ADDRESS, --port=N,
-# --name=NAME, --bots=N, --seed=N, --track=dirt|paved, --autostart=PLAYERS (host starts once that many are
+# --name=NAME, --bots=N, --seed=N, --track=dirt|paved|snow, --autostart=PLAYERS (host starts once that many are
 # in), --offline. --net-lag/--net-loss are read by Net.
 extends Control
 
@@ -228,8 +228,8 @@ func _build_ui() -> void:
 	_paint_button.color_changed.connect(func(_c): _save_look())
 	car_row.add_child(_paint_button)
 	_style_option = OptionButton.new()
-	for style_name in CarBodyBuilder.STYLE_NAMES:
-		_style_option.add_item(style_name)
+	for style in CarBodyBuilder.STYLE_NAMES.size():
+		_style_option.add_item("%s, %d kg" % [CarBodyBuilder.STYLE_NAMES[style], CarSpecs.of(style).mass])
 	_style_option.select(Net.local_look.style)
 	_style_option.item_selected.connect(func(_i): _save_look())
 	car_row.add_child(_style_option)

@@ -100,7 +100,7 @@ func _ready() -> void:
 		rng.randomize()
 
 	_bot_rng.seed = rng.randi()
-	rig = TruckRig.spawn(self, _track.transform_at(truck_start_distance))
+	rig = TruckRig.spawn(self, _track.transform_at(truck_start_distance), 0.5, _track)
 	personality = TruckBehavior.random_personality(rng)
 	var truck_driver: Node = null
 	# Drawn in every mode: a client has to use up the same numbers as the host

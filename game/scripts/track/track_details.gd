@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Small things that make the oval look raced on: dirt plowed up against the
-# walls, clods thrown to the edges, signs painted on the concrete, a start
+# Small things that make the oval look raced on: dirt or snow plowed up against
+# the walls, clods thrown to the edges, signs painted on the concrete, a start
 # gantry and hay bales. All visual (no collision, so handling is untouched)
 # and batched: a handful of draw calls in total.
 @tool
@@ -27,11 +27,13 @@ var _rng := RandomNumberGenerator.new()
 func build(track: OvalTrack) -> void:
 	_track = track
 	_rng.seed = 41
-	if track.paving == OvalTrack.Paving.DIRT:
+	if track.paving != OvalTrack.Paving.PAVED:
 		var half := track.track_width * 0.5
-		var dirt := (track.get_node("TrackSurface") as MeshInstance3D).material_override
-		_add_mesh("OuterBerm", _berm(half, -1.0, 0.26, 1.5), dirt)
-		_add_mesh("InnerBerm", _berm(-half, 1.0, 0.17, 1.0), dirt)
+		var ground := (track.get_node("TrackSurface") as MeshInstance3D).material_override
+		# The plough leaves more snow along the walls than the cars do clay.
+		var more := 1.45 if track.paving == OvalTrack.Paving.SNOW else 1.0
+		_add_mesh("OuterBerm", _berm(half, -1.0, 0.26 * more, 1.5), ground)
+		_add_mesh("InnerBerm", _berm(-half, 1.0, 0.17 * more, 1.0), ground)
 		_build_clods()
 	_build_signs()
 	_build_gantry()
@@ -63,7 +65,7 @@ func _berm(wall: float, inward: float, height: float, width: float) -> ArrayMesh
 			var lateral: float = wall + inward * profile[k].x * width * spread
 			var at := _track.point_at(_track.lap_length() * f, lateral)
 			var bump := 0.03 * noise.get_noise_2d(at.x * 9.0, at.z * 9.0)
-			at.y = maxf(profile[k].y * height * lump + bump * profile[k].y, 0.0) + (0.012 if k < columns - 1 else 0.004)
+			at = _track.raised(_track.lap_length() * f, lateral, maxf(profile[k].y * height * lump + bump * profile[k].y, 0.0) + (0.012 if k < columns - 1 else 0.004))
 			st.set_uv(Vector2(lateral / _track.track_width + 0.5, f))
 			st.add_vertex(at)
 	for i in steps:
@@ -85,7 +87,8 @@ func _build_clods() -> void:
 	mesh.height = 0.8
 	mesh.radial_segments = 6
 	mesh.rings = 3
-	var material := SurfaceMaterials.pbr("ground112", 0.0, 0.9, Color(0.78, 0.66, 0.56))
+	var material: Material = SurfaceMaterials.snow_ground() if _track.paving == OvalTrack.Paving.SNOW \
+		else SurfaceMaterials.pbr("ground112", 0.0, 0.9, Color(0.78, 0.66, 0.56))
 	var half := _track.track_width * 0.5
 	var sector := _track.lap_length() / CLOD_SECTORS
 	for s in CLOD_SECTORS:
@@ -100,7 +103,7 @@ func _build_clods() -> void:
 			var lateral := (half - from_wall) * (1.0 if _rng.randf() < 0.62 else -1.0)
 			var size := _rng.randf_range(0.03, 0.1) * (1.8 if _rng.randf() < 0.07 else 1.0)
 			var xf := Transform3D(Basis.from_euler(Vector3(_rng.randf() * TAU, _rng.randf() * TAU, 0.0)).scaled(Vector3(size, size * 0.7, size * 1.2)), Vector3.ZERO)
-			xf.origin = _track.point_at(sector * (s + _rng.randf()), lateral) - center + Vector3.UP * (size * 0.15 + maxf(0.0, 0.16 - from_wall * 0.14))
+			xf.origin = _track.raised(sector * (s + _rng.randf()), lateral, size * 0.15 + maxf(0.0, 0.16 - from_wall * 0.14)) - center
 			multimesh.set_instance_transform(i, xf)
 		var clods := _add_multimesh("Clods%d" % s, multimesh, material)
 		clods.position = center
@@ -119,17 +122,17 @@ func _build_signs() -> void:
 		var count := int((_track.straight_length - 6.0) / spacing)
 		var first := (_track.straight_length - (count - 1) * spacing) * 0.5
 		for i in count:
-			places.append(_sign_transform(start + first + i * spacing, half - 0.012, true))
+			places.append(_sign_transform(start + first + i * spacing, half - 0.03, true))
 			if i % 2 == 0:
-				places.append(_sign_transform(start + first + i * spacing, -half + 0.012, false))
+				places.append(_sign_transform(start + first + i * spacing, -half + 0.03, false))
 	sign_places = places.duplicate()
-	var banner := _track.transform_at(0.0)
+	var banner := _track.level_transform_at(0.0)
 	for back in 2:
 		var face := banner
 		if back == 1:
 			face.basis = face.basis.rotated(Vector3.UP, PI)
 		# Clear of the truss on both sides.
-		face.origin += face.basis.z * 0.42 + Vector3.UP * (GANTRY_HEIGHT - 0.1)
+		face.origin += face.basis.z * 0.42 + Vector3.UP * (_gantry_height() - 0.1)
 		face.basis = face.basis.scaled_local(Vector3(1.6, 1.75, 1.0))
 		places.append(face)
 	var quad := QuadMesh.new()
@@ -151,8 +154,8 @@ func _build_signs() -> void:
 func _sign_transform(distance: float, lateral: float, outer: bool) -> Transform3D:
 	var along := _track.transform_at(distance, lateral)
 	# transform_at faces travel with +X to the outside.
-	var basis := along.basis.rotated(Vector3.UP, -PI * 0.5 if outer else PI * 0.5)
-	return Transform3D(basis, along.origin + Vector3.UP * (_track.wall_height * 0.54))
+	var basis := along.basis * Basis(Vector3.UP, -PI * 0.5 if outer else PI * 0.5)
+	return Transform3D(basis, along.origin + along.basis.y * (_track.wall_height * 0.54))
 
 
 # --- Gantry and bales ----------------------------------------------------------
@@ -160,23 +163,24 @@ func _sign_transform(distance: float, lateral: float, outer: bool) -> Transform3
 ## A truss over the start line on two lattice legs outside the walls.
 func _build_gantry() -> void:
 	var across := _track.track_width * 0.5 + _track.wall_thickness + 0.7
+	var height := _gantry_height()
 	var bars: Array[Transform3D] = []
 	var w := 0.3
 	for corner in [Vector2(-w, -w), Vector2(w, -w), Vector2(-w, w), Vector2(w, w)]:
-		bars.append(_bar(Vector3(-across - w, GANTRY_HEIGHT + corner.x, corner.y), Vector3(across + w, GANTRY_HEIGHT + corner.x, corner.y), 0.07))
+		bars.append(_bar(Vector3(-across - w, height + corner.x, corner.y), Vector3(across + w, height + corner.x, corner.y), 0.07))
 		for side in [-1.0, 1.0]:
-			bars.append(_bar(Vector3(side * across + corner.x, 0.0, corner.y), Vector3(side * across + corner.x, GANTRY_HEIGHT + w, corner.y), 0.07))
+			bars.append(_bar(Vector3(side * across + corner.x, 0.0, corner.y), Vector3(side * across + corner.x, height + w, corner.y), 0.07))
 	var bays := int(across * 2.0 / 0.9)
 	for i in bays:
 		var x0 := -across + across * 2.0 * i / bays
 		var x1 := -across + across * 2.0 * (i + 1) / bays
 		var up := w if i % 2 == 0 else -w
 		for z in [-w, w]:
-			bars.append(_bar(Vector3(x0, GANTRY_HEIGHT - up, z), Vector3(x1, GANTRY_HEIGHT + up, z), 0.035))
+			bars.append(_bar(Vector3(x0, height - up, z), Vector3(x1, height + up, z), 0.035))
 	for side in [-1.0, 1.0]:
 		for i in 7:
-			var y0 := GANTRY_HEIGHT * i / 7.0
-			var y1 := GANTRY_HEIGHT * (i + 1) / 7.0
+			var y0 := height * i / 7.0
+			var y1 := height * (i + 1) / 7.0
 			var lean := w if i % 2 == 0 else -w
 			for z in [-w, w]:
 				bars.append(_bar(Vector3(side * across - lean, y0, z), Vector3(side * across + lean, y1, z), 0.035))
@@ -193,7 +197,12 @@ func _build_gantry() -> void:
 	multimesh.instance_count = bars.size()
 	for i in bars.size():
 		multimesh.set_instance_transform(i, bars[i])
-	_add_multimesh("Gantry", multimesh, steel).transform = _track.transform_at(0.0)
+	_add_multimesh("Gantry", multimesh, steel).transform = _track.level_transform_at(0.0)
+
+
+## Above the infield; the outside of the track has already begun to rise here.
+func _gantry_height() -> float:
+	return GANTRY_HEIGHT + _track.height_at(0.0, _track.track_width * 0.5)
 
 
 ## A square bar between two points, as a scaled unit cube.
@@ -230,7 +239,9 @@ func _build_bales() -> void:
 	for i in places.size():
 		multimesh.set_instance_transform(i, places[i])
 		multimesh.set_instance_color(i, Color.from_hsv(_rng.randf_range(0.1, 0.13), _rng.randf_range(0.45, 0.6), _rng.randf_range(0.6, 0.85)))
-	_add_multimesh("HayBales", multimesh, _straw())
+	var straw := _straw()
+	_add_multimesh("HayBales", multimesh, SurfaceMaterials.snow_dusted(1.0, 0.0, 0.55, straw.albedo_texture)
+		if _track.paving == OvalTrack.Paving.SNOW else straw)
 
 
 ## Straw: short streaks along the bale, dark between flakes, two strings.

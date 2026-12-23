@@ -54,6 +54,13 @@ public:
     double get_wheel_load(int wheel) const;
     godot::Vector2 get_wheel_slip(int wheel) const;  // (slip ratio, slip angle rad)
     int get_wheel_surface(int wheel) const;
+    // What the ground under a wheel gives: (peak friction, slip ratio and slip
+    // angle in radians where it peaks), after damage and tuning.
+    godot::Vector3 get_wheel_grip(int wheel) const;
+    // Angle of the front wheels now, and the most they turn at this speed:
+    // radians, + = right.
+    double get_steer_angle() const { return sim_.steering().angle(); }
+    double get_steer_limit() const { return sim_.steering().max_angle_at(ground_relative_speed_); }
     godot::Vector3 get_wheel_contact_point(int wheel) const;
     // Instance id of the body under a wheel (0 when airborne).
     int64_t get_wheel_collider_id(int wheel) const;
@@ -98,6 +105,10 @@ public:
     // body's contact impulses; disabled bodies (truck, trailer) never take any.
     void set_damage_enabled(bool enabled);
     bool get_damage_enabled() const { return damage_enabled_; }
+    // Damage per unit of impulse, relative to the standard car. The same crash
+    // changes a light car's speed more, so it should bend more.
+    void set_fragility(double value);
+    double get_fragility() const { return fragility_; }
     double get_zone_health(int zone) const;
     bool is_alive() const { return damage_.alive(); }
     // Applies an impact directly (local point, impulse in N*s). For tests and
@@ -118,6 +129,7 @@ private:
         bool in_contact = false;
         double compression = 0.0;
         int surface = 0;
+        vehicle::SurfaceGrip grip = vehicle::surface_grip(0);
         double spin_angle = 0.0;
         godot::Vector3 contact_point;
         int64_t collider_id = 0;
@@ -170,6 +182,7 @@ private:
 
     damage::DamageModel damage_;
     bool damage_enabled_ = true;
+    double fragility_ = 1.0;
     bool was_alive_ = true;
     std::vector<PendingImpact> pending_impacts_;
 };
