@@ -49,6 +49,9 @@ private:
 
 	int32 TestLaps = 0;
 	int32 Pictures = 0;
+	int32 Slides = 0;  // steps through the pictures of one
+	FVector SlidAt = FVector::ZeroVector;
+	float Sliding = 0.0f;  // s
 	int32 Views = 0;
 	bool bBackToCar = false;
 	int32 LapsSeen = 0;

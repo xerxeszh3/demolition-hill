@@ -16,6 +16,7 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
@@ -27,6 +28,7 @@
 #include "DHConvert.h"
 #include "DHFair.h"
 #include "DHHud.h"
+#include "DHSpray.h"
 #include "DHTrack.h"
 #include "DemolitionHill.h"
 
@@ -57,6 +59,11 @@ void ADHGameMode::StartPlay()
 	FParse::Value(Line, TEXT("-paving="), Paving);
 	FParse::Value(Line, TEXT("-car="), Style);
 	FParse::Value(Line, TEXT("-test="), TestLaps);
+	if (TestLaps > 0)
+	{
+		// Nothing of an earlier test may pass for this one's.
+		IFileManager::Get().DeleteDirectory(*(FPaths::ProjectSavedDir() / TEXT("Test")), false, true);
+	}
 	Paving = FMath::Clamp(Paving, 0, 2);
 	Style = FMath::Clamp(Style, 0, int32(dh::port::BodyStyle::Count) - 1);
 
@@ -78,7 +85,10 @@ void ADHGameMode::StartPlay()
 	FParse::Value(Line, TEXT("-bots="), Bots);
 	Bots = FMath::Clamp(Bots, 0, MostBots);
 	const bool bSelf = TestLaps > 0 || FParse::Param(Line, TEXT("drive"));
-	SpawnCars(Track, Style, Bots, !bSelf ? EDHDriver::Player : Bots > 0 ? EDHDriver::Racer : EDHDriver::TestDriver);
+	const bool bRacing = Bots > 0;
+	SpawnCars(Track, Style, Bots, !bSelf ? EDHDriver::Player : bRacing ? EDHDriver::Racer : EDHDriver::TestDriver);
+	Car->bShowOff = FParse::Param(Line, TEXT("slide"));
+	World->SpawnActor<ADHSpray>()->Follow(Track, Cars);
 	if (APlayerController* Player = World->GetFirstPlayerController())
 	{
 		Player->Possess(Car);
@@ -313,6 +323,33 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 			bBackToCar = false;
 			GetWorld()->GetFirstPlayerController()->SetViewTarget(Car);
 		}
+	}
+	if (Car->bShowOff && Slides == 0)
+	{
+		Sliding += FMath::Abs(Now.Sideways) > 20.0 ? DeltaSeconds : 0.0f;
+		SlidAt = Car->GetActorLocation();
+		if (Sliding > 0.6f)
+		{
+			TakePicture(TEXT("slide.png"));
+			Slides = 1;
+		}
+	}
+	else if (Car->bShowOff && Slides < 4 && Elapsed > Moments[UE_ARRAY_COUNT(Moments) - 1] + 1.0 + Slides)
+	{
+		// What it left on the track, from above, once the smoke is gone.
+		if (Slides == 1)
+		{
+			Look(SlidAt + FVector(-500.0, 0.0, 700.0), SlidAt);
+		}
+		else if (Slides == 2)
+		{
+			TakePicture(TEXT("marks.png"));
+		}
+		else
+		{
+			GetWorld()->GetFirstPlayerController()->SetViewTarget(Car);
+		}
+		++Slides;
 	}
 	if (Now.Laps < TestLaps && Elapsed < TestTimeLimit)
 	{

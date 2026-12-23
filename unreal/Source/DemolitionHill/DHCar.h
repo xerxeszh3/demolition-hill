@@ -14,6 +14,7 @@
 #include "dh/port/driving_aids.hpp"
 #include "dh/port/line_driver.hpp"
 #include "dh/port/race_driver.hpp"
+#include "dh/port/spray.hpp"
 
 #include "DHCar.generated.h"
 
@@ -21,6 +22,7 @@ class ADHTrack;
 class UBoxComponent;
 class UCameraComponent;
 class UPhysicalMaterial;
+class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
 
 /** What the rest of the game may know about a car, copied once a physics step. */
@@ -75,11 +77,17 @@ public:
 	/** How a Racer drives: share of the sensible corner speed, and its favourite line. */
 	void SetTemper(double Pace, double Lane);
 	void Paint(const FLinearColor& Color);
+	/** Where it and its wheels are, for the dirt they throw up. */
+	dh::port::SprayCar Trace() const;
+	void AddGrime(const dh::port::Grime& More, bool bSnow);
 	FDHCarStatus Status() const;
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void AsyncPhysicsTickActor(float DeltaTime, float SimTime) override;
+
+	/** Pulls the handbrake now and then, to see it slide. For tests. */
+	bool bShowOff = false;
 
 	/** Seconds of a camera parked beside the car, for pictures. 0 = chase. */
 	bool bSideCamera = false;
@@ -103,6 +111,11 @@ private:
 	TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY()
 	TObjectPtr<UPhysicalMaterial> BodyMaterial;
+	/** This car's own copies of every material on it. */
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> Skins;
+	dh::port::Grime Grime;
+	dh::port::Grime GrimeShown;
 
 	FBodyInstanceAsyncPhysicsTickHandle Handle;
 	FVector Heading = FVector::ForwardVector;
@@ -128,6 +141,8 @@ private:
 	std::atomic<bool> bWantsReset{false};
 	mutable FCriticalSection Lock;
 	dh::vehicle::DriverInput Controls;
+	double Driven = 0.0;  // s
 	FDHCarStatus Shared;
+	dh::port::SprayCar SharedTrace;
 	FTransform WheelPoses[dh::vehicle::kWheelCount];
 };

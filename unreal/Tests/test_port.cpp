@@ -17,6 +17,7 @@
 #include "dh/port/line_driver.hpp"
 #include "dh/port/race_driver.hpp"
 #include "dh/port/oval_track.hpp"
+#include "dh/port/spray.hpp"
 
 using namespace dh::port;
 namespace vehicle = dh::vehicle;
@@ -344,6 +345,64 @@ void test_turns_round() {
     check(car.chassis.ground_speed() > 5.0 && along > 45.0, "a car facing the wrong way doesn't turn round");
 }
 
+// What the wheels throw up and leave behind, following a car with another one
+// close behind it.
+void test_spray() {
+    using vehicle::Surface;
+    const auto on = [](Surface s, double speed, double spin, double skid) { return thrown_up(static_cast<int>(s), speed, spin, skid); };
+    check(on(Surface::Asphalt, 20.0, 0.02, 0.03).smoke == 0.0, "rolling on asphalt smokes");
+    check(on(Surface::Asphalt, 20.0, 0.0, 0.6).smoke > 0.9, "sliding on asphalt doesn't smoke");
+    check(std::abs(on(Surface::PackedDirt, 11.0, 0.0, 0.0).mud - 0.425) < 1e-9, "packed clay throws something else than in Godot");
+    check(on(Surface::DeepSnow, 11.0, 0.3, 0.2).dust > 0.3 && on(Surface::Concrete, 11.0, 1.0, 1.0).mud == 0.0, "wrong surfaces throw dust");
+    WheelTrace wheel{true, {}, static_cast<int>(Surface::Asphalt), 0.02, 0.02};
+    check(mark_left(wheel).cover == 0.0, "rolling on asphalt leaves a mark");
+    wheel.slip_angle = 0.6;
+    check(mark_left(wheel).cover > 0.3 && mark_left(wheel).half_width > 0.15, "sliding on asphalt leaves no skid mark");
+    wheel = {true, {}, static_cast<int>(Surface::DeepSnow), 0.02, 0.02};
+    check(mark_left(wheel).depth > 0.9, "no track in deep snow");
+
+    constexpr double kStep = 1.0 / 120.0;
+    OvalTrack track;
+    track.paving = vehicle::Paving::Clay;
+    Spray spray;
+    std::vector<SprayCar> cars(2);
+    std::size_t most = 0, puffs = 0, lying = 0;
+    double highest = 0.0, deepest = 0.0, low = 0.0, front = 0.0, lead_front = 0.0;
+    for (int tick = 0; tick < 120 * 10; ++tick) {
+        for (int i = 0; i < 2; ++i) {
+            SprayCar& car = cars[static_cast<std::size_t>(i)];
+            const double along = 20.0 + 16.0 * tick * kStep - 7.0 * i;
+            car.pose = track.pose_at(along, 0.0);
+            car.velocity = car.pose.back * -16.0;
+            car.speed = 16.0;
+            for (int w = 0; w < 4; ++w) {
+                car.wheels[static_cast<std::size_t>(w)] = {true, car.pose.to_world({w % 2 ? 0.8 : -0.8, 0.0, w < 2 ? -1.5 : 1.5}), static_cast<int>(Surface::Mud), 0.15, 0.1};
+            }
+            car.pose.origin += car.pose.up * 0.72;
+        }
+        spray.step(track, cars, kStep);
+        most = std::max(most, spray.clods().size());
+        puffs = std::max(puffs, spray.puffs().size());
+        for (const Clod& c : spray.clods()) {
+            const TrackCoords at = track.coords(c.at);
+            const double above = c.at.y - track.height_at(at.along, at.lateral);
+            highest = std::max(highest, above);
+            deepest = std::min(deepest, above);
+            lying += c.lying ? 1 : 0;
+        }
+        lead_front += spray.take_grime(0).front;
+        const Grime grime = spray.take_grime(1);
+        low += grime.low;
+        front += grime.front;
+    }
+    std::printf("spray: up to %zu lumps and %zu puffs, %.1f m high; 7 m behind for 10 s: %.2f dirty from ahead, %.2f from itself\n",
+                most, puffs, highest, front, low);
+    check(most > 500 && most < Spray::kMostClods && puffs > 10 && lying > 0, "the wheels hardly throw anything up");
+    check(highest < 5.0 && deepest > -0.05, "mud in the sky or under the ground");
+    check(front > 0.05 && front < 1.0 && lead_front < front * 0.1, "following close doesn't make a car dirty, or leading does");
+    check(low > 0.05 && low < 0.3, "a car doesn't get dirty from its own wheels");
+}
+
 }  // namespace
 
 int main() {
@@ -359,6 +418,7 @@ int main() {
     test_race(vehicle::Paving::Asphalt, "asphalt");
     test_race(vehicle::Paving::Snow, "snow");
     test_turns_round();
+    test_spray();
     std::printf(failures == 0 ? "all port checks passed\n" : "%d checks failed\n", failures);
     return failures == 0 ? 0 : 1;
 }

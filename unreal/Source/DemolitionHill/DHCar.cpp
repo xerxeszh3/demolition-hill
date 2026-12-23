@@ -98,6 +98,18 @@ void ADHCar::Setup(const ADHTrack* Track, int32 Style, EDHDriver Driving)
 	{
 		Wheel->SetStaticMesh(CarMesh(TEXT("Wheel")));
 	}
+	Skins.Reset();
+	const auto Own = [this](UStaticMeshComponent* Part) {
+		for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot)
+		{
+			Skins.Add(Part->CreateDynamicMaterialInstance(Slot));
+		}
+	};
+	Own(Body);
+	for (UStaticMeshComponent* Wheel : Wheels)
+	{
+		Own(Wheel);
+	}
 }
 
 void ADHCar::Join(const TSharedRef<FDHField>& Race, int32 Index, double HoldSeconds)
@@ -125,6 +137,30 @@ void ADHCar::Paint(const FLinearColor& Color)
 			{
 				Coat->SetVectorParameterValue(TEXT("Tint"), Color);
 			}
+		}
+	}
+}
+
+dh::port::SprayCar ADHCar::Trace() const
+{
+	FScopeLock Hold(&Lock);
+	return SharedTrace;
+}
+
+void ADHCar::AddGrime(const dh::port::Grime& More, bool bSnow)
+{
+	Grime.low = FMath::Min(Grime.low + More.low, 1.0);
+	Grime.front = FMath::Min(Grime.front + More.front, 1.0);
+	if (FMath::Abs(Grime.low - GrimeShown.low) + FMath::Abs(Grime.front - GrimeShown.front) < 0.004)
+	{
+		return;
+	}
+	GrimeShown = Grime;
+	for (UMaterialInstanceDynamic* Skin : Skins)
+	{
+		if (Skin)
+		{
+			Skin->SetVectorParameterValue(TEXT("Dirt"), FLinearColor(float(Grime.low), float(Grime.front), 0.0f, bSnow ? 1.0f : 0.0f));
 		}
 	}
 }
@@ -276,6 +312,14 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 			? FMath::RadiansToDegrees(FMath::Atan2(State.linear_velocity.dot(State.pose.right), Chassis.ground_speed())) : 0.0;
 		Shared.Lean = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(State.pose.right.y, -1.0, 1.0)));
 		++Shared.Steps;
+		SharedTrace.pose = State.pose;
+		SharedTrace.velocity = State.linear_velocity;
+		SharedTrace.speed = Chassis.ground_speed();
+		for (int32 i = 0; i < dh::vehicle::kWheelCount; ++i)
+		{
+			const dh::vehicle::WheelOutput& Wheel = Chassis.sim().wheels()[i];
+			SharedTrace.wheels[i] = {Hits[i].hit, Hits[i].point, Hits[i].ground.surface, Wheel.slip_ratio, Wheel.slip_angle};
+		}
 		for (int32 i = 0; i < dh::vehicle::kWheelCount; ++i)
 		{
 			const Vec3 Up{0.0, 1.0, 0.0};
@@ -300,6 +344,12 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	else if (Who == EDHDriver::Racer)
 	{
 		Raw = Racer.update(Oval, Chassis, State, Others, DeltaTime);
+	}
+	Driven += DeltaTime;
+	if (bShowOff && !bHeld)
+	{
+		const double Beat = FMath::Fmod(Driven, 3.0);
+		Raw.handbrake = Beat > 1.2 && Beat < 2.3;
 	}
 	Raw.throttle = Foot.update(Raw.throttle, Chassis, DeltaTime);
 	Chassis.set_input(Aids.update(Chassis, State, Raw, DeltaTime));

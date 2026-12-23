@@ -7,14 +7,13 @@ measured against.
 
 | Folder | What it is | State |
 | --- | --- | --- |
-| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver and the racers' traffic sense in plain C++, on top of `native/core` | Matches the Godot game (see below) |
-| `Source/DemolitionHill/DH*` | The Unreal side: cars, track, the county fair round it, light, camera, self-test | You against seven others, at night or by day |
-| `Art` | Car bodies and noise exported from the Godot game by `Scripts/export_cars.gd` | |
+| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, and what tyres throw up and leave behind, in plain C++, on top of `native/core` | Matches the Godot game (see below) |
+| `Source/DemolitionHill/DH*` | The Unreal side: cars, track, the county fair round it, flying dirt and tyre tracks, light, camera, self-test | You against seven others, at night or by day |
+| `Art` | Car bodies and noise exported from the Godot game by `Scripts/export_cars.gd`, and a lump of mud | |
 | `Scripts/import_art.py` | Makes Unreal materials and meshes out of `Art` and `game/assets` | Works |
 | `Tests` | Recordings of the Godot game and the test that holds `Core` against them | Runs without either engine |
 
-Still to come: the truck and its trailer (the hill itself), damage, a proper snow surface, sound, menus and
-playing over the network.
+Still to come: the truck and its trailer (the hill itself), damage, sound, menus and playing over the network.
 
 ## Building and running
 
@@ -35,6 +34,7 @@ Alt+F4 quits. Add any of these:
 | `-paving=0..2` | Clay, asphalt, snow |
 | `-bots=0..15` | How many others race (7 without it) |
 | `-day` | Late afternoon in place of night |
+| `-slide` | Your car pulls the handbrake every three seconds, to look at skid marks and smoke |
 | `-drive` | Your car drives itself |
 | `-test=2` | It drives itself for two laps, leaves a report and pictures in `Saved/Test` and quits; alone unless `-bots` says so |
 
@@ -49,7 +49,7 @@ cmake --build build/port-tests && ctest --test-dir build/port-tests --output-on-
 ```
 
 It also sends eight cars round together on every surface and checks that they pass, keep off the walls and get
-home.
+home, and that wheels throw up mud that lands and dirties the car behind.
 
 The cars may differ by at most 0.25 m/s, 2 degrees and 1.5 m. Measured: 0.09 m/s, 0.6 degrees and 0.82 m. The test
 stands a plain rigid body in for the engine, so it says nothing about Unreal's own physics.

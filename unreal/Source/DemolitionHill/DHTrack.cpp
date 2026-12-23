@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "DHTrack.h"
 
+#include "CanvasItem.h"
+#include "CanvasTypes.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
+#include "GenerateMips.h"
+#include "Kismet/KismetRenderingLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
+#include "RenderGraphUtils.h"
+#include "RenderingThread.h"
 #include "TextureResource.h"
 
 #include "DHConvert.h"
@@ -18,6 +26,9 @@ namespace
 	constexpr double WallFoot = 0.3;
 	constexpr double EmbankmentRun = 1.4;
 	constexpr double GroundReach = 1500.0;
+	constexpr int32 MarksAcross = 1024;  // under 2 cm a pixel
+	constexpr int32 MarksAlong = 16384;  // under 2.5 cm a pixel
+	constexpr int32 MipsEvery = 12;      // frames; only the distance needs them
 	constexpr double GroundDrop = 0.03;  // keeps the open ground from fighting with the track on the straights
 
 	struct FMeshBuffers
@@ -137,7 +148,112 @@ void ADHTrack::BuildSurface()
 		Damp->UpdateResource();
 		Material->SetTextureParameterValue(TEXT("Damp"), Damp);
 	}
+	MakeMarksMap();
+	Material->SetTextureParameterValue(TEXT("Marks"), Marks);
 	Mesh.Commit(Surface, 0, Material);
+}
+
+void ADHTrack::MakeMarksMap()
+{
+	Marks = NewObject<UTextureRenderTarget2D>(this);
+	Marks->bAutoGenerateMips = true;
+	Marks->AddressX = TA_Clamp;
+	Marks->AddressY = TA_Wrap;
+	Marks->Filter = TF_Default;
+	Marks->LODGroup = TEXTUREGROUP_World;  // for the sharper sampling at a slant
+	Marks->TargetGamma = 1.0f;
+	Marks->ClearColor = FLinearColor(0.5f, 0.0f, 0.0f, 1.0f);
+	Marks->InitCustomFormat(MarksAcross, MarksAlong, PF_B8G8R8A8, true);
+	Marks->UpdateResourceImmediate(true);
+}
+
+void ADHTrack::AddMark(const dh::port::TrackCoords& From, const dh::port::TrackCoords& To, const dh::port::TyreMark& Mark)
+{
+	if (Mark.cover < 0.01)
+	{
+		return;
+	}
+	const FVector2D A(From.lateral, From.along);
+	const FVector2D B(To.lateral, To.along);
+	const FVector2D Way = (B - A).GetSafeNormal();
+	const FVector2D Side(-Way.Y, Way.X);
+	const double Half = Oval.track_width * 0.5;
+	const FVector2D Scale(MarksAcross / Oval.track_width, MarksAlong / Oval.lap_length());
+	const auto Pixel = [&](const FVector2D& P) { return FVector2D(P.X + Half, P.Y) * Scale; };
+
+	// Pressed in under the tyre, heaped up along both edges of it.
+	const float Cover = float(Mark.cover);
+	const float Slide = float(Mark.slide);
+	const bool bSoft = Mark.depth > 0.0;
+	const FLinearColor Pressed(0.5f + 0.5f * float(Mark.depth), Slide, 1.0f, Cover);
+	const FLinearColor Berm(0.5f - 0.4f * float(Mark.depth), Slide * 0.5f, 0.5f, Cover * 0.8f);
+	const double W = Mark.half_width;
+	struct FStep
+	{
+		double Off;
+		FLinearColor Color;
+	};
+	TArray<FStep, TInlineAllocator<8>> Steps;
+	const auto Faded = [](FLinearColor Color) { Color.A = 0.0f; return Color; };
+	if (bSoft)
+	{
+		Steps = {{-W - 0.12, Faded(Berm)}, {-W - 0.045, Berm}, {-W, Pressed}, {W, Pressed}, {W + 0.045, Berm}, {W + 0.12, Faded(Berm)}};
+	}
+	else
+	{
+		Steps = {{-W - 0.02, Faded(Pressed)}, {-W + 0.02, Pressed}, {W - 0.02, Pressed}, {W + 0.02, Faded(Pressed)}};
+	}
+	for (int32 i = 0; i + 1 < Steps.Num(); ++i)
+	{
+		const FMarkCorner Corners[] = {
+			{Pixel(A + Side * Steps[i].Off), Steps[i].Color}, {Pixel(A + Side * Steps[i + 1].Off), Steps[i + 1].Color},
+			{Pixel(B + Side * Steps[i].Off), Steps[i].Color}, {Pixel(B + Side * Steps[i + 1].Off), Steps[i + 1].Color}};
+		for (const int32 Corner : {0, 1, 2, 1, 3, 2})
+		{
+			NewMarks.Add(Corners[Corner]);
+		}
+	}
+}
+
+void ADHTrack::FlushMarks()
+{
+	++FramesSinceMips;
+	FTextureRenderTargetResource* Target = Marks ? Marks->GameThread_GetRenderTargetResource() : nullptr;
+	if (!Target)
+	{
+		return;
+	}
+	if (!NewMarks.IsEmpty())
+	{
+		TArray<FCanvasUVTri> Triangles;
+		Triangles.Reserve(NewMarks.Num() / 3);
+		for (int32 i = 0; i + 2 < NewMarks.Num(); i += 3)
+		{
+			FCanvasUVTri& Triangle = Triangles.AddZeroed_GetRef();
+			Triangle.V0_Pos = NewMarks[i].At;
+			Triangle.V1_Pos = NewMarks[i + 1].At;
+			Triangle.V2_Pos = NewMarks[i + 2].At;
+			Triangle.V0_Color = NewMarks[i].Color;
+			Triangle.V1_Color = NewMarks[i + 1].Color;
+			Triangle.V2_Color = NewMarks[i + 2].Color;
+		}
+		NewMarks.Reset();
+		FCanvas Canvas(Target, nullptr, GetWorld(), GetWorld()->GetFeatureLevel());
+		FCanvasTriangleItem Item(Triangles, GWhiteTexture);
+		Item.BlendMode = SE_BLEND_Translucent;
+		Canvas.DrawItem(Item);
+		Canvas.Flush_GameThread(true);
+	}
+	if (FramesSinceMips >= MipsEvery)
+	{
+		FramesSinceMips = 0;
+		ENQUEUE_RENDER_COMMAND(MarksMips)([Target, Level = GetWorld()->GetFeatureLevel()](FRHICommandListImmediate& Commands) {
+			FRDGBuilder Graph(Commands);
+			FRDGTextureRef Texture = Graph.RegisterExternalTexture(CreateRenderTarget(Target->GetRenderTargetTexture(), TEXT("DHMarks")));
+			FGenerateMips::Execute(Graph, Level, Texture, FGenerateMipsParams{SF_Bilinear, AM_Clamp, AM_Wrap});
+			Graph.Execute();
+		});
+	}
 }
 
 void ADHTrack::BuildGround()

@@ -15,6 +15,7 @@ import unreal
 UNREAL = os.path.abspath(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
 TEXTURES = os.path.join(UNREAL, "..", "game", "assets", "textures")
 CARS = ["Sedan", "Coupe", "Wagon", "Hatch", "Van", "Muscle", "Wheel"]
+MARKS_SIZE = (1024, 16384)  # as in DHTrack.cpp
 SETS = ["muddytracks", "ground037", "ground112", "asphalt031", "concrete034", "grass004", "gravel043", "planks023a"]
 
 assets = unreal.EditorAssetLibrary
@@ -86,7 +87,7 @@ class Graph:
             sampler = unreal.MaterialSamplerType.SAMPLERTYPE_COLOR
             if name.endswith("N"):
                 sampler = unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL
-            elif name.endswith("R") or name in ("Noise", "Damp"):
+            elif name.endswith("R") or name in ("Noise", "Damp", "Marks"):
                 sampler = unreal.MaterialSamplerType.SAMPLERTYPE_MASKS
             self.feed(name, self.node(unreal.MaterialExpressionTextureObjectParameter, parameter_name=name, texture=asset, sampler_type=sampler))
 
@@ -135,9 +136,25 @@ SAMPLE = """
 #define BUMP(T, At) UnpackNormalMap(Texture2DSample(T, T##Sampler, At))
 """
 
+# The tyres' lines (ADHTrack::Marks): `press` -1 heaped up .. 1 deep, `slid`,
+# `driven`, and `lean`, the slope of it all for the bump. Tread close by.
+MARKS = """
+float2 markAt = float2(across / 18.0, along / 401.06);
+float3 mark = TEX(Marks, markAt).rgb;
+float press = (mark.r - 0.502) * 2.0, slid = mark.g, driven = mark.b;
+press *= step(0.012, abs(press));
+float close = saturate(1.5 - Depth / 4000.0);
+float2 texel = float2(1.5 / %d.0, 1.5 / %d.0);
+float2 lean = float2(
+    TEX(Marks, markAt + float2(texel.x, 0.0)).r - TEX(Marks, markAt - float2(texel.x, 0.0)).r,
+    TEX(Marks, markAt - float2(0.0, texel.y)).r - TEX(Marks, markAt + float2(0.0, texel.y)).r) * close;
+float lug = abs(frac(across / 0.17) - 0.5) * 0.07;
+float tread = cos((along + lug) * 6.2832 / 0.062) * saturate(press * 2.0) * (1.0 - slid) * saturate(1.3 - Depth / 1300.0);
+lean.y += tread * 0.16;
+""" % MARKS_SIZE
+
 # The groove, cushion and damp patches of game/shaders/track_dirt.gdshader.
-DIRT = SAMPLE + """
-float across = UV.x, along = UV.y;
+DIRT = SAMPLE + "float across = UV.x, along = UV.y;" + MARKS + """
 float2 w = World.xy * 0.01;
 float macro = TEX(Noise, w * 0.011).r;
 float detail = TEX(Noise, w * 0.07 + float2(0.3, 0.7)).r;
@@ -158,6 +175,7 @@ float u = across / 18.0;
 float cushion = smoothstep(0.82, 0.98, u) + (1.0 - smoothstep(0.0, 0.06, u)) * 0.6;
 float off = abs(u - 0.38) / 0.32 + (macro - 0.5) * 0.7;
 float groove = saturate(1.0 - smoothstep(0.55, 1.05, off)) * (1.0 - cushion);
+groove = saturate(groove + saturate(press) * 0.3);
 // The higher grain wins where the two meet.
 float mixed = saturate((groove - 0.5) * 2.2 + 0.5 + (packedR.b - looseR.b) * 0.7);
 mixed = lerp(mixed, groove, abs(groove - 0.5) * 2.0);
@@ -170,18 +188,21 @@ float slope = (smoothstep(0.3, 0.7, deep2) - rut) / 0.06 * (1.0 - cushion);
 
 float wet = TEX(Damp, float2(u, along / 401.06)).r;
 wet = saturate(wet + (0.5 - rut) * 0.35 * step(0.02, wet));
-float damp = saturate(groove * 0.62 * lerp(0.6, 1.0, macro) + wet * 0.55);
+float damp = saturate(groove * 0.62 * lerp(0.6, 1.0, macro) + wet * 0.55 + saturate(press) * 0.22);
 float3 color = lerp(loose * float3(0.8, 0.68, 0.58), packed, mixed) * lerp(0.85, 1.12, macro);
 float height = lerp(looseR.b, packedR.b, mixed);
 color *= lerp(1.0, 0.52, damp) * lerp(0.76, 1.12, rut);
 float rough = lerp(lerp(looseR.g, packedR.g, mixed), 0.42, damp * 0.75);
-float level = wet * 0.62 - (rut - 0.5) * 0.5;
+// Fresh lines: dark in the bottom, crumbs along the edges, scuffs where it slid.
+color *= lerp(1.0, 0.7, saturate(press)) * lerp(1.0, 1.1, saturate(-press)) * (1.0 + slid * 0.2 * (1.0 - groove));
+rough = lerp(rough, 0.6, saturate(press) * 0.4 * damp);
+float level = wet * 0.62 - (rut - 0.5) * 0.5 + press * 0.12 * step(0.02, wet);
 float pooled = wet * smoothstep(level + 0.06, level - 0.1, height);
 color *= lerp(1.0, 0.55, pooled);
 Rough = lerp(rough, 0.07, pooled);
 Spec = lerp(0.3, 0.5, max(damp * 0.6, pooled));
 float3 n = lerp(looseN, packedN, mixed);
-n.xy = n.xy * 1.3 - float2(slope * 0.12, 0.0);
+n.xy = n.xy * lerp(1.3, 0.8, saturate(press)) - float2(slope * 0.12, 0.0) + lean * 0.9;
 n.xy *= 1.0 - pooled * 0.94;
 Bump = normalize(n);
 
@@ -195,6 +216,110 @@ if (abs(from) < 1.0)
     color = lerp(color, lerp(float3(0.07, 0.06, 0.055), float3(0.78, 0.76, 0.7), white), kept * 0.9);
     Rough = lerp(Rough, 0.95, kept);
 }
+return color;
+"""
+
+# game/shaders/track_asphalt.gdshader: groove, seams, tar, paint, and rubber.
+ASPHALT = SAMPLE + "float across = UV.x, along = UV.y;" + MARKS + """
+float2 w = World.xy * 0.01;
+float macro = TEX(Noise, w * 0.011).r;
+float detail = TEX(Noise, w * 0.07 + float2(0.3, 0.7)).r;
+float turn = smoothstep(0.4, 0.6, detail);
+float2 a = w / 3.0, b = w.yx / 3.0 * 0.73 + 0.31;
+float3 color = lerp(TEX(BaseC, a).rgb, TEX(BaseC, b).rgb, turn) * float3(0.58, 0.58, 0.6) * lerp(0.75, 1.12, macro);
+float3 orh = lerp(TEX(BaseR, a).rgb, TEX(BaseR, b).rgb, turn);
+float3 n = lerp(BUMP(BaseN, a), BUMP(BaseN, b), turn);
+float rough = saturate(orh.g * 1.05);
+float u = across / 18.0;
+float groove = 1.0 - smoothstep(0.35, 1.1, abs(u - 0.4) / 0.3 + (macro - 0.5) * 0.5);
+color *= 1.0 - groove * 0.28;
+rough -= groove * 0.04;
+#define STRIPE(At, Wide) (1.0 - smoothstep(Wide * 0.5, Wide * 0.5 + 0.02 + Depth * 0.00001, abs(across - (At))))
+float wander = (TEX(Noise, float2(along * 0.02, 0.61)).r - 0.5) * 0.5;
+float seam = STRIPE(18.0 * 0.52 - wander, 0.05);
+float field = abs(TEX(Noise, w * 0.031 + float2(0.13, 0.47)).r - 0.5);
+float crack = (1.0 - smoothstep(0.0015, 0.004 + fwidth(field), field)) * smoothstep(0.55, 0.7, detail);
+float tar = max(seam * 0.7, crack * 0.75);
+color = lerp(color, 0.018, tar * 0.8);
+rough = lerp(rough, 0.45, tar * 0.7);
+float kept = smoothstep(0.2, 0.55, detail * 0.5 + (1.0 - orh.b) * 0.35 + 0.15 - slid * driven * 0.4);
+color = lerp(color, float3(0.55, 0.34, 0.03), STRIPE(0.75, 0.16) * kept * 0.85);
+color = lerp(color, float3(0.6, 0.6, 0.57), STRIPE(17.4, 0.16) * kept * 0.85);
+float from = along > 200.0 ? along - 401.06 : along;
+if (abs(from) < 1.0)
+{
+    float2 cell = floor(float2(across, from + 1.0));
+    color = lerp(color, lerp(0.03, float3(0.62, 0.62, 0.59), fmod(cell.x + cell.y, 2.0)), kept * 0.9);
+}
+float grit = (smoothstep(0.9, 1.0, u) + smoothstep(0.06, 0.0, u)) * smoothstep(0.35, 0.65, detail);
+color = lerp(color, float3(0.2, 0.165, 0.13), grit * 0.55);
+// Rubber fills the grain: black, and smoother than the road.
+float rubber = saturate(slid * driven * 3.0) * lerp(0.75, 1.0, orh.b);
+color = lerp(color, float3(0.008, 0.008, 0.009), rubber * 0.94);
+rough = lerp(rough, 0.5, rubber * 0.7);
+Rough = clamp(rough, 0.05, 1.0);
+Spec = 0.3;
+n.xy *= 0.8 * (1.0 - tar * 0.7) * (1.0 - rubber * 0.4);
+Bump = normalize(n);
+return color;
+"""
+
+# game/shaders/include/snow.gdshaderinc: snow without photographs.
+SNOW = SAMPLE + """
+#define LUMP(At) (TEX(Noise, (At) * 0.13).r * 0.6 + TEX(Noise, (At) * 0.61 + 0.37).r * 0.28 + TEX(Noise, (At) * 2.3 + 0.11).r * 0.12)
+#define GLINT(At) (step(0.985, frac(sin(dot(floor((At) * 70.0), float2(127.1, 311.7))) * 43758.5453)) \\
+    * smoothstep(0.9, 1.0, frac(frac(sin(dot(floor((At) * 70.0), float2(127.1, 311.7))) * 43758.5453) * 57.0 + dot(Parameters.CameraVector, float3(9.0, 13.0, 11.0)))) \\
+    * smoothstep(2200.0, 400.0, Depth))
+float2 w = World.xy * 0.01;
+float here = LUMP(w);
+float2 lumps = float2(LUMP(w + float2(0.05, 0.0)) - here, LUMP(w + float2(0.0, 0.05)) - here);
+float near = smoothstep(6000.0, 1500.0, Depth);
+float3 white = float3(0.66, 0.7, 0.76);
+float3 color = lerp(float3(0.47, 0.54, 0.66), white, smoothstep(0.36, 0.58, here));
+"""
+
+SNOW_GROUND = SNOW + """
+Rough = 0.92;
+Spec = 0.25;
+// Lumps come in the world's axes; close enough to flat to bump directly.
+Bump = normalize(float3(-lumps.y * 2.6 * near, lumps.x * 2.6 * near, 1.0));
+Emit = float3(0.7, 0.8, 1.0) * GLINT(w) * 0.6 * GlintScale;
+return color;
+"""
+
+# game/shaders/track_snow.gdshader: packed groove, deep snow by the walls, ice.
+SNOW_TRACK = SNOW + "float across = UV.x, along = UV.y;" + MARKS + """
+float macro = TEX(Noise, w * 0.011).r;
+float u = across / 18.0;
+float cushion = saturate(smoothstep(0.82, 0.98, u) + smoothstep(0.06, 0.0, u) * 0.6);
+float off = abs(u - 0.38) / 0.32 + (macro - 0.5) * 0.5;
+float packed = saturate((1.0 - smoothstep(0.55, 1.05, off)) * (1.0 - cushion) + saturate(press) * 0.55);
+float ice = TEX(Damp, float2(u, along / 401.06)).r * (1.0 - cushion);
+float wander = across + (TEX(Noise, float2(along * 0.006, 0.37)).r - 0.5) * 5.0;
+float rut = TEX(Noise, float2(wander * 0.42, along * 0.021)).r;
+float rutNext = TEX(Noise, float2((wander + 0.05) * 0.42, along * 0.021)).r;
+float worn = smoothstep(0.35, 0.65, TEX(Noise, w * 0.045 + 0.6).r);
+float3 packedSnow = lerp(float3(0.43, 0.47, 0.53), float3(0.56, 0.6, 0.66), smoothstep(0.38, 0.62, lerp(rut, here, 0.35 + 0.4 * worn)));
+color = lerp(color, packedSnow * lerp(0.88, 1.06, macro), packed * 0.9);
+float3 blueIce = lerp(float3(0.17, 0.27, 0.36), float3(0.32, 0.44, 0.53), smoothstep(0.3, 0.7, here));
+color = lerp(color, blueIce, ice * 0.85);
+// Tracks: greyer and a little brown in the bottom, clean snow heaped beside.
+float deep = saturate(press) * (1.0 - ice * 0.6);
+color *= lerp(float3(1.0, 1.0, 1.0), float3(0.6, 0.58, 0.57), deep);
+color = lerp(color, white, saturate(-press) * 0.7);
+color = lerp(color, white * 0.92, slid * driven * 0.35 * (1.0 - ice));
+Rough = lerp(lerp(0.92, 0.6, packed), 0.13, ice * (1.0 - saturate(-press)));
+Spec = lerp(0.25, 0.6, ice);
+float from = along > 200.0 ? along - 401.06 : along;
+if (abs(from) < 1.0)
+{
+    float2 cell = floor(float2(across, from + 1.0));
+    float kept = smoothstep(0.3, 0.55, here + 0.08 - abs(press) * 0.2);
+    color = lerp(color, lerp(float3(0.5, 0.03, 0.03), float3(0.03, 0.27, 0.07), fmod(cell.x + cell.y, 2.0)), kept * 0.85);
+}
+float2 bump = lerp(-lumps.yx * float2(1.0, -1.0) * 2.6, float2((rut - rutNext) * 1.6 * (1.0 - worn * 0.6), 0.0) - lumps.yx * float2(1.0, -1.0) * 0.9, packed);
+Bump = normalize(float3(bump * (1.0 - ice * 0.85) * near + lean * 2.4, 1.0));
+Emit = float3(0.7, 0.8, 1.0) * GLINT(w) * (1.0 - packed * 0.7) * 0.6 * GlintScale;
 return color;
 """
 
@@ -216,18 +341,37 @@ PAINT = SAMPLE + """
 float3 p = Local * 0.01;
 float grime = TEX(Noise, p.xz * 0.9 + p.y * 0.7).r;
 float fine = TEX(Noise, (p.xy + p.z) * 5.0).r;
-float low = smoothstep(0.15, -0.35, p.z + (grime - 0.5) * 0.5);
-float mud = saturate(low * smoothstep(0.35, 0.6, grime * 0.6 + fine * 0.4) * 1.3 + low * 0.25);
-float dust = saturate(0.1 + low * 0.35 + (fine - 0.5) * 0.2);
+float speck = TEX(Noise, (p.xy * 1.7 + p.z * 1.3) * 8.0).r * 0.55 + fine * 0.45;
+// Dirt: r from its own wheels, g thrown at its nose by others, a whether it's snow.
+float low = smoothstep(0.15 + Dirt.r * 0.5, -0.35 + Dirt.r * 0.25, p.z + (grime - 0.5) * 0.5);
+float mud = saturate(low * smoothstep(0.35, 0.6, grime * 0.6 + fine * 0.4 + Dirt.r * 0.15) * 1.3 + low * 0.25);
+float nose = smoothstep(-1.2, 2.3, -p.y);
+float cover = saturate(Dirt.g * (0.3 + 0.9 * nose) + Dirt.r * 0.35 * smoothstep(0.9, 0.0, p.z));
+float splat = smoothstep(0.7 - 0.36 * cover, 0.73 - 0.3 * cover, speck) * step(0.01, cover);
+mud = max(mud, splat);
+float dust = saturate(0.1 + low * 0.35 + (fine - 0.5) * 0.2 + Dirt.r * 0.25 + cover * 0.25);
+float3 dustColor = lerp(float3(0.26, 0.19, 0.13), float3(0.6, 0.64, 0.7), Dirt.a);
+// Whatever was on it before the snow is still mud.
+float3 mudColor = lerp(float3(0.10, 0.065, 0.04), float3(0.58, 0.62, 0.69), Dirt.a * max(splat, saturate(Dirt.r * 1.5)));
 float3 color = %(base)s;
-color = lerp(color, float3(0.26, 0.19, 0.13), dust * %(dust)s);
-color = lerp(color, float3(0.10, 0.065, 0.04), mud);
+color = lerp(color, dustColor, dust * %(dust)s);
+color = lerp(color, mudColor, mud);
 Rough = lerp(lerp(%(rough)s, 0.75, dust * %(dust)s), 0.9, mud);
 Metal = %(metal)s * (1.0 - max(mud, dust * 0.5));
 %(coat)s
 return color;
 """
 
+
+# Dust, powder and smoke: a soft lump of noise that frays as it ages. Every
+# copy brings its colour, strength, seed and age (DHSpray.cpp).
+PUFF = SAMPLE + """
+float2 p = UV - 0.5;
+float n = TEX(Noise, UV * 0.31 + Seed * 7.3).r * 0.6 + TEX(Noise, UV * 0.83 + Seed * 3.1).r * 0.4;
+float body = saturate((1.0 - length(p) * 2.0) * 1.7 - smoothstep(0.62, 0.3, n) * (0.55 + Age * 0.6));
+Opacity = saturate(body * Strength * 1.6) * Fade * saturate(Depth / 180.0 - 0.4);
+return Color;
+"""
 
 # The nearest of the three flat ways to lay a picture on a box.
 BOXED = "(abs(Facing.z) > 0.6 ? World.xy : (abs(Facing.x) > 0.6 ? World.yz : World.xz)) * 0.01"
@@ -280,11 +424,40 @@ def ground(name, base, noise, uv, tile, tint, rough="orh.g"):
     graph.finish(PLAIN % {"uv": uv, "tile": tile, "tint": tint, "rough": rough}, SURFACE)
 
 
+def track(name, base, noise, code, outputs=SURFACE, **more):
+    graph = Graph(name)
+    graph.feed("UV", graph.node(unreal.MaterialExpressionTextureCoordinate))
+    graph.feed("World", graph.node(unreal.MaterialExpressionWorldPosition))
+    graph.feed("Depth", graph.node(unreal.MaterialExpressionPixelDepth))
+    if base:
+        graph.textures(BaseC=base[0], BaseN=base[1], BaseR=base[2])
+    if "Emit" in outputs:
+        graph.feed("GlintScale", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="GlintScale", default_value=1.0))
+    graph.textures(Noise=noise, **more)
+    graph.finish(code, outputs)
+
+
+def puff(noise):
+    graph = Graph("M_Puff", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=True,
+                  translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL)
+    each = unreal.MaterialExpressionPerInstanceCustomData
+    graph.feed("UV", graph.node(unreal.MaterialExpressionTextureCoordinate))
+    graph.feed("Depth", graph.node(unreal.MaterialExpressionPixelDepth))
+    graph.feed("Color", graph.node(unreal.MaterialExpressionPerInstanceCustomData3Vector, data_index=0))
+    graph.feed("Strength", graph.node(each, data_index=3))
+    graph.feed("Seed", graph.node(each, data_index=4))
+    graph.feed("Age", graph.node(each, data_index=5))
+    graph.feed("Fade", graph.node(unreal.MaterialExpressionDepthFade, fade_distance_default=35.0))
+    graph.textures(Noise=noise)
+    graph.finish(PUFF, {"Opacity": (F1, P.MP_OPACITY)})
+
+
 def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb * Tint"):
     graph = Graph(name, unreal.MaterialShadingModel.MSM_CLEAR_COAT if coat else None)
     graph.feed("Local", graph.node(unreal.MaterialExpressionLocalPosition))
     graph.feed("Color", graph.node(unreal.MaterialExpressionVertexColor))
     graph.feed("Tint", graph.node(unreal.MaterialExpressionVectorParameter, parameter_name="Tint", default_value=tint))
+    graph.feed("Dirt", graph.node(unreal.MaterialExpressionVectorParameter, parameter_name="Dirt", default_value=unreal.LinearColor(0, 0, 0, 0)), "RGBA")
     graph.textures(Noise=noise)
     outputs = {"Rough": (F1, P.MP_ROUGHNESS), "Metal": (F1, P.MP_METALLIC)}
     if coat:
@@ -339,6 +512,20 @@ def sky():
     graph.finish(SKY["cube" if cube else "flat"], {})
 
 
+def import_clod():
+    import_file(os.path.join(UNREAL, "Art", "Clod.obj"), "/Game/Art/Incoming/Clod")
+    meshes = [a for a in assets.list_assets("/Game/Art/Incoming/Clod", recursive=True) if isinstance(unreal.load_asset(a), unreal.StaticMesh)]
+    if not meshes:
+        problems.append("Clod: no mesh in the file")
+        return
+    if assets.does_asset_exist("/Game/Art/Cars/Clod"):
+        assets.delete_asset("/Game/Art/Cars/Clod")
+    assets.rename_asset(meshes[0].split(".")[0], "/Game/Art/Cars/Clod")
+    box = unreal.load_asset("/Game/Art/Cars/Clod").get_bounding_box()
+    unreal.log("DHART Clod size %s .. %s" % (box.min, box.max))
+    assets.save_asset("/Game/Art/Cars/Clod")
+
+
 def import_cars(slots):
     for name in CARS:
         folder = "/Game/Art/Incoming/" + name
@@ -379,12 +566,13 @@ def main():
     dirt = Graph("M_Dirt")
     dirt.feed("UV", dirt.node(unreal.MaterialExpressionTextureCoordinate))
     dirt.feed("World", dirt.node(unreal.MaterialExpressionWorldPosition))
+    dirt.feed("Depth", dirt.node(unreal.MaterialExpressionPixelDepth))
     packed, loose = sets["muddytracks"], sets["ground112"]
-    dirt.textures(PackedC=packed[0], PackedN=packed[1], PackedR=packed[2], LooseC=loose[0], LooseN=loose[1], LooseR=loose[2], Noise=noise, Damp=noise)
+    dirt.textures(PackedC=packed[0], PackedN=packed[1], PackedR=packed[2], LooseC=loose[0], LooseN=loose[1], LooseR=loose[2], Noise=noise, Damp=noise, Marks=noise)
     dirt.finish(DIRT, SURFACE)
 
     world = "World.xy * 0.01"
-    ground("M_Asphalt", sets["asphalt031"], noise, "UV", "3.0", "float3(0.9, 0.9, 0.92)")
+    track("M_Asphalt", sets["asphalt031"], noise, ASPHALT, Marks=noise)
     ground("M_Concrete", sets["concrete034"], noise, "UV", "2.4", "float3(0.82, 0.8, 0.76)")
     ground("M_Fairground", sets["gravel043"], noise, world, "2.2", "float3(0.72, 0.69, 0.66)", "lerp(0.6, 1.0, orh.g)")
     ground("M_Infield", sets["grass004"], noise, world, "2.5", "float3(0.5, 0.55, 0.42)", "lerp(0.85, 1.0, orh.g)")
@@ -393,9 +581,10 @@ def main():
     props(noise)
     fence()
     sky()
-    # Stand-ins until the snow track is ported properly.
-    ground("M_Snow", sets["ground112"], noise, "UV", "3.0", "0.0 + float3(0.72, 0.76, 0.82)", "0.65")
-    ground("M_SnowGround", sets["ground112"], noise, world, "4.0", "0.0 + float3(0.85, 0.88, 0.93)", "0.75")
+    snowy = dict(SURFACE, Emit=(F3, P.MP_EMISSIVE_COLOR))
+    track("M_Snow", None, noise, SNOW_TRACK, snowy, Damp=noise, Marks=noise)
+    track("M_SnowGround", None, noise, SNOW_GROUND, snowy)
+    puff(noise)
 
     color = unreal.LinearColor
     slots = {
@@ -409,6 +598,7 @@ def main():
         "Rim": car_part("M_CarRim", noise, color(0.35, 0.35, 0.36), "0.45", "0.6", "0.6", base="Tint"),
         "Lamps": lamps(noise),
     }
+    import_clod()
     import_cars(slots)
     for problem in problems:
         unreal.log_error("DHART " + problem)
