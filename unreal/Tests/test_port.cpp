@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -18,6 +19,7 @@
 #include "dh/port/race_driver.hpp"
 #include "dh/port/oval_track.hpp"
 #include "dh/port/spray.hpp"
+#include "dh/port/wreck.hpp"
 
 using namespace dh::port;
 namespace vehicle = dh::vehicle;
@@ -403,6 +405,127 @@ void test_spray() {
     check(low > 0.05 && low < 0.3, "a car doesn't get dirty from its own wheels");
 }
 
+// Knocks, and what they do to a car and its metal.
+void test_wreck() {
+    namespace damage = dh::damage;
+    using State = Wreck::State;
+    constexpr double kStep = 1.0 / 120.0;
+    const Vec3 nose{0.0, 0.0, -2.7}, back{0.0, 0.0, 1.0};
+    for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
+        check(pieces_of(static_cast<BodyStyle>(style)).size() >= 9, "a car without loose pieces");
+    }
+    Wreck wreck(car_setup(BodyStyle::Sedan), BodyStyle::Sedan, 3);
+    const auto state = [&](const char* name) {
+        for (const Wreck::Piece& piece : wreck.pieces()) {
+            if (std::string(piece.spec.name) == name) {
+                return piece.state;
+            }
+        }
+        return State::Gone;
+    };
+    std::vector<Impact> seen;
+    std::size_t broken = 0, drags = 0;
+    double most_angle = 0.0;
+    const auto run = [&](double seconds, double speed) {
+        for (int i = 0; i < seconds / kStep; ++i) {
+            wreck.step(kStep, Pose{}, {0.0, 0.0, -speed}, speed, -0.72);
+            seen.insert(seen.end(), wreck.impacts().begin(), wreck.impacts().end());
+            broken += wreck.broken_off().size();
+            drags += wreck.dragging().size();
+            for (const Wreck::Piece& piece : wreck.pieces()) {
+                most_angle = std::max(most_angle, std::abs(piece.angle));
+            }
+        }
+    };
+    const auto hit = [&](double impulse, const Vec3& at, const Vec3& push) {
+        for (int i = 0; i < 6; ++i) {
+            wreck.touch(7, at, push, impulse / 6.0);
+            wreck.step(kStep, Pose{}, {}, 0.0, -0.72);
+        }
+    };
+    hit(2000.0, {1.0, 0.0, 0.0}, {-1.0, 0.0, 0.0});
+    run(0.5, 15.0);
+    check(seen.size() == 1 && std::abs(seen[0].impulse - 2000.0) < 1e-6 && seen[0].damage == 0.0, "a nudge isn't one harmless knock");
+    Dent dent;
+    check(dent_from(seen[0], dent) && !dent.bends, "a nudge should scratch and not bend");
+    hit(20000.0, nose, back);
+    run(3.0, 15.0);
+    check(seen.size() == 2 && seen[1].damage > 50.0, "running into something does no damage");
+    check(state("FrontBumper") == State::Dangling && state("HoodPanel") == State::Dangling, "the nose stays in one piece");
+    check(state("RearBumper") == State::Attached && broken <= 2, "the tail suffers from a hit on the nose");
+    check(drags > 5 && most_angle < 1.5, "a hanging bumper doesn't scrape along");
+    check(wreck.alive() && wreck.handling().engine_power > 0.5, "one hit kills the car");
+    hit(40000.0, nose, back);
+    run(0.5, 0.0);
+    check(state("FrontBumper") == State::Gone && state("WingFL") == State::Gone && state("WingFR") == State::Gone, "nothing comes off a flattened nose");
+    for (int i = 0; i < 4; ++i) {
+        hit(40000.0, nose, back);
+        run(0.2, 0.0);
+    }
+    check(!wreck.alive() && wreck.handling().engine_power == 0.0, "the engine survives anything");
+    wreck.repair();
+    run(0.1, 0.0);
+    check(wreck.alive() && state("FrontBumper") == State::Attached, "repairing doesn't");
+
+    // A box of sheet metal the size of a car, every face a grid with its own corners.
+    std::vector<damage::Float3> points, normals;
+    std::vector<int> triangles;
+    constexpr int kGrid = 24;
+    for (int face = 0; face < 6; ++face) {
+        const int axis = face / 2;
+        const float side = face % 2 ? 1.0f : -1.0f;
+        const float half[3] = {1.0f, 0.35f, 2.7f};
+        const int start = static_cast<int>(points.size());
+        for (int i = 0; i <= kGrid; ++i) {
+            for (int k = 0; k <= kGrid; ++k) {
+                float p[3], n[3] = {};
+                p[axis] = side * half[axis];
+                n[axis] = side;
+                p[(axis + 1) % 3] = (2.0f * i / kGrid - 1.0f) * half[(axis + 1) % 3];
+                p[(axis + 2) % 3] = (2.0f * k / kGrid - 1.0f) * half[(axis + 2) % 3];
+                points.push_back({p[0], p[1], p[2]});
+                normals.push_back({n[0], n[1], n[2]});
+                if (i < kGrid && k < kGrid) {
+                    const int a = start + i * (kGrid + 1) + k, b = a + 1, c = a + kGrid + 1, d = c + 1;
+                    for (const int corner : {a, side > 0 ? c : b, side > 0 ? b : c, b, side > 0 ? c : d, side > 0 ? d : c}) {
+                        triangles.push_back(corner);
+                    }
+                }
+            }
+        }
+    }
+    const auto shape = std::make_shared<const SheetShape>(points, normals, triangles);
+    Sheet sheet(shape);
+    check(!sheet.take({}), "metal bends by itself");
+    check(dent_from(seen[1], dent) && dent.bends && sheet.take({dent}), "a crash leaves no dent");
+    double nose_in = 0.0, tail_moved = 0.0, apart = 0.0;
+    int bent = 0, folded = 0, unsound = 0;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const damage::Float3 &was = points[i], &now = sheet.points()[i], &n = sheet.normals()[i];
+        const double moved = std::hypot(now.x - was.x, now.y - was.y, now.z - was.z);
+        nose_in = std::max(nose_in, was.z < -2.69f ? double(now.z) - was.z : 0.0);
+        tail_moved = std::max(tail_moved, was.z > 1.5f ? moved : 0.0);
+        const damage::Float3& twin = sheet.points()[static_cast<std::size_t>(shape->first[i])];
+        apart = std::max(apart, std::hypot(double(now.x) - twin.x, double(now.y) - twin.y, double(now.z) - twin.z));
+        bent += sheet.mask()[i * 4] > 60 ? 1 : 0;
+        unsound += std::abs(std::hypot(n.x, n.y, n.z) - 1.0f) > 0.01f ? 1 : 0;
+        // A crumple zone folds up, so some of it does face the other way.
+        folded += n.x * normals[i].x + n.y * normals[i].y + n.z * normals[i].z < -0.3f ? 1 : 0;
+    }
+    std::printf("crash: nose pushed in %.2f m, tail moved %.3f m, %d of %zu corners bent, %d folded over, seams %.6f m\n", nose_in, tail_moved, bent, points.size(), folded, apart);
+    check(nose_in > 0.25 && nose_in < 0.8 && tail_moved < 0.03, "the wrong end crumples, or not enough");
+    check(bent > 100 && apart < 1e-5 && unsound == 0 && folded < static_cast<int>(points.size()) / 20, "the skin tears open or shades wrong");
+
+    Spray spray;
+    OvalTrack track;
+    spray.crash(track.pose_at(10.0, 0.0).origin, {0.0, 0.0, 1.0}, {}, 30000.0, 50.0);
+    const std::size_t burst = spray.clods().size();
+    for (int i = 0; i < 360; ++i) {
+        spray.step(track, {}, kStep);
+    }
+    check(burst > 80 && spray.clods().size() > 30 && spray.clods().size() < burst, "sparks should die and splinters lie");
+}
+
 }  // namespace
 
 int main() {
@@ -419,6 +542,7 @@ int main() {
     test_race(vehicle::Paving::Snow, "snow");
     test_turns_round();
     test_spray();
+    test_wreck();
     std::printf(failures == 0 ? "all port checks passed\n" : "%d checks failed\n", failures);
     return failures == 0 ? 0 : 1;
 }

@@ -13,7 +13,7 @@ measured against.
 | `Scripts/import_art.py` | Makes Unreal materials and meshes out of `Art` and `game/assets` | Works |
 | `Tests` | Recordings of the Godot game and the test that holds `Core` against them | Runs without either engine |
 
-Still to come: the truck and its trailer (the hill itself), damage, sound, menus and playing over the network.
+Still to come: the truck and its trailer (the hill itself), sound, menus and playing over the network.
 
 ## Building and running
 
@@ -35,6 +35,7 @@ Alt+F4 quits. Add any of these:
 | `-bots=0..15` | How many others race (7 without it) |
 | `-day` | Late afternoon in place of night |
 | `-slide` | Your car pulls the handbrake every three seconds, to look at skid marks and smoke |
+| `-crash` | With `-test`: your car drives into the wall, is hit until it falls apart, and is repaired |
 | `-drive` | Your car drives itself |
 | `-test=2` | It drives itself for two laps, leaves a report and pictures in `Saved/Test` and quits; alone unless `-bots` says so |
 

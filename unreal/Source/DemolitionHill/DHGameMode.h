@@ -49,6 +49,9 @@ private:
 
 	int32 TestLaps = 0;
 	int32 Pictures = 0;
+	mutable uint64 PictureFrame = 0;
+	int32 Crashes = 0;  // pictures of them
+	float Crashed = 0.0f;  // s since
 	int32 Slides = 0;  // steps through the pictures of one
 	FVector SlidAt = FVector::ZeroVector;
 	float Sliding = 0.0f;  // s

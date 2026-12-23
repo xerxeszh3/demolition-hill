@@ -37,6 +37,10 @@ namespace
 			return {FLinearColor(0.5f, 0.55f, 0.63f), FLinearColor(0.72f, 0.76f, 0.82f), 0.85f};
 		case Muck::Dirt:
 			return {FLinearColor(0.09f, 0.062f, 0.042f), FLinearColor(0.27f, 0.21f, 0.155f), 0.95f};
+		case Muck::Spark:
+			return {FLinearColor(1.0f, 0.28f, 0.05f), FLinearColor(1.0f, 0.65f, 0.28f), 0.5f};
+		case Muck::Splinter:
+			return {FLinearColor(0.012f, 0.012f, 0.013f), FLinearColor(0.5f, 0.5f, 0.52f), 0.35f};
 		default:
 			return {FLinearColor(0.03f, 0.018f, 0.011f), FLinearColor(0.1f, 0.058f, 0.035f), 0.45f};
 		}
@@ -52,6 +56,10 @@ namespace
 			return FLinearColor(0.4f, 0.31f, 0.23f);
 		case Muck::Smoke:
 			return FLinearColor(0.72f, 0.72f, 0.74f);
+		case Muck::Steam:
+			return FLinearColor(0.9f, 0.9f, 0.92f);
+		case Muck::Soot:
+			return FLinearColor(0.06f, 0.057f, 0.055f);
 		default:
 			return FLinearColor(0.16f, 0.105f, 0.07f);
 		}
@@ -111,6 +119,10 @@ void ADHSpray::Tick(float DeltaSeconds)
 	for (int32 i = 0; i < Cars.Num(); ++i)
 	{
 		Seen[i] = Cars[i]->Trace();
+	}
+	for (int32 i = 0; i < Cars.Num(); ++i)
+	{
+		Cars[i]->Wear(DeltaSeconds, Seen[i], Spray);
 	}
 	MarkTrack();
 	Spray.step(Track->Shape(), Seen, DeltaSeconds);
@@ -173,10 +185,20 @@ void ADHSpray::DrawClods()
 		const dh::port::Clod& Clod = Now[i];
 		// Tumbling as it flies; squashed once it lies.
 		const double Spin = Clod.lying ? 0.0 : Clod.age * (8.0 + 20.0 * Clod.shade);
-		const FQuat Turn(FVector(Clod.shade - 0.5, 0.6, 0.4).GetSafeNormal(), Spin + Clod.shade * 40.0);
+		FQuat Turn(FVector(Clod.shade - 0.5, 0.6, 0.4).GetSafeNormal(), Spin + Clod.shade * 40.0);
 		// The mesh is 1 cm in radius. Shrinks away at the end of its time.
 		const double Left = FMath::Clamp((Clod.life - Clod.age) * 2.0, 0.0, 1.0);
-		const FVector Scale = FVector(1.0, 0.75 + 0.4 * Clod.shade, 0.8) * (Clod.size * 100.0 * Left);
+		FVector Scale = FVector(1.0, 0.75 + 0.4 * Clod.shade, 0.8) * (Clod.size * 100.0 * Left);
+		if (Clod.muck == Muck::Spark)
+		{
+			// A streak along the way it's flying.
+			Turn = FRotationMatrix::MakeFromX(DHConvert::Direction(Clod.velocity)).ToQuat();
+			Scale.X *= 3.0 + Clod.velocity.length() * 1.5;
+		}
+		else if (Clod.muck == Muck::Splinter)
+		{
+			Scale.Z *= 0.25;
+		}
 		Places[i] = FTransform(Turn, DHConvert::Position(Clod.at), Scale);
 		PlacesBefore[i] = FTransform(Turn, DHConvert::Position(Clod.before), Scale);
 		const FLook Look = ClodLook(Clod.muck);
@@ -186,6 +208,8 @@ void ADHSpray::DrawClods()
 		To[1] = Color.G;
 		To[2] = Color.B;
 		To[3] = Look.Rough;
+		To[4] = Clod.muck == Muck::Splinter && Clod.shade > 0.5f ? 0.8f : 0.0f;
+		To[5] = Clod.muck == Muck::Spark ? 60.0f * float(1.0 - Clod.age / Clod.life) : 0.0f;
 	}
 	ClodsShown = int32(Now.size());
 	Clods->SetCustomData(0, Count - 1, Looks, false);

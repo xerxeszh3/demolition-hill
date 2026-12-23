@@ -23,6 +23,17 @@ void ADHHud::DrawHUD()
 	{
 		Text += FString::Printf(TEXT("   last %.2f s"), Now.LastLap);
 	}
+	if (Now.Engine < 0.995)
+	{
+		Text += FString::Printf(TEXT("   engine %.0f%%"), Now.Engine * 100.0);
+	}
+	if (Now.Engine <= 0.0)
+	{
+		const FString Dead(TEXT("Engine's dead: R for a repaired car"));
+		float Wide = 0.0f, High = 0.0f;
+		GetTextSize(Dead, Wide, High, GEngine->GetLargeFont(), 2.5f);
+		DrawText(Dead, FLinearColor(1.0f, 0.35f, 0.15f), (Canvas->ClipX - Wide) * 0.5f, Canvas->ClipY * 0.3f, GEngine->GetLargeFont(), 2.5f);
+	}
 	DrawText(Text, FLinearColor::White, 40.0f, Canvas->ClipY - 110.0f, GEngine->GetLargeFont(), 1.6f);
 
 	const ADHGameMode* Race = GetWorld()->GetAuthGameMode<ADHGameMode>();

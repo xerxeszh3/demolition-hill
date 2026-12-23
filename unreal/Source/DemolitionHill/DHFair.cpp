@@ -117,7 +117,7 @@ void ADHFair::Build(const ADHTrack* Track, bool bNight)
 	BuildGantry();
 	Commit(Boxes, TEXT("Cube"), TEXT("M_Props"), RootComponent);
 	Commit(Pipes, TEXT("Cylinder"), TEXT("M_Props"), RootComponent);
-	Commit(Balls, TEXT("Sphere"), TEXT("M_Props"), RootComponent);
+	Commit(Balls, TEXT("Sphere"), TEXT("M_Props"), RootComponent, true, true);
 	Commit(Bulbs, TEXT("Sphere"), TEXT("M_Props"), RootComponent, false, true);
 	Commit(Concrete, TEXT("Cube"), TEXT("M_Stand"), RootComponent);
 	Commit(Planks, TEXT("Cube"), TEXT("M_Planks"), RootComponent);
@@ -139,7 +139,8 @@ void ADHFair::Commit(FBatch& Batch, const TCHAR* Shape, const TCHAR* Material, U
 	Copies->RegisterComponent();
 	if (bSmall)
 	{
-		// Hundreds of specks of light only add noise to the bounced light.
+		// Hundreds of specks of light only add noise to the bounced light, and
+		// a crowd up close costs it 20 ms a frame.
 		Copies->SetAffectDynamicIndirectLighting(false);
 	}
 	Copies->AddInstances(Batch.Places, false);

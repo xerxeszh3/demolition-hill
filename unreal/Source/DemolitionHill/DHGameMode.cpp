@@ -24,6 +24,7 @@
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
 
+#include "DHBodywork.h"
 #include "DHCar.h"
 #include "DHConvert.h"
 #include "DHFair.h"
@@ -41,6 +42,7 @@ namespace
 	constexpr double Countdown = 3.0;        // s on the grid
 	constexpr double SettleTime = 8.0;       // s before frame times count: shaders and textures load
 	constexpr double TestTimeLimit = 240.0;  // s
+	constexpr double CrashTestTime = 40.0;  // s
 }
 
 ADHGameMode::ADHGameMode()
@@ -88,6 +90,7 @@ void ADHGameMode::StartPlay()
 	const bool bRacing = Bots > 0;
 	SpawnCars(Track, Style, Bots, !bSelf ? EDHDriver::Player : bRacing ? EDHDriver::Racer : EDHDriver::TestDriver);
 	Car->bShowOff = FParse::Param(Line, TEXT("slide"));
+	Car->bRunAmok = FParse::Param(Line, TEXT("crash"));
 	World->SpawnActor<ADHSpray>()->Follow(Track, Cars);
 	if (APlayerController* Player = World->GetFirstPlayerController())
 	{
@@ -267,6 +270,7 @@ void ADHGameMode::Tick(float DeltaSeconds)
 
 void ADHGameMode::TakePicture(const TCHAR* Name) const
 {
+	PictureFrame = GFrameCounter;
 	FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Test") / Name, false, false);
 }
 
@@ -279,7 +283,11 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 	MostLean = FMath::Max(MostLean, FMath::Abs(Now.Lean));
 	if (Elapsed > SettleTime)
 	{
-		FrameTimes.Add(DeltaSeconds * 1000.0f);
+		// Taking a picture stops everything for a moment; players don't.
+		if (GFrameCounter > PictureFrame + 5)
+		{
+			FrameTimes.Add(DeltaSeconds * 1000.0f);
+		}
 	}
 	if (Now.Laps > LapsSeen)
 	{
@@ -294,7 +302,7 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 		Camera->GetCameraComponent()->SetFieldOfView(80.0f);
 		GetWorld()->GetFirstPlayerController()->SetViewTarget(Camera);
 	};
-	if (Pictures < UE_ARRAY_COUNT(Moments))
+	if (!Car->bRunAmok && Pictures < UE_ARRAY_COUNT(Moments))
 	{
 		Car->bSideCamera = (Pictures == 2 || Pictures == 3) && Elapsed > Moments[Pictures] - 1.0;
 		if (Pictures >= 4 && Views < Pictures - 3 && Elapsed > Moments[Pictures] - 1.5)
@@ -351,7 +359,49 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 		}
 		++Slides;
 	}
-	if (Now.Laps < TestLaps && Elapsed < TestTimeLimit)
+	if (Car->bRunAmok)
+	{
+		// The first real crash as it happens; then it's hit until it's done for, and fixed.
+		struct FMoment
+		{
+			float At;  // s after the crash
+			const TCHAR* Picture;
+			double Nose, Tail;  // N s
+			bool bFix;
+		};
+		const FMoment Script[] = {{0.12f, TEXT("crash.png"), 0.0, 0.0, false}, {1.0f, TEXT("crash2.png"), 0.0, 0.0, false},
+			{1.2f, nullptr, 20000.0, 0.0, false}, {2.4f, TEXT("hanging.png"), 0.0, 0.0, false},
+			{2.6f, nullptr, 40000.0, 40000.0, false}, {2.85f, TEXT("flying.png"), 0.0, 0.0, false},
+			{3.2f, nullptr, 40000.0, 0.0, false}, {3.5f, nullptr, 40000.0, 0.0, false}, {3.8f, nullptr, 40000.0, 0.0, false},
+			{6.5f, TEXT("dead.png"), 0.0, 0.0, false}, {6.8f, nullptr, 0.0, 0.0, true}, {8.0f, TEXT("fixed.png"), 0.0, 0.0, false}};
+		if (Crashed > 0.0f || Now.Engine < 0.97)
+		{
+			Crashed += DeltaSeconds;
+			if (Crashes < UE_ARRAY_COUNT(Script) && Crashed > Script[Crashes].At)
+			{
+				const FMoment& Moment = Script[Crashes++];
+				if (Moment.Picture)
+				{
+					TakePicture(Moment.Picture);
+				}
+				if (Moment.Nose > 0.0)
+				{
+					Car->Knock(true, Moment.Nose);
+				}
+				if (Moment.Tail > 0.0)
+				{
+					Car->Knock(false, Moment.Tail);
+				}
+				if (Moment.bFix)
+				{
+					UE_LOG(LogDemolitionHill, Display, TEXT("before fixing: engine %.0f%%"), Now.Engine * 100.0);
+					Car->PutBack();
+				}
+			}
+		}
+		Car->bSideCamera = Crashed > 0.0f;
+	}
+	if (Car->bRunAmok ? Crashed < 8.5f && Elapsed < CrashTestTime : Now.Laps < TestLaps && Elapsed < TestTimeLimit)
 	{
 		return;
 	}
@@ -361,6 +411,11 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 		TEXT("laps %d of %d, last %.2f s\nsteps %lld in %.1f s\nmost sideways %.1f deg, furthest off centre %.2f m, most lean %.1f deg\nframe ms median %.2f, 99th %.2f, worst %.2f over %d frames\n"),
 		Now.Laps, TestLaps, Now.LastLap, Now.Steps, Elapsed, MostSideways, FurthestOut, MostLean,
 		Percentile(0.5), Percentile(0.99), Percentile(1.0), FrameTimes.Num());
+	for (const ADHCar* Each : Cars)
+	{
+		const UDHBodywork& Its = Each->Bodywork();
+		Report += FString::Printf(TEXT("  knocks %d, hardest %.0f N s, engine %.0f%%, lost %d pieces\n"), Its.Hits(), Its.HardestHit(), Its.State().health(dh::damage::kEngine), Its.PiecesLost());
+	}
 	if (Cars.Num() > 1)
 	{
 		Report += FString::Printf(TEXT("finished %d of %d\n"), PlaceOf(Car), Cars.Num());

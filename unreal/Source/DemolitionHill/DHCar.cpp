@@ -6,11 +6,11 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/PlayerController.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "Physics/PhysicsInterfaceCore.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 
+#include "DHBodywork.h"
 #include "DHConvert.h"
 #include "DHTrack.h"
 #include "DemolitionHill.h"
@@ -75,7 +75,8 @@ ADHCar::ADHCar()
 		Component->SetRelativeRotation(MeshTurn);
 		return Component;
 	};
-	Body = Part(TEXT("Body"));
+	Body = CreateDefaultSubobject<UDHBodywork>(TEXT("Body"));
+	Body->SetupAttachment(Lower);
 	for (int32 i = 0; i < dh::vehicle::kWheelCount; ++i)
 	{
 		Wheels.Add(Part(FString::Printf(TEXT("Wheel%d"), i)));
@@ -93,22 +94,10 @@ void ADHCar::Setup(const ADHTrack* Track, int32 Style, EDHDriver Driving)
 	Spec = dh::port::car_setup(static_cast<dh::port::BodyStyle>(Style));
 	Chassis = dh::port::Chassis(Spec.params);
 	Who = Driving;
-	Body->SetStaticMesh(CarMesh(FString(UTF8_TO_TCHAR(Spec.name))));
+	Style_ = Style;
 	for (UStaticMeshComponent* Wheel : Wheels)
 	{
 		Wheel->SetStaticMesh(CarMesh(TEXT("Wheel")));
-	}
-	Skins.Reset();
-	const auto Own = [this](UStaticMeshComponent* Part) {
-		for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot)
-		{
-			Skins.Add(Part->CreateDynamicMaterialInstance(Slot));
-		}
-	};
-	Own(Body);
-	for (UStaticMeshComponent* Wheel : Wheels)
-	{
-		Own(Wheel);
 	}
 }
 
@@ -128,17 +117,8 @@ void ADHCar::SetTemper(double Pace, double Lane)
 
 void ADHCar::Paint(const FLinearColor& Color)
 {
-	const TArray<FName> Slots = Body->GetMaterialSlotNames();
-	for (int32 Slot = 0; Slot < Slots.Num(); ++Slot)
-	{
-		if (Slots[Slot].ToString().StartsWith(TEXT("Paint")))
-		{
-			if (UMaterialInstanceDynamic* Coat = Body->CreateDynamicMaterialInstance(Slot))
-			{
-				Coat->SetVectorParameterValue(TEXT("Tint"), Color);
-			}
-		}
-	}
+	Color_ = Color;
+	bPainted = true;
 }
 
 dh::port::SprayCar ADHCar::Trace() const
@@ -156,18 +136,70 @@ void ADHCar::AddGrime(const dh::port::Grime& More, bool bSnow)
 		return;
 	}
 	GrimeShown = Grime;
-	for (UMaterialInstanceDynamic* Skin : Skins)
+	const FLinearColor Dirt(float(Grime.low), float(Grime.front), 0.0f, bSnow ? 1.0f : 0.0f);
+	Body->Dirty(Dirt);
+	for (UStaticMeshComponent* Wheel : Wheels)
 	{
-		if (Skin)
+		for (int32 Slot = 0; Slot < Wheel->GetNumMaterials(); ++Slot)
 		{
-			Skin->SetVectorParameterValue(TEXT("Dirt"), FLinearColor(float(Grime.low), float(Grime.front), 0.0f, bSnow ? 1.0f : 0.0f));
+			Wheel->CreateDynamicMaterialInstance(Slot)->SetVectorParameterValue(TEXT("Dirt"), Dirt);
 		}
 	}
+}
+
+void ADHCar::DispatchPhysicsCollisionHit(const FRigidBodyCollisionInfo& MyInfo, const FRigidBodyCollisionInfo& OtherInfo, const FCollisionImpactData& Impact)
+{
+	Super::DispatchPhysicsCollisionHit(MyInfo, OtherInfo, Impact);
+	if (Impact.ContactInfos.IsEmpty())
+	{
+		return;
+	}
+	FVector At = FVector::ZeroVector;
+	FVector Push = FVector::ZeroVector;
+	for (const FRigidBodyContactInfo& Contact : Impact.ContactInfos)
+	{
+		At += Contact.ContactPosition / Impact.ContactInfos.Num();
+		Push += Contact.ContactNormal;
+	}
+	Body->Touch(uint64(uintptr_t(OtherInfo.Component.Get())), At, Push.GetSafeNormal(), Impact.TotalNormalImpulse.Size() * 0.01);
+}
+
+void ADHCar::PutBack()
+{
+	if (!Body->State().alive())
+	{
+		Body->Repair();
+	}
+	bWantsReset = true;
+}
+
+void ADHCar::Knock(bool bNose, double Impulse)
+{
+	const FTransform At = Lower->GetComponentTransform();
+	const double Side = bNose ? 1.0 : -1.0;
+	Body->Touch(uint64(bNose ? 1 : 2), At.TransformPositionNoScale(FVector(270.0 * Side, 20.0, 0.0)), At.TransformVectorNoScale(FVector(-Side, 0.0, 0.0)), Impulse);
+}
+
+void ADHCar::Wear(float DeltaSeconds, const dh::port::SprayCar& Now, dh::port::Spray& Spray)
+{
+	Body->Step(DeltaSeconds, Now, &Spray);
+	FScopeLock Hold(&Lock);
+	const dh::port::Wreck& State = Body->State();
+	Handling = State.handling();
+	bAlive = State.alive();
+	Shared.Engine = State.health(dh::damage::kEngine) / dh::damage::kFullHealth;
+	SharedTrace.burning = bAlive ? FMath::Clamp(1.0 - Shared.Engine / 0.6, 0.0, 1.0) : 1.0;
+	SharedTrace.boiling = bAlive && State.health(dh::damage::kRadiator) <= 0.0;
 }
 
 void ADHCar::BeginPlay()
 {
 	Super::BeginPlay();
+	Body->Build(Spec, Style_, uint32(Style_ * 101 + FieldIndex * 13 + 7));
+	if (bPainted)
+	{
+		Body->Paint(Color_);
+	}
 	BodyMaterial = NewObject<UPhysicalMaterial>(this);
 	BodyMaterial->Friction = float(dh::port::kBodyFriction);
 	BodyMaterial->StaticFriction = float(dh::port::kBodyFriction);
@@ -179,6 +211,8 @@ void ADHCar::BeginPlay()
 	Lower->SetPhysMaterialOverride(BodyMaterial);
 	Cabin->SetPhysMaterialOverride(BodyMaterial);
 
+	Lower->SetNotifyRigidBodyCollision(true);
+	Cabin->SetNotifyRigidBodyCollision(true);
 	Lower->BodyInstance.SleepFamily = ESleepFamily::Custom;
 	Lower->BodyInstance.CustomSleepThresholdMultiplier = 0.0f;
 	Lower->SetSimulatePhysics(true);
@@ -256,7 +290,13 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		Others.erase(Others.begin() + FieldIndex);
 	}
 	const dh::port::TrackCoords At = Oval.coords(State.pose.origin);
-	if (bWantsReset.exchange(false) || (Who == EDHDriver::Racer && Racer.stuck()))
+	bool bRuns;
+	{
+		FScopeLock Hold(&Lock);
+		Chassis.sim().set_modifiers(Handling);
+		bRuns = bAlive;
+	}
+	if (bWantsReset.exchange(false) || (Who == EDHDriver::Racer && bRuns && Racer.stuck()))
 	{
 		PutBackOnTrack(At);
 		FScopeLock Hold(&Lock);
@@ -345,6 +385,16 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	{
 		Raw = Racer.update(Oval, Chassis, State, Others, DeltaTime);
 	}
+	if (bRunAmok && !bHeld)
+	{
+		Raw = {};
+		Raw.throttle = 1.0;
+	}
+	if (!bRuns)
+	{
+		Raw = {};  // rolls to a stop
+		Raw.brake = Chassis.ground_speed() > 0.5 ? 0.15 : 0.0;
+	}
 	Driven += DeltaTime;
 	if (bShowOff && !bHeld)
 	{
@@ -389,7 +439,7 @@ void ADHCar::ReadControls()
 	const bool bResetKey = Key(EKeys::R, EKeys::Gamepad_FaceButton_Top) > 0.5;
 	if (bResetKey && !bResetKeyDown)
 	{
-		bWantsReset = true;
+		PutBack();
 	}
 	bResetKeyDown = bResetKey;
 	FScopeLock Hold(&Lock);
@@ -419,7 +469,7 @@ void ADHCar::MoveCamera(float DeltaSeconds)
 	const FVector Velocity = Lower->GetPhysicsLinearVelocity() * FVector(0.01, 0.01, 0.0);
 	if (bSideCamera)
 	{
-		const FVector At = Here + (Ahead * 4.2 + FVector::CrossProduct(FVector::UpVector, Ahead) * 3.6 + FVector::UpVector * 0.9) * 100.0;
+		const FVector At = Here + (Ahead * 4.2 + FVector::CrossProduct(FVector::UpVector, Ahead) * (bRunAmok ? -3.6 : 3.6) + FVector::UpVector * 0.9) * 100.0;
 		Camera->SetWorldLocationAndRotation(At, (Here - At).Rotation());
 		Camera->SetFieldOfView(60.0f);
 		return;

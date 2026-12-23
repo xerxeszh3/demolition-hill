@@ -22,7 +22,7 @@ class ADHTrack;
 class UBoxComponent;
 class UCameraComponent;
 class UPhysicalMaterial;
-class UMaterialInstanceDynamic;
+class UDHBodywork;
 class UStaticMeshComponent;
 
 /** What the rest of the game may know about a car, copied once a physics step. */
@@ -37,6 +37,7 @@ struct FDHCarStatus
 	double Progress = 0.0;  // m since the line, all laps together
 	double HeldFor = 0.0;   // s until the start
 	int32 Resets = 0;       // times it had to be put back on the track
+	double Engine = 1.0;  // health, 0 = dead
 	double Lateral = 0.0;   // m off the centreline
 	double Sideways = 0.0;  // degrees between heading and travel
 	double Lean = 0.0;      // degrees
@@ -86,6 +87,17 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void AsyncPhysicsTickActor(float DeltaTime, float SimTime) override;
 
+	const UDHBodywork& Bodywork() const { return *Body; }
+	/** Once a frame, after Trace: knocks, dents and what flies off them. */
+	void Wear(float DeltaSeconds, const dh::port::SprayCar& Now, dh::port::Spray& Spray);
+	virtual void DispatchPhysicsCollisionHit(const FRigidBodyCollisionInfo& MyInfo, const FRigidBodyCollisionInfo& OtherInfo, const FCollisionImpactData& Impact) override;
+
+	/** Back on the track; a car that's done for is fixed on the way. */
+	void PutBack();
+	/** A hit out of nowhere, head on or from behind (N s). For tests. */
+	void Knock(bool bNose, double Impulse);
+	/** Straight on at full throttle, whatever's there. For tests. */
+	bool bRunAmok = false;
 	/** Pulls the handbrake now and then, to see it slide. For tests. */
 	bool bShowOff = false;
 
@@ -104,16 +116,16 @@ private:
 	UPROPERTY()
 	TObjectPtr<UBoxComponent> Cabin;
 	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> Body;
+	TObjectPtr<UDHBodywork> Body;
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> Wheels;
 	UPROPERTY()
 	TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY()
 	TObjectPtr<UPhysicalMaterial> BodyMaterial;
-	/** This car's own copies of every material on it. */
-	UPROPERTY()
-	TArray<TObjectPtr<UMaterialInstanceDynamic>> Skins;
+	int32 Style_ = 0;
+	FLinearColor Color_ = FLinearColor::White;
+	bool bPainted = false;
 	dh::port::Grime Grime;
 	dh::port::Grime GrimeShown;
 
@@ -144,5 +156,7 @@ private:
 	double Driven = 0.0;  // s
 	FDHCarStatus Shared;
 	dh::port::SprayCar SharedTrace;
+	dh::vehicle::HandlingModifiers Handling;
+	bool bAlive = true;
 	FTransform WheelPoses[dh::vehicle::kWheelCount];
 };

@@ -1,0 +1,465 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "DHBodywork.h"
+
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "ProceduralMeshComponent.h"
+#include "StaticMeshResources.h"
+
+#include "DHConvert.h"
+#include "DemolitionHill.h"
+
+using dh::damage::Float3;
+using dh::port::Vec3;
+
+namespace
+{
+	// How glTF import turns the game's axes: x stays x, and ahead is -y.
+	const FQuat MeshTurn(FVector::UpVector, UE_DOUBLE_HALF_PI);
+	constexpr int32 MostDebris = 48;  // from all cars
+	constexpr double ShowBudget = 0.002;  // s in one frame, all cars together
+
+	Float3 ToCar(const FVector3f& V, float Scale) { return {V.X * Scale, V.Z * Scale, V.Y * Scale}; }
+	FVector ToMesh(const Float3& V, double Scale) { return FVector(V.x, V.z, V.y) * Scale; }
+
+	UStaticMesh* Mesh(const FString& Name)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/Art/Cars/%s.%s"), *Name, *Name);
+		return LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+
+	TSharedPtr<const FDHPartShape> ReadShape(const UStaticMesh* From)
+	{
+		static TMap<FName, TSharedPtr<const FDHPartShape>> Known;
+		if (const TSharedPtr<const FDHPartShape>* Found = Known.Find(From->GetFName()))
+		{
+			return *Found;
+		}
+		const FStaticMeshRenderData* Data = From->GetRenderData();
+		if (!Data || Data->LODResources.IsEmpty())
+		{
+			return nullptr;
+		}
+		const FStaticMeshLODResources& Lod = Data->LODResources[0];
+		const FPositionVertexBuffer& Positions = Lod.VertexBuffers.PositionVertexBuffer;
+		const FStaticMeshVertexBuffer& Rest = Lod.VertexBuffers.StaticMeshVertexBuffer;
+		const FColorVertexBuffer& Colors = Lod.VertexBuffers.ColorVertexBuffer;
+		const FIndexArrayView Indices = Lod.IndexBuffer.GetArrayView();
+		const TSharedRef<FDHPartShape> Shape = MakeShared<FDHPartShape>();
+		std::vector<Float3> Points, Normals;
+		std::vector<int> Triangles;
+		// Sections may share vertices; give each its own run of them.
+		for (const FStaticMeshSection& Section : Lod.Sections)
+		{
+			FDHPartShape::FSection& Mine = Shape->Sections.AddDefaulted_GetRef();
+			Mine.First = int32(Points.size());
+			Mine.Slot = Section.MaterialIndex;
+			Mine.bGlass = From->GetStaticMaterials()[Section.MaterialIndex].MaterialSlotName.ToString().StartsWith(TEXT("Lamps"));
+			TMap<uint32, int32> Placed;
+			for (uint32 i = 0; i < Section.NumTriangles * 3; ++i)
+			{
+				const uint32 Corner = Indices[Section.FirstIndex + i];
+				int32* At = Placed.Find(Corner);
+				if (!At)
+				{
+					At = &Placed.Add(Corner, Placed.Num());
+					Points.push_back(ToCar(Positions.VertexPosition(Corner), 0.01f));
+					Normals.push_back(ToCar(FVector3f(Rest.VertexTangentZ(Corner)), 1.0f));
+					Shape->UVs.Add(FVector2D(Rest.GetVertexUV(Corner, 0)));
+					Shape->Colors.Add(Colors.GetNumVertices() > Corner ? Colors.VertexColor(Corner) : FColor::White);
+				}
+				Mine.Triangles.Add(*At);
+				Triangles.push_back(Mine.First + *At);
+			}
+			Mine.Count = int32(Points.size()) - Mine.First;
+		}
+		Shape->Sheet = std::make_shared<const dh::port::SheetShape>(std::move(Points), std::move(Normals), Triangles);
+		Known.Add(From->GetFName(), Shape);
+		return Shape;
+	}
+}
+
+ADHDebris::ADHDebris()
+{
+	Hull = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Hull"));
+	RootComponent = Hull;
+	Hull->bUseComplexAsSimpleCollision = false;
+	// It lies on the ground and against the walls; cars go through it.
+	Hull->SetCollisionObjectType(ECC_Destructible);
+	Hull->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Hull->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+	Hull->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	Hull->SetUseCCD(true);
+}
+
+void ADHDebris::Take(UPrimitiveComponent* Part, const TArray<FVector>& Points, const FVector& Velocity, const FVector& Spin)
+{
+	const FBox Bounds(Points);
+	const FVector Middle = Bounds.GetCenter();
+	const FTransform At = Part->GetComponentTransform();
+	SetActorTransform(FTransform(At.GetRotation(), At.TransformPosition(Middle)));
+	// The corners furthest out each way are enough of a shape, a little
+	// thicker than sheet metal so that it can't slip through the ground.
+	TArray<FVector> Corners;
+	for (int32 x = -1; x <= 1; ++x)
+	{
+		for (int32 y = -1; y <= 1; ++y)
+		{
+			for (int32 z = -1; z <= 1; ++z)
+			{
+				const FVector Way = FVector(x, y, z).GetSafeNormal();
+				if (Way.IsZero())
+				{
+					continue;
+				}
+				const FVector* Furthest = &Points[0];
+				for (const FVector& Point : Points)
+				{
+					Furthest = (Point | Way) > (*Furthest | Way) ? &Point : Furthest;
+				}
+				Corners.Add(*Furthest - Middle + Way * 1.0);
+			}
+		}
+	}
+	Hull->AddCollisionConvexMesh(Corners);
+	Part->AttachToComponent(Hull, FAttachmentTransformRules::KeepWorldTransform);
+	Hull->SetSimulatePhysics(true);
+	// Steel: some 8 kg for a bumper, a few hundred grams for a mirror.
+	const FVector Size = Bounds.GetSize() * 0.01;
+	Hull->SetMassOverrideInKg(NAME_None, FMath::Clamp(Size.X * Size.Y * Size.Z * 50.0, 0.3, 14.0), true);
+	Hull->SetLinearDamping(0.1f);
+	Hull->SetAngularDamping(0.6f);
+	Hull->SetPhysicsLinearVelocity(Velocity);
+	Hull->SetPhysicsAngularVelocityInRadians(Spin);
+}
+
+void UDHBodywork::AddPart(const FString& Name, int32 Piece, bool bBends)
+{
+	UStaticMesh* From = Mesh(Name);
+	if (!From)
+	{
+		if (Piece == INDEX_NONE && bBends)
+		{
+			UE_LOG(LogDemolitionHill, Warning, TEXT("No car mesh %s: run Scripts/import_art.py"), *Name);
+		}
+		return;
+	}
+	FDHPart& Part = Parts.AddDefaulted_GetRef();
+	Part.Piece = Piece;
+	Part.Whole = NewObject<UStaticMeshComponent>(GetOwner());
+	Part.Whole->SetupAttachment(this);
+	Part.Whole->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Part.Whole->SetRelativeRotation(MeshTurn);
+	Part.Whole->SetStaticMesh(From);
+	for (int32 Slot = 0; Slot < Part.Whole->GetNumMaterials(); ++Slot)
+	{
+		Skins.Add(Part.Whole->CreateDynamicMaterialInstance(Slot));
+	}
+	Part.Whole->RegisterComponent();
+	if (bBends)
+	{
+		Part.Shape = ReadShape(From);
+	}
+}
+
+void UDHBodywork::Build(const dh::port::CarSetup& Car, int32 Style, uint32 Seed)
+{
+	Dice.Initialize(int32(Seed));
+	Wreck = dh::port::Wreck(Car, static_cast<dh::port::BodyStyle>(Style), Seed);
+	const FString Name(UTF8_TO_TCHAR(Car.name));
+	Parts.Reserve(int32(Wreck.pieces().size()) + 2);
+	AddPart(Name, INDEX_NONE, true);
+	AddPart(Name + TEXT("_Inside"), INDEX_NONE, false);
+	for (int32 i = 0; i < int32(Wreck.pieces().size()); ++i)
+	{
+		AddPart(Name + TEXT("_") + UTF8_TO_TCHAR(Wreck.pieces()[i].spec.name), i, true);
+	}
+}
+
+void UDHBodywork::Paint(const FLinearColor& Color)
+{
+	for (const FDHPart& Part : Parts)
+	{
+		const TArray<FName> Slots = Part.Whole->GetMaterialSlotNames();
+		for (int32 Slot = 0; Slot < Slots.Num(); ++Slot)
+		{
+			UMaterialInstanceDynamic* Coat = Cast<UMaterialInstanceDynamic>(Part.Whole->GetMaterial(Slot));
+			if (Coat && Slots[Slot].ToString().StartsWith(TEXT("Paint")))
+			{
+				Coat->SetVectorParameterValue(TEXT("Tint"), Color);
+			}
+		}
+	}
+}
+
+void UDHBodywork::Dirty(const FLinearColor& Dirt)
+{
+	for (UMaterialInstanceDynamic* Skin : Skins)
+	{
+		if (Skin)
+		{
+			Skin->SetVectorParameterValue(TEXT("Dirt"), Dirt);
+		}
+	}
+}
+
+void UDHBodywork::Touch(uint64 Other, const FVector& At, const FVector& Push, double Impulse)
+{
+	const FTransform Car = GetComponentTransform();
+	const Vec3 Point = DHConvert::Position(Car.InverseTransformPositionNoScale(At));
+	Vec3 Into = DHConvert::Direction(Car.InverseTransformVectorNoScale(Push));
+	// Always from the outside in.
+	const Vec3 Middle{0.0, 0.0, FMath::Clamp(Point.z, -1.5, 1.5)};
+	if (Into.dot(Middle - Point) < 0.0)
+	{
+		Into = -Into;
+	}
+	Wreck.touch(Other, Point, Into, Impulse);
+}
+
+void UDHBodywork::Step(float DeltaSeconds, const dh::port::SprayCar& Trace, dh::port::Spray* Spray)
+{
+	double Ground = -0.75;
+	for (const dh::port::WheelTrace& Wheel : Trace.wheels)
+	{
+		if (Wheel.down)
+		{
+			Ground = FMath::Min(Ground, Trace.pose.to_local_direction(Wheel.at - Trace.pose.origin).y);
+		}
+	}
+	Wreck.step(DeltaSeconds, Trace.pose, Trace.velocity, Trace.speed, Ground);
+	for (const dh::port::Impact& Impact : Wreck.impacts())
+	{
+		++Knocks;
+		Hardest = FMath::Max(Hardest, Impact.impulse);
+		if (Spray)
+		{
+			Spray->crash(Trace.pose.to_world(Impact.point), Trace.pose.turn(-Impact.push), Trace.velocity, Impact.impulse, Impact.damage);
+		}
+		dh::port::Dent Dent;
+		if (dh::port::dent_from(Impact, Dent))
+		{
+			for (FDHPart& Part : Parts)
+			{
+				const bool bGone = Part.Piece != INDEX_NONE && Wreck.pieces()[Part.Piece].state == dh::port::Wreck::State::Gone;
+				if (Part.Shape && !bGone)
+				{
+					Part.Waiting.push_back(Dent);
+				}
+			}
+		}
+	}
+	if (Spray)
+	{
+		for (const Vec3& At : Wreck.dragging())
+		{
+			Spray->drag(Trace.pose.to_world(At), Trace.velocity);
+		}
+	}
+	for (FDHPart& Part : Parts)
+	{
+		Bend(Part);
+		if (Part.Piece == INDEX_NONE)
+		{
+			continue;
+		}
+		const dh::port::Wreck::Piece& Piece = Wreck.pieces()[Part.Piece];
+		if (Piece.state == dh::port::Wreck::State::Dangling)
+		{
+			const FTransform At = DHConvert::Transform(Piece.pose());
+			for (USceneComponent* Shown : {static_cast<USceneComponent*>(Part.Whole), static_cast<USceneComponent*>(Part.Bent)})
+			{
+				if (Shown)
+				{
+					Shown->SetRelativeLocationAndRotation(At.GetLocation(), At.GetRotation() * MeshTurn);
+				}
+			}
+		}
+	}
+	for (const int Index : Wreck.broken_off())
+	{
+		if (FDHPart* Part = Parts.FindByPredicate([Index](const FDHPart& P) { return P.Piece == Index; }))
+		{
+			BreakOff(*Part, Trace);
+		}
+	}
+}
+
+/** Works out new dents beside the game, and shows them when they're ready. */
+void UDHBodywork::Bend(FDHPart& Part)
+{
+	if (Part.bWorking)
+	{
+		static uint64 Frame = 0;
+		static double Spent = 0.0;
+		if (Frame != GFrameCounter)
+		{
+			Frame = GFrameCounter;
+			Spent = 0.0;
+		}
+		// A pile-up shows over the next few frames in place of stopping one.
+		if (!Part.Work.IsCompleted() || Spent > ShowBudget)
+		{
+			return;
+		}
+		const double From = FPlatformTime::Seconds();
+		Part.bWorking = false;
+		if (Part.Work.GetResult())
+		{
+			Show(Part);
+		}
+		Spent += FPlatformTime::Seconds() - From;
+	}
+	if (Part.Waiting.empty())
+	{
+		return;
+	}
+	if (!Part.Metal)
+	{
+		Part.Metal = MakeShared<dh::port::Sheet>(Part.Shape->Sheet);
+	}
+	Part.bWorking = true;
+	Part.Work = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Metal = Part.Metal, Dents = MoveTemp(Part.Waiting)] { return Metal->take(Dents); });
+	Part.Waiting.clear();
+}
+
+void UDHBodywork::Show(FDHPart& Part)
+{
+	const bool bNew = !Part.Bent;
+	if (bNew)
+	{
+		Part.Bent = NewObject<UProceduralMeshComponent>(GetOwner());
+		Part.Bent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part.Bent->SetupAttachment(Part.Whole->GetAttachParent());
+		Part.Bent->SetRelativeTransform(Part.Whole->GetRelativeTransform());
+	}
+	const dh::port::Sheet& Metal = *Part.Metal;
+	for (int32 s = 0; s < Part.Shape->Sections.Num(); ++s)
+	{
+		const FDHPartShape::FSection& Section = Part.Shape->Sections[s];
+		TArray<FVector> Points, Normals;
+		TArray<FVector2D> UVs, Hurt;
+		TArray<FColor> Colors;
+		Points.SetNumUninitialized(Section.Count);
+		Normals.SetNumUninitialized(Section.Count);
+		Hurt.SetNumUninitialized(Section.Count);
+		UVs.Append(&Part.Shape->UVs[Section.First], Section.Count);
+		Colors.Append(&Part.Shape->Colors[Section.First], Section.Count);
+		for (int32 i = 0; i < Section.Count; ++i)
+		{
+			const int32 At = Section.First + i;
+			Points[i] = ToMesh(Metal.points()[At], 100.0);
+			Normals[i] = ToMesh(Metal.normals()[At], 1.0);
+			Hurt[i] = FVector2D(Metal.mask()[At * 4], Metal.mask()[At * 4 + 1]) / 255.0;
+			if (Section.bGlass && Metal.shattered()[At])
+			{
+				Colors[i] = FColor(6, 6, 7, 0);
+			}
+		}
+		const TArray<FVector2D> None;
+		if (bNew)
+		{
+			Part.Bent->CreateMeshSection(s, Points, Section.Triangles, Normals, UVs, Hurt, None, None, Colors, TArray<FProcMeshTangent>(), false);
+			UMaterialInstanceDynamic* Skin = Cast<UMaterialInstanceDynamic>(Part.Whole->GetMaterial(Section.Slot));
+			Part.Bent->SetMaterial(s, Part.Whole->GetMaterial(Section.Slot));
+			if (Skin)
+			{
+				Skin->SetScalarParameterValue(TEXT("Worn"), 1.0f);
+			}
+		}
+		else
+		{
+			Part.Bent->UpdateMeshSection(s, Points, Normals, UVs, Hurt, None, None, Colors, TArray<FProcMeshTangent>());
+		}
+	}
+	if (bNew)
+	{
+		Part.Bent->RegisterComponent();
+		Part.Whole->SetVisibility(false);
+	}
+}
+
+void UDHBodywork::BreakOff(FDHPart& Part, const dh::port::SprayCar& Trace)
+{
+	++Lost;
+	// It keeps the shape the last hit gave it.
+	if (Part.bWorking)
+	{
+		Part.Work.Wait();
+		Part.bWorking = false;
+		if (Part.Work.GetResult())
+		{
+			Show(Part);
+		}
+	}
+	Part.Waiting.clear();
+	const dh::port::PieceSpec& Spec = Wreck.pieces()[Part.Piece].spec;
+	const Vec3 Out = Trace.pose.turn(Vec3{Spec.hinge.x, 0.0, Spec.hinge.z}.normalized());
+	const Vec3 Speed = Trace.velocity + Out * Dice.FRandRange(1.0f, 2.5f) + Vec3{0.0, Dice.FRandRange(0.5f, 1.5f), 0.0};
+	UPrimitiveComponent* Shown = Part.Bent ? static_cast<UPrimitiveComponent*>(Part.Bent) : static_cast<UPrimitiveComponent*>(Part.Whole);
+	const std::vector<Float3>& Corners = Part.Metal ? Part.Metal->points() : Part.Shape->Sheet->points;
+	TArray<FVector> Points;
+	Points.Reserve(int32(Corners.size()));
+	for (const Float3& Corner : Corners)
+	{
+		Points.Add(ToMesh(Corner, 100.0));
+	}
+	ADHDebris* Fallen = GetWorld()->SpawnActor<ADHDebris>();
+	Fallen->Take(Shown, Points, DHConvert::Position(Speed), Dice.VRand() * Dice.FRandRange(1.0f, 6.0f));
+	Debris.Add(Fallen);
+
+	// The oldest go first.
+	static TArray<TWeakObjectPtr<ADHDebris>> All;
+	All.RemoveAll([](const TWeakObjectPtr<ADHDebris>& Old) { return !Old.IsValid(); });
+	All.Add(Fallen);
+	while (All.Num() > MostDebris)
+	{
+		for (USceneComponent* Child : TArray<USceneComponent*>(All[0]->GetRootComponent()->GetAttachChildren()))
+		{
+			Child->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+			Child->SetVisibility(false);
+		}
+		All[0]->Destroy();
+		All.RemoveAt(0);
+	}
+}
+
+void UDHBodywork::Repair()
+{
+	Wreck.repair();
+	for (FDHPart& Part : Parts)
+	{
+		if (Part.bWorking)
+		{
+			Part.Work.Wait();
+			Part.bWorking = false;
+		}
+		Part.Waiting.clear();
+		Part.Metal.Reset();
+		if (Part.Bent)
+		{
+			Part.Bent->DestroyComponent();
+			Part.Bent = nullptr;
+		}
+		Part.Whole->AttachToComponent(this, FAttachmentTransformRules::KeepRelativeTransform);
+		Part.Whole->SetRelativeTransform(FTransform(MeshTurn));
+		Part.Whole->SetVisibility(true);
+	}
+	for (UMaterialInstanceDynamic* Skin : Skins)
+	{
+		if (Skin)
+		{
+			Skin->SetScalarParameterValue(TEXT("Worn"), 0.0f);
+		}
+	}
+	for (const TWeakObjectPtr<ADHDebris>& Fallen : Debris)
+	{
+		if (Fallen.IsValid())
+		{
+			Fallen->Destroy();
+		}
+	}
+	Debris.Reset();
+}

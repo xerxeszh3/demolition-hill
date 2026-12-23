@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <memory>
+#include <vector>
+
+#include "Components/SceneComponent.h"
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Tasks/Task.h"
+
+#include "dh/port/spray.hpp"
+#include "dh/port/wreck.hpp"
+
+#include "DHBodywork.generated.h"
+
+class UMaterialInstanceDynamic;
+class UPrimitiveComponent;
+class UProceduralMeshComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
+
+/** What a part's mesh holds, read once and shared by every car that has it. */
+struct FDHPartShape
+{
+	struct FSection
+	{
+		int32 First = 0;  // vertex
+		int32 Count = 0;
+		int32 Slot = 0;  // material
+		bool bGlass = false;
+		TArray<int32> Triangles;  // from First
+	};
+	std::shared_ptr<const dh::port::SheetShape> Sheet;
+	TArray<FSection> Sections;
+	TArray<FVector2D> UVs;
+	TArray<FColor> Colors;
+};
+
+/** One part of one car: the factory mesh until something hits it, then a copy that bends. */
+USTRUCT()
+struct FDHPart
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Whole;
+	UPROPERTY()
+	TObjectPtr<UProceduralMeshComponent> Bent;
+	int32 Piece = INDEX_NONE;  // of the Wreck's
+	TSharedPtr<const FDHPartShape> Shape;
+	TSharedPtr<dh::port::Sheet> Metal;
+	std::vector<dh::port::Dent> Waiting;
+	UE::Tasks::TTask<bool> Work;
+	bool bWorking = false;
+};
+
+/** A piece that came off, lying about. It never gets in a car's way. */
+UCLASS()
+class ADHDebris : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ADHDebris();
+	/** Points: the part's corners as bent, in its own space (cm). */
+	void Take(UPrimitiveComponent* Part, const TArray<FVector>& Points, const FVector& Velocity, const FVector& Spin);
+
+private:
+	UPROPERTY()
+	TObjectPtr<UProceduralMeshComponent> Hull;  // only to collide with
+};
+
+/**
+ * The outside of a car: takes knocks, dents, sheds pieces and gets dirty. All
+ * on the game thread, except the bending itself.
+ */
+UCLASS()
+class UDHBodywork : public USceneComponent
+{
+	GENERATED_BODY()
+
+public:
+	void Build(const dh::port::CarSetup& Car, int32 Style, uint32 Seed);
+	void Paint(const FLinearColor& Color);
+	/** R from its own wheels, G thrown at it, A whether that's snow. */
+	void Dirty(const FLinearColor& Dirt);
+	/** Something pushes on the car: where, which way (world) and how hard (N s). */
+	void Touch(uint64 Other, const FVector& At, const FVector& Push, double Impulse);
+	/** Once a frame. Sparks and splinters go to Spray, if there is one. */
+	void Step(float DeltaSeconds, const dh::port::SprayCar& Trace, dh::port::Spray* Spray);
+	void Repair();
+
+	const dh::port::Wreck& State() const { return Wreck; }
+	int32 PiecesLost() const { return Lost; }
+	int32 Hits() const { return Knocks; }
+	double HardestHit() const { return Hardest; }  // N s
+
+private:
+	void AddPart(const FString& Name, int32 Piece, bool bBends);
+	void Bend(FDHPart& Part);
+	void Show(FDHPart& Part);
+	void BreakOff(FDHPart& Part, const dh::port::SprayCar& Trace);
+
+	UPROPERTY()
+	TArray<FDHPart> Parts;
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> Skins;
+	UPROPERTY()
+	TArray<TWeakObjectPtr<ADHDebris>> Debris;
+
+	dh::port::Wreck Wreck;
+	FRandomStream Dice;
+	int32 Lost = 0;
+	int32 Knocks = 0;
+	double Hardest = 0.0;
+};

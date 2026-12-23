@@ -18,6 +18,8 @@ constexpr double kLieFor = 9.0;           // s a lump stays where it fell
 constexpr double kLiesAbove = 0.018;      // m; anything smaller is gone on landing
 constexpr double kOwnGrime = 1.0 / 75.0;  // per second at full throw
 constexpr double kHitGrime = 1.0 / 5000.0;  // per 2 cm lump
+constexpr double kSplintersLie = 25.0;    // s
+constexpr double kSparksFrom = 6000.0;    // N*s
 constexpr double kWallSlack = 0.05;
 
 double smoothstep(double from, double to, double x) {
@@ -167,6 +169,67 @@ void Spray::throw_up(const SprayCar& car, std::uint8_t index, double dt) {
     }
 }
 
+void Spray::sparks(const Vec3& at, const Vec3& away, const Vec3& carry, int count) {
+    for (; count > 0 && clods_.size() < kMostClods; --count) {
+        Clod c;
+        c.at = c.before = at + Vec3{roll(-0.2, 0.2), roll(-0.1, 0.1), roll(-0.2, 0.2)};
+        const Vec3 out = (away + Vec3{0.0, 0.8, 0.0} + Vec3{roll(-1, 1), roll(-0.6, 1), roll(-1, 1)} * 0.9).normalized();
+        c.velocity = carry * 0.5 + out * roll(3.0, 11.0);
+        c.size = roll(0.002, 0.004);
+        c.life = roll(0.25, 0.8);
+        c.shade = static_cast<float>(roll());
+        c.muck = Muck::Spark;
+        clods_.push_back(c);
+    }
+}
+
+void Spray::crash(const Vec3& at, const Vec3& away, const Vec3& carry, double impulse, double damage) {
+    if (impulse >= kSparksFrom) {
+        sparks(at, away, carry, static_cast<int>(50.0 * std::clamp(impulse / 30000.0, 0.3, 1.0)));
+    }
+    for (int left = static_cast<int>(std::min(damage, 60.0) * 1.2); left > 0 && clods_.size() < kMostClods; --left) {
+        Clod c;
+        c.at = c.before = at + Vec3{roll(-0.4, 0.4), roll(-0.2, 0.3), roll(-0.4, 0.4)};
+        c.velocity = carry * roll(0.3, 0.9) + away * roll(0.5, 4.0) + Vec3{roll(-2.5, 2.5), roll(0.5, 4.5), roll(-2.5, 2.5)};
+        c.size = 0.005 + 0.022 * std::pow(roll(), 3.0);
+        c.life = 4.0;
+        c.shade = static_cast<float>(roll());
+        c.muck = Muck::Splinter;
+        clods_.push_back(c);
+    }
+}
+
+void Spray::drag(const Vec3& at, const Vec3& carry) {
+    sparks(at, {0.0, 1.0, 0.0}, carry, 7);
+}
+
+void Spray::burn(const SprayCar& car, double dt) {
+    const Vec3 hood = car.pose.to_world({0.0, 0.45, -1.9});
+    const auto rise = [&](Muck of, double rate, double strength, double size, double life) {
+        int count = 0;
+        chance(rate * dt, count);
+        for (; count > 0 && puffs_.size() < kMostPuffs; --count) {
+            Puff p;
+            p.at = hood + car.pose.right * roll(-0.45, 0.45) + car.pose.back * roll(-0.3, 0.4);
+            p.velocity = car.velocity * roll(0.5, 0.75) + Vec3{roll(-0.4, 0.4), roll(1.0, 2.4), roll(-0.4, 0.4)};
+            p.size = size * roll(0.7, 1.3);
+            p.growth = size * 3.2 * roll(0.7, 1.3);
+            p.life = life * roll(0.7, 1.3);
+            p.lift = 1.6;
+            p.strength = static_cast<float>(strength * roll(0.6, 1.0));
+            p.seed = static_cast<float>(roll());
+            p.muck = of;
+            puffs_.push_back(p);
+        }
+    };
+    if (car.burning > 0.01) {
+        rise(Muck::Soot, 8.0 + 14.0 * car.burning, 0.15 + 0.45 * car.burning, 0.28, 2.6);
+    }
+    if (car.boiling) {
+        rise(Muck::Steam, 14.0, 0.35, 0.2, 1.3);
+    }
+}
+
 void Spray::fly(const OvalTrack& track, const std::vector<SprayCar>& cars, double dt) {
     const double wall = track.track_width * 0.5;
     for (std::size_t i = 0; i < clods_.size();) {
@@ -174,6 +237,7 @@ void Spray::fly(const OvalTrack& track, const std::vector<SprayCar>& cars, doubl
         c.age += dt;
         c.before = c.at;
         bool gone = c.age > c.life;
+        const bool hard = c.muck == Muck::Spark || c.muck == Muck::Splinter;
         if (!c.lying && !gone) {
             c.velocity.y -= kGravity * dt;
             // The smaller, the sooner the air stops it.
@@ -181,22 +245,24 @@ void Spray::fly(const OvalTrack& track, const std::vector<SprayCar>& cars, doubl
             c.at += c.velocity * dt;
             const TrackCoords here = track.coords(c.at);
             const double ground = track.height_at(here.along, here.lateral);
-            if (std::abs(here.lateral) > wall - kWallSlack && std::abs(here.lateral) < wall + track.wall_thickness &&
+            if (!hard && std::abs(here.lateral) > wall - kWallSlack && std::abs(here.lateral) < wall + track.wall_thickness &&
                 c.at.y < ground + track.wall_height) {
                 gone = true;  // stuck to the wall
             } else if (c.at.y < ground + c.size * 0.4) {
                 c.at.y = ground + c.size * 0.4;
-                if (c.size < kLiesAbove) {
+                if (c.muck == Muck::Spark) {
+                    c.velocity = {c.velocity.x * 0.7, std::abs(c.velocity.y) * 0.35, c.velocity.z * 0.7};
+                } else if (c.size < kLiesAbove && !hard) {
                     gone = true;
                 } else if (c.velocity.length() > 2.5) {
                     c.velocity = {c.velocity.x * 0.45, std::abs(c.velocity.y) * 0.22, c.velocity.z * 0.45};
                 } else {
                     c.lying = true;
                     c.velocity = {};
-                    c.life = c.age + kLieFor;
+                    c.life = c.age + (hard ? kSplintersLie : kLieFor);
                 }
             }
-            for (std::size_t k = 0; k < cars.size() && !gone; ++k) {
+            for (std::size_t k = 0; k < cars.size() && !gone && !hard; ++k) {
                 const Vec3 off = c.at - cars[k].pose.origin;
                 if (k == c.owner || off.dot(off) > 9.0) {
                     continue;
@@ -226,7 +292,7 @@ void Spray::fly(const OvalTrack& track, const std::vector<SprayCar>& cars, doubl
         p.size += p.growth * dt;
         const double drag = std::max(1.0 - dt * 2.2, 0.0);
         p.velocity = p.velocity * drag;
-        p.at += p.velocity * dt;
+        p.at += (p.velocity + Vec3{0.0, p.lift, 0.0}) * dt;
         ++i;
     }
 }
@@ -237,6 +303,7 @@ void Spray::step(const OvalTrack& track, const std::vector<SprayCar>& cars, doub
     fly(track, cars, dt);
     for (std::size_t i = 0; i < cars.size(); ++i) {
         throw_up(cars[i], static_cast<std::uint8_t>(i), dt);
+        burn(cars[i], dt);
     }
 }
 

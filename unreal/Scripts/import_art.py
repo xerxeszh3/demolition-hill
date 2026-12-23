@@ -354,10 +354,24 @@ float3 dustColor = lerp(float3(0.26, 0.19, 0.13), float3(0.6, 0.64, 0.7), Dirt.a
 // Whatever was on it before the snow is still mud.
 float3 mudColor = lerp(float3(0.10, 0.065, 0.04), float3(0.58, 0.62, 0.69), Dirt.a * max(splat, saturate(Dirt.r * 1.5)));
 float3 color = %(base)s;
+// Damage: x bent (paint crazes, then flakes off), y rubbed bare along the side.
+float2 hurt = Hurt * Worn;
+float streak = TEX(Noise, float2(p.y * 0.4 + p.x * 0.3, p.z * 6.0)).r * 0.6 + TEX(Noise, float2(p.y * 1.1, p.z * 17.0)).r * 0.4;
+float rubbed = hurt.y * smoothstep(0.72 - hurt.y * 0.42, 0.78 - hurt.y * 0.36, streak);
+float flaked = smoothstep(0.78 - 0.42 * hurt.x, 0.8 - 0.4 * hurt.x, speck) * step(0.08, hurt.x);
+float crazed = (1.0 - smoothstep(0.004, 0.02, abs(TEX(Noise, (p.xy + p.z * 0.8) * 2.3).r - 0.5))) * smoothstep(0.1, 0.4, hurt.x);
+float bare = max(rubbed, flaked);
+color = lerp(color, color * 0.35, max(crazed * 0.7, hurt.y * 0.3));
+color = lerp(color, lerp(float3(0.16, 0.15, 0.145), float3(0.5, 0.5, 0.52), max(rubbed, smoothstep(0.55, 0.62, speck))), bare * Scars);
+bare *= Scars;
+// Nobody paints the inside of a panel; it shows once the panel's off.
+float inside = step(Side, 0.0) * %(coated)s;
+color = lerp(color, float3(0.045, 0.04, 0.037) * (0.6 + speck), inside);
+bare *= 1.0 - inside;
 color = lerp(color, dustColor, dust * %(dust)s);
 color = lerp(color, mudColor, mud);
-Rough = lerp(lerp(%(rough)s, 0.75, dust * %(dust)s), 0.9, mud);
-Metal = %(metal)s * (1.0 - max(mud, dust * 0.5));
+Rough = lerp(lerp(lerp(%(rough)s, 0.45, bare), 0.75, dust * %(dust)s), 0.9, mud);
+Metal = max(%(metal)s, bare * 0.6) * (1.0 - max(mud, dust * 0.5));
 %(coat)s
 return color;
 """
@@ -452,20 +466,24 @@ def puff(noise):
     graph.finish(PUFF, {"Opacity": (F1, P.MP_OPACITY)})
 
 
-def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb * Tint"):
-    graph = Graph(name, unreal.MaterialShadingModel.MSM_CLEAR_COAT if coat else None)
+def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb * Tint", scars=1.0):
+    graph = Graph(name, unreal.MaterialShadingModel.MSM_CLEAR_COAT if coat else None, two_sided=True)
+    graph.feed("Side", graph.node(unreal.MaterialExpressionTwoSidedSign))
     graph.feed("Local", graph.node(unreal.MaterialExpressionLocalPosition))
     graph.feed("Color", graph.node(unreal.MaterialExpressionVertexColor))
     graph.feed("Tint", graph.node(unreal.MaterialExpressionVectorParameter, parameter_name="Tint", default_value=tint))
     graph.feed("Dirt", graph.node(unreal.MaterialExpressionVectorParameter, parameter_name="Dirt", default_value=unreal.LinearColor(0, 0, 0, 0)), "RGBA")
+    graph.feed("Hurt", graph.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1))
+    graph.feed("Worn", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Worn", default_value=0.0))
+    graph.feed("Scars", graph.node(unreal.MaterialExpressionConstant, r=scars))
     graph.textures(Noise=noise)
     outputs = {"Rough": (F1, P.MP_ROUGHNESS), "Metal": (F1, P.MP_METALLIC)}
     if coat:
         outputs["Coat"] = (F1, P.MP_CUSTOM_DATA0)
         outputs["CoatRough"] = (F1, P.MP_CUSTOM_DATA1)
     return graph.finish(PAINT % {
-        "rough": rough, "metal": metal, "dust": dust, "base": base,
-        "coat": "Coat = 1.0 - max(mud, dust); CoatRough = 0.08 + dust * 0.4;" if coat else "",
+        "rough": rough, "metal": metal, "dust": dust, "base": base, "coated": "1.0" if coat else "0.0",
+        "coat": "Coat = (1.0 - max(mud, dust)) * (1.0 - max(bare, crazed * 0.6)) * (1.0 - inside); CoatRough = 0.08 + dust * 0.4;" if coat else "",
     }, outputs)
 
 
@@ -527,28 +545,39 @@ def import_clod():
 
 
 def import_cars(slots):
+    """Each file has the shell of a car and its loose pieces (export_cars.gd)."""
     for name in CARS:
         folder = "/Game/Art/Incoming/" + name
         import_file(os.path.join(UNREAL, "Art", name + ".glb"), folder)
         meshes = [a for a in assets.list_assets(folder, recursive=True) if isinstance(unreal.load_asset(a), unreal.StaticMesh)]
-        if len(meshes) != 1:
-            problems.append("%s: %d meshes in the file" % (name, len(meshes)))
-            continue
-        target = "/Game/Art/Cars/" + name
-        if assets.does_asset_exist(target):
-            assets.delete_asset(target)
-        assets.rename_asset(meshes[0].split(".")[0], target)
-        mesh = unreal.load_asset(target)
-        for index, slot in enumerate(mesh.get_editor_property("static_materials")):
-            label = str(slot.get_editor_property("material_slot_name"))
-            material = next((m for key, m in slots.items() if label.startswith(key)), None)
-            if material is None:
-                problems.append("%s: no material for slot %s" % (name, label))
-            else:
-                mesh.set_material(index, material)
-        box = mesh.get_bounding_box()
-        unreal.log("DHART %s size %s .. %s, slots %d" % (name, box.min, box.max, len(mesh.get_editor_property("static_materials"))))
-        assets.save_loaded_asset(mesh)
+        if not meshes:
+            problems.append("%s: no meshes in the file" % name)
+        for path in meshes:
+            label = path.split(".")[-1]
+            if len(meshes) == 1:
+                label = name
+            target = "/Game/Art/Cars/" + label
+            if assets.does_asset_exist(target):
+                assets.delete_asset(target)
+            assets.rename_asset(path.split(".")[0], target)
+            mesh = unreal.load_asset(target)
+            for index, slot in enumerate(mesh.get_editor_property("static_materials")):
+                kind = str(slot.get_editor_property("material_slot_name"))
+                material = next((m for key, m in slots.items() if kind.startswith(key)), None)
+                if material is None:
+                    problems.append("%s: no material for slot %s" % (label, kind))
+                else:
+                    mesh.set_material(index, material)
+            # The game bends a copy of it, so it needs every triangle at hand.
+            nanite = mesh.get_editor_property("nanite_settings")
+            nanite.set_editor_property("fallback_target", unreal.NaniteFallbackTarget.PERCENT_TRIANGLES)
+            nanite.set_editor_property("fallback_percent_triangles", 1.0)
+            nanite.set_editor_property("fallback_relative_error", 0.0)
+            mesh.set_editor_property("nanite_settings", nanite)
+            mesh.set_editor_property("allow_cpu_access", True)
+            box = mesh.get_bounding_box()
+            unreal.log("DHART %s size %s .. %s, slots %d, triangles %d" % (label, box.min, box.max, len(mesh.get_editor_property("static_materials")), mesh.get_num_triangles(0)))
+            assets.save_loaded_asset(mesh)
     assets.delete_directory("/Game/Art/Incoming")
 
 
@@ -591,10 +620,10 @@ def main():
         "Paint": car_part("M_CarPaint", noise, color(0.42, 0.045, 0.03), "0.38", "0.25", "1.0", coat=True),
         "Primer": car_part("M_CarPrimer", noise, color(0.9, 0.9, 0.9), "0.75", "0.0", "1.0"),
         "Rust": car_part("M_CarRust", noise, color(0.2, 0.075, 0.03), "0.9", "0.0", "0.6"),
-        "Chrome": car_part("M_CarChrome", noise, color(0.9, 0.9, 0.9), "0.16", "1.0", "0.5"),
-        "Trim": car_part("M_CarTrim", noise, color(1.0, 1.0, 1.0), "0.7", "0.0", "0.5"),
+        "Chrome": car_part("M_CarChrome", noise, color(0.9, 0.9, 0.9), "0.16", "1.0", "0.5", scars=0.0),
+        "Trim": car_part("M_CarTrim", noise, color(1.0, 1.0, 1.0), "0.7", "0.0", "0.5", scars=0.3),
         "Cab": car_part("M_CarCab", noise, color(1.0, 1.0, 1.0), "0.8", "0.0", "0.3"),
-        "Tyre": car_part("M_CarTyre", noise, color(0.02, 0.019, 0.018), "0.9", "0.0", "0.5", base="Tint"),
+        "Tyre": car_part("M_CarTyre", noise, color(0.02, 0.019, 0.018), "0.9", "0.0", "0.5", base="Tint", scars=0.0),
         "Rim": car_part("M_CarRim", noise, color(0.35, 0.35, 0.36), "0.45", "0.6", "0.6", base="Tint"),
         "Lamps": lamps(noise),
     }
