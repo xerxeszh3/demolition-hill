@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "dh/port/car_specs.hpp"
+
+#include <algorithm>
+
+namespace dh::port {
+namespace {
+
+constexpr double kStandardMass = 1900.0;
+
+struct Spec {
+    const char* name;
+    double mass, power, grip, nose, height;
+};
+constexpr Spec kSpecs[] = {
+    {"Sedan", 1900.0, 1.00, 1.00, 0.52, -0.15}, {"Coupe", 1700.0, 0.98, 1.01, 0.53, -0.17},
+    {"Wagon", 2150.0, 0.95, 0.98, 0.48, -0.13}, {"Hatch", 1350.0, 0.80, 1.03, 0.54, -0.15},
+    {"Van", 2400.0, 1.02, 0.95, 0.51, -0.04},   {"Muscle", 1780.0, 1.35, 1.04, 0.55, -0.19},
+};
+
+void fill_inertia(CarSetup& car) {
+    const auto volume = [](const ColliderBox& b) { return b.size.x * b.size.y * b.size.z; };
+    const double total = volume(kLowerBox) + volume(kCabinBox);
+    for (const ColliderBox& box : {kLowerBox, kCabinBox}) {
+        const double m = car.mass * volume(box) / total;
+        const Vec3 s = box.size;
+        const Vec3 d = box.center - car.center_of_mass;
+        car.inertia_xx += m * ((s.y * s.y + s.z * s.z) / 12.0 + d.y * d.y + d.z * d.z);
+        car.inertia_yy += m * ((s.x * s.x + s.z * s.z) / 12.0 + d.x * d.x + d.z * d.z);
+        car.inertia_zz += m * ((s.x * s.x + s.y * s.y) / 12.0 + d.x * d.x + d.y * d.y);
+        car.inertia_yz -= m * d.y * d.z;
+    }
+}
+
+}  // namespace
+
+CarSetup car_setup(BodyStyle style) {
+    const int index = static_cast<int>(style);
+    const Spec& spec = kSpecs[index >= 0 && index < static_cast<int>(BodyStyle::Count) ? index : 0];
+    const double share = spec.mass / kStandardMass;
+    CarSetup car;
+    car.name = spec.name;
+    car.mass = spec.mass;
+    car.center_of_mass = {0.0, spec.height, (0.5 - spec.nose) * car.params.wheelbase};
+    fill_inertia(car);
+    car.fragility = std::clamp(1.0 / share, 0.7, 1.4);
+    vehicle::VehicleParams& p = car.params;
+    p.suspension.spring_rate *= share;
+    p.suspension.bump_damping *= share;
+    p.suspension.rebound_damping *= share;
+    p.front_anti_roll *= share;
+    p.rear_anti_roll *= share;
+    p.max_brake_torque_front *= share;
+    p.max_brake_torque_rear *= share;
+    p.handbrake_torque *= share;
+    p.engine.torque_scale *= spec.power;
+    p.grip_scale *= spec.grip;
+    return car;
+}
+
+}  // namespace dh::port

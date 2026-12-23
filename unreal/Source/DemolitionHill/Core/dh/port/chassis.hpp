@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <array>
+
+#include "dh/port/vec.hpp"
+#include "dh/vehicle/vehicle_sim.hpp"
+
+namespace dh::port {
+
+// The rigid body as the engine has it at the start of a step.
+struct BodyState {
+    Pose pose;  // of the body's origin, not its centre of mass
+    Vec3 center_of_mass;  // world
+    Vec3 linear_velocity;   // of the centre of mass, m/s
+    Vec3 angular_velocity;  // rad/s, right-hand rule
+
+    Vec3 velocity_at(const Vec3& world_point) const {
+        return linear_velocity + angular_velocity.cross(world_point - center_of_mass);
+    }
+};
+
+// What the engine found sweeping one wheel down its suspension travel.
+struct WheelHit {
+    bool hit = false;
+    Vec3 point;   // world
+    Vec3 normal;  // world, out of the ground
+    double compression = 0.0;    // m, 0 = full droop
+    Vec3 ground_velocity;        // of a moving body under the wheel, at `point`
+    bool blocks_reverse = false; // the trailer deck: braking there never selects reverse
+    vehicle::GroundSample ground;
+};
+
+struct WheelForce {
+    bool active = false;
+    Vec3 force;  // N, world. The opposite goes to whatever moving body is underneath.
+    Vec3 point;  // world
+};
+
+struct ChassisForces {
+    std::array<WheelForce, vehicle::kWheelCount> wheels;
+    Vec3 drag;  // N at the centre of mass
+};
+
+// Steeper than this against the car's own up is a wall, not ground.
+constexpr double kMinGroundNormalDot = 0.35;
+
+constexpr double kWheelWidth = 0.24;  // m
+
+// Everything between "the engine swept four wheels" and "push the body here,
+// this hard". The same steps as native/extension/src/vehicle_body.cpp.
+class Chassis {
+public:
+    explicit Chassis(const vehicle::VehicleParams& params = {}) : params_(params), sim_(params) {}
+
+    void set_input(const vehicle::DriverInput& input) { input_ = input; }
+    ChassisForces step(double dt, const BodyState& body, const std::array<WheelHit, vehicle::kWheelCount>& hits);
+    void reset();
+
+    const vehicle::VehicleParams& params() const { return params_; }
+    vehicle::VehicleSim& sim() { return sim_; }
+    const vehicle::VehicleSim& sim() const { return sim_; }
+    const std::array<WheelHit, vehicle::kWheelCount>& hits() const { return hits_; }
+    double ground_speed() const { return ground_speed_; }  // m/s over the ground, + ahead
+    double spin_angle(int wheel) const { return spin_[static_cast<std::size_t>(wheel)]; }
+
+    // Lets wheel `wheel` down its travel onto the plane through `ground_point`
+    // facing `ground_normal`. The wheel is a cylinder kWheelWidth across, so a
+    // leaning car stands on the edges of its tyres; that props it up against
+    // rolling over and the handling was tuned with it. Fills in everything but
+    // what the ground is made of and how it moves.
+    WheelHit land(int wheel, const Pose& pose, const Vec3& ground_point, const Vec3& ground_normal) const;
+
+    // Top of a wheel's travel in the body's space; it hangs rest_length below.
+    Vec3 mount(int wheel) const;
+    // Centre of the wheel now, in the body's space.
+    Vec3 wheel_center(int wheel) const;
+
+    double mount_height = -0.1;  // m from the body's origin
+
+private:
+    vehicle::VehicleParams params_;
+    vehicle::VehicleSim sim_;
+    vehicle::DriverInput input_;
+    std::array<WheelHit, vehicle::kWheelCount> hits_{};
+    std::array<vehicle::GroundSample, vehicle::kWheelCount> last_ground_{};
+    std::array<double, vehicle::kWheelCount> spin_{};
+    double ground_speed_ = 0.0;
+};
+
+}  // namespace dh::port

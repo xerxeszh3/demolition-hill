@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "dh/port/chassis.hpp"
+
+namespace dh::port {
+
+// The help players and bots get at the limit of grip: the same rules and
+// numbers as game/scripts/vehicle/driving_aids.gd, where the why is written
+// down. Shapes inputs only; the tyres still decide what happens.
+class DrivingAids {
+public:
+    // One tick, after Chassis::step. Returns what to hand to set_input.
+    vehicle::DriverInput update(const Chassis& car, const BodyState& body, const vehicle::DriverInput& raw, double dt);
+
+    static double pedal_curve(double pedal, double grip);
+
+private:
+    double throttle_limit_ = 1.0;
+    double brake_limit_ = 1.0;
+    double help_ = 1.0;
+    double wheel_ = 0.0;
+    double last_slide_ = 0.0;
+    double slide_rate_ = 0.0;
+};
+
+// A key is all or nothing: this opens the throttle like a foot would, slower
+// on slippery ground.
+class KeyboardThrottle {
+public:
+    double update(double target, const Chassis& car, double dt);
+
+private:
+    double throttle_ = 0.0;
+};
+
+}  // namespace dh::port

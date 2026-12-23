@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Holds the port against recordings of the Godot game (record_reference.gd).
+// A plain rigid body on flat ground stands in for the engine, so what's being
+// compared is the port's own code and not Unreal's physics.
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "dh/port/car_specs.hpp"
+#include "dh/port/chassis.hpp"
+#include "dh/port/driving_aids.hpp"
+#include "dh/port/line_driver.hpp"
+#include "dh/port/oval_track.hpp"
+
+using namespace dh::port;
+namespace vehicle = dh::vehicle;
+
+namespace {
+
+int failures = 0;
+
+void check(bool ok, const std::string& what) {
+    if (!ok) {
+        if (++failures <= 25) {
+            std::printf("FAIL %s\n", what.c_str());
+        }
+    }
+}
+
+std::vector<std::vector<double>> read_csv(const std::string& name) {
+    std::ifstream file(std::string(REFERENCE_DIR) + "/" + name);
+    std::vector<std::vector<double>> rows;
+    std::string line;
+    std::getline(file, line);  // header
+    while (std::getline(file, line)) {
+        std::stringstream cells(line);
+        std::string cell;
+        rows.emplace_back();
+        while (std::getline(cells, cell, ',')) {
+            rows.back().push_back(std::stod(cell));
+        }
+    }
+    check(!rows.empty(), name + " is missing or empty");
+    return rows;
+}
+
+std::string text(const char* format, double a, double b, double c, double d = 0.0) {
+    char buffer[256];
+    std::snprintf(buffer, sizeof buffer, format, a, b, c, d);
+    return buffer;
+}
+
+void test_track() {
+    int other_surface = 0;
+    const auto rows = read_csv("track.csv");
+    std::map<int, vehicle::OvalGround> grounds;
+    for (const auto& r : rows) {
+        OvalTrack track;
+        track.paving = static_cast<vehicle::Paving>(static_cast<int>(r[0]));
+        const auto [ground, fresh] = grounds.try_emplace(static_cast<int>(r[0]));
+        if (fresh) {
+            ground->second = track.ground();
+        }
+        const std::string where = text(" (paving %.0f, along %.2f, lateral %.1f)", r[0], r[1], r[2]);
+        const Vec3 at = track.point_at(r[1], r[2]);
+        check((at - Vec3{r[3], r[4], r[5]}).length() < 2e-3, "point_at" + where);
+        const Pose pose = track.pose_at(r[1], r[2]);
+        check((pose.right - Vec3{r[6], r[7], r[8]}).length() < 2e-3, "pose right" + where);
+        check((pose.up - Vec3{r[9], r[10], r[11]}).length() < 2e-3, "pose up" + where);
+        const TrackCoords back = track.coords(at);
+        check(std::abs(back.along - r[1]) < 1e-6 && std::abs(back.lateral - r[2]) < 1e-6, "coords" + where);
+        check(std::abs(track.distance_to_turn(r[1]) - r[12]) < 1e-3, "distance_to_turn" + where);
+        check(std::abs(track.corner_speed_limit(r[1], r[2]) - r[13]) < 1e-3, "corner_speed_limit" + where);
+        const vehicle::GroundSample under = ground->second.sample(at.x, at.z);
+        check(std::abs(under.grip.mu - r[15]) < 3e-3, "grip" + where + text(" %.4f, was %.4f%.0s", under.grip.mu, r[15], 0));
+        other_surface += under.surface != static_cast<int>(r[14]) ? 1 : 0;
+    }
+    // The damp map is rounded to 1/255, which can tip a spot on the border.
+    check(other_surface <= 2, "surface names differ in " + std::to_string(other_surface) + " places");
+}
+
+void test_cars() {
+    for (const auto& r : read_csv("cars.csv")) {
+        const CarSetup car = car_setup(static_cast<BodyStyle>(static_cast<int>(r[0])));
+        const std::string who = std::string(" of the ") + car.name;
+        check(std::abs(car.mass - r[1]) < 0.01, "mass" + who);
+        check(std::abs(car.center_of_mass.y - r[2]) < 1e-4 && std::abs(car.center_of_mass.z - r[3]) < 1e-4, "centre of mass" + who);
+        check(std::abs(car.fragility - r[4]) < 1e-4, "fragility" + who);
+        const double inertia[] = {car.inertia_xx, car.inertia_yy, car.inertia_zz, car.inertia_yz};
+        for (int i = 0; i < 4; ++i) {
+            check(std::abs(inertia[i] - r[5 + static_cast<std::size_t>(i)]) < 0.01 * r[7],
+                  "inertia" + who + text(" axis %.0f: %.1f, was %.1f", i, inertia[i], r[5 + static_cast<std::size_t>(i)]));
+        }
+    }
+}
+
+struct TestCar {
+    CarSetup setup;
+    Chassis chassis;
+    BodyState body;
+    DrivingAids aids;
+    KeyboardThrottle foot;
+    vehicle::GroundSample ground;
+    const OvalTrack* track = nullptr;  // flat and all one surface without
+    vehicle::OvalGround track_ground;
+
+    TestCar(BodyStyle style, int surface) : setup(car_setup(style)), chassis(setup.params) {
+        ground = {surface, vehicle::surface_grip(surface)};
+        body.pose.origin = {0.0, 0.72, 0.0};
+        body.center_of_mass = body.pose.to_world(setup.center_of_mass);
+    }
+
+    void tick(const vehicle::DriverInput& keys, double dt) {
+        std::array<WheelHit, vehicle::kWheelCount> hits;
+        for (int i = 0; i < vehicle::kWheelCount; ++i) {
+            WheelHit& hit = hits[static_cast<std::size_t>(i)];
+            const Vec3 mount = body.pose.to_world(chassis.mount(i));
+            const GroundPlane plane = track ? ground_under(*track, mount) : GroundPlane{{}, {0.0, 1.0, 0.0}};
+            hit = chassis.land(i, body.pose, plane.point, plane.normal);
+            hit.ground = track ? track_ground.sample(mount.x, mount.z) : ground;
+        }
+        const ChassisForces push = chassis.step(dt, body, hits);
+        Vec3 force = push.drag + Vec3{0.0, -kGravity * setup.mass, 0.0};
+        Vec3 torque;
+        for (const WheelForce& w : push.wheels) {
+            if (w.active) {
+                force += w.force;
+                torque += (w.point - body.center_of_mass).cross(w.force);
+            }
+        }
+        body.linear_velocity += force * (dt / setup.mass);
+        // Torque through the inverse of the inertia, in the car's axes.
+        const Vec3 t = body.pose.to_local_direction(torque);
+        const double det = setup.inertia_yy * setup.inertia_zz - setup.inertia_yz * setup.inertia_yz;
+        body.angular_velocity += body.pose.turn({t.x / setup.inertia_xx, (setup.inertia_zz * t.y - setup.inertia_yz * t.z) / det,
+                                                 (setup.inertia_yy * t.z - setup.inertia_yz * t.y) / det}) * dt;
+        body.center_of_mass += body.linear_velocity * dt;
+        const double turned = body.angular_velocity.length() * dt;
+        if (turned > 1e-12) {
+            const Vec3 axis = body.angular_velocity.normalized();
+            body.pose.right = body.pose.right.rotated(axis, turned).normalized();
+            body.pose.up = body.pose.up.rotated(axis, turned);
+            body.pose.up = (body.pose.up - body.pose.right * body.pose.up.dot(body.pose.right)).normalized();
+            body.pose.back = body.pose.right.cross(body.pose.up);
+        }
+        body.pose.origin = body.center_of_mass - body.pose.turn(setup.center_of_mass);
+
+        vehicle::DriverInput raw = keys;
+        raw.throttle = foot.update(keys.throttle, chassis, dt);
+        chassis.set_input(aids.update(chassis, body, raw, dt));
+    }
+
+    double yaw() const { return std::atan2(-body.pose.back.x, body.pose.back.z) * 180.0 / kPi; }
+};
+
+void test_drive(const char* name, int surface) {
+    constexpr double kKeys[][4] = {{4.0, 1.0, 0.0, 0.0},  {3.0, 1.0, 0.0, 1.0}, {2.0, 1.0, 0.0, -1.0},
+                                   {1.5, 0.0, 0.0, -1.0}, {1.5, 1.0, 0.0, 0.0}, {3.0, 0.0, 1.0, 0.4}};
+    constexpr double kStep = 1.0 / 120.0;
+    std::map<int, std::vector<std::vector<double>>> recorded;
+    for (auto& row : read_csv(std::string("drive_") + name + ".csv")) {
+        recorded[static_cast<int>(row[0])].push_back(row);
+    }
+    for (const auto& [style, rows] : recorded) {
+        TestCar car(static_cast<BodyStyle>(style), surface);
+        for (int i = 0; i < 360; ++i) {
+            car.tick({}, kStep);
+        }
+        const Vec3 start = car.body.pose.origin;
+        double off_speed = 0.0, off_yaw = 0.0, off_place = 0.0;
+        int gears = 0;
+        std::size_t row = 0;
+        int tick = 0;
+        for (const auto& key : kKeys) {
+            for (int i = 0; i < static_cast<int>(key[0] * 120.0); ++i, ++tick) {
+                if (tick % 12 == 0 && row < rows.size()) {
+                    const auto& r = rows[row++];
+                    off_speed = std::max(off_speed, std::abs(car.body.linear_velocity.length() - r[5]));
+                    off_yaw = std::max(off_yaw, std::abs(std::remainder(car.yaw() - r[6], 360.0)));
+                    const Vec3 at = car.body.pose.origin - start;
+                    off_place = std::max(off_place, std::hypot(at.x - (r[2] - rows[0][2]), at.z - (r[4] - rows[0][4])));
+                    gears += car.chassis.sim().telemetry().gear != static_cast<int>(r[7]) ? 1 : 0;
+                }
+                car.tick({key[1], key[2], key[3], false}, kStep);
+            }
+        }
+        std::printf("%-8s %-7s worst: %.2f m/s, %.1f deg, %.2f m over 15 s; other gear %d of %zu samples\n", name, car.setup.name,
+                    off_speed, off_yaw, off_place, gears, rows.size());
+        const std::string who = std::string(car.setup.name) + " on " + name;
+        check(row == rows.size(), who + ": recording and keys don't match");
+        check(off_speed < 0.25, who + text(": speed off by %.2f m/s%.0s%.0s", off_speed, 0, 0));
+        check(off_yaw < 2.0, who + text(": heading off by %.1f degrees%.0s%.0s", off_yaw, 0, 0));
+        check(off_place < 1.5, who + text(": ends up %.1f m away%.0s%.0s", off_place, 0, 0));
+    }
+}
+
+void test_laps(vehicle::Paving paving, const char* name, double fastest, double slowest) {
+    constexpr double kStep = 1.0 / 120.0;
+    OvalTrack track;
+    track.paving = paving;
+    for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
+        TestCar car(static_cast<BodyStyle>(style), 1);
+        car.track = &track;
+        car.track_ground = track.ground();
+        car.body.pose = track.pose_at(20.0, -2.16);
+        car.body.pose.origin += car.body.pose.up * 0.72;
+        car.body.center_of_mass = car.body.pose.to_world(car.setup.center_of_mass);
+        LineDriver driver;
+        LapClock clock;
+        double strayed = 0.0;
+        double sideways = 0.0;
+        double lean = 0.0;
+        for (int i = 0; i < 120 * 150 && clock.laps() < 3; ++i) {
+            car.tick(driver.update(track, car.chassis, car.body), kStep);
+            const TrackCoords at = track.coords(car.body.pose.origin);
+            clock.update(at.along, track.lap_length(), kStep);
+            strayed = std::max(strayed, std::abs(at.lateral));
+            lean = std::max(lean, car.body.pose.right.y);
+            if (car.chassis.ground_speed() > 5.0) {
+                sideways = std::max(sideways, std::abs(std::atan2(car.body.linear_velocity.dot(car.body.pose.right), car.chassis.ground_speed())));
+            }
+        }
+        std::printf("%-8s %-7s lap %.1f s, %.1f m off the centreline, %.0f deg sideways, %.1f deg lean at most\n", name, car.setup.name,
+                    clock.last_lap(), strayed, sideways * 180.0 / kPi, std::asin(lean) * 180.0 / kPi);
+        const std::string who = std::string(car.setup.name) + " round the " + name + " oval";
+        check(clock.laps() == 3, who + ": didn't finish");
+        check(clock.last_lap() > fastest && clock.last_lap() < slowest, who + text(": lap of %.1f s%.0s%.0s", clock.last_lap(), 0, 0));
+        check(strayed < track.track_width * 0.5 - 1.0, who + ": into the wall");
+        check(sideways < 0.6, who + ": spun");
+    }
+}
+
+}  // namespace
+
+int main() {
+    test_track();
+    test_cars();
+    test_drive("clay", 1);
+    test_drive("asphalt", 7);
+    test_drive("snow", 8);
+    test_laps(vehicle::Paving::Clay, "clay", 22.0, 32.0);
+    test_laps(vehicle::Paving::Asphalt, "asphalt", 20.0, 30.0);
+    test_laps(vehicle::Paving::Snow, "snow", 28.0, 42.0);
+    std::printf(failures == 0 ? "all port checks passed\n" : "%d checks failed\n", failures);
+    return failures == 0 ? 0 : 1;
+}
