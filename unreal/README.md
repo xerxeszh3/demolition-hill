@@ -8,9 +8,26 @@ measured against.
 | Folder | What it is | State |
 | --- | --- | --- |
 | `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids and a test driver in plain C++, on top of `native/core` | Matches the Godot game (see below) |
+| `Source/DemolitionHill/DH*` | The Unreal side: car, track, light, camera, self-test | Written, not yet compiled |
+| `Art` | Car bodies and noise exported from the Godot game by `Scripts/export_cars.gd` | |
+| `Scripts/import_art.py` | Makes Unreal materials and meshes out of `Art` and `game/assets` | Written, not yet run |
 | `Tests` | Recordings of the Godot game and the test that holds `Core` against them | Runs without either engine |
 
-There is no Unreal project yet. First goal: one drivable car on the banked dirt oval.
+First goal: one drivable car on the banked dirt oval.
+
+## Building and running
+
+Needs Unreal 5.9 and Visual Studio's C++ build tools. With `UE` standing for the engine's folder:
+
+```bat
+UE\Engine\Build\BatchFiles\Build.bat DemolitionHillEditor Win64 Development -Project=C:\full\path\unreal\DemolitionHill.uproject
+UE\Engine\Binaries\Win64\UnrealEditor-Cmd.exe C:\full\path\unreal\DemolitionHill.uproject -run=pythonscript -script=C:\full\path\unreal\Scripts\import_art.py -unattended -nosplash
+UE\Engine\Binaries\Win64\UnrealEditor.exe C:\full\path\unreal\DemolitionHill.uproject -game -windowed -resx=1920 -resy=1080
+```
+
+W, S, A, D or the arrow keys drive and space is the handbrake; a gamepad works too. Add `-car=0..5`,
+`-paving=0..2` (clay, asphalt, snow), `-drive` (it drives itself) or `-test=2` (it drives itself for two laps,
+leaves a report and pictures in `Saved/Test` and quits).
 
 ## Checking it against the Godot game
 

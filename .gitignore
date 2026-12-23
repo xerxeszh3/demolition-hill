@@ -21,3 +21,13 @@ game/.godot/
 .env
 .env.*
 dist/
+
+# Unreal
+unreal/Binaries/
+unreal/DerivedDataCache/
+unreal/Intermediate/
+unreal/Saved/
+# Made from Art/ and game/assets by unreal/Scripts/import_art.py
+unreal/Content/Art/
+unreal/.vs/
+unreal/*.sln

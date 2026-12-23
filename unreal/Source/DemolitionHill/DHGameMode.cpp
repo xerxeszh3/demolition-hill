@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "DHGameMode.h"
+
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/VolumetricCloudComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Engine/PostProcessVolume.h"
+#include "Engine/SkyLight.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/PlatformMisc.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "UnrealClient.h"
+
+#include "DHCar.h"
+#include "DHConvert.h"
+#include "DHHud.h"
+#include "DHTrack.h"
+#include "DemolitionHill.h"
+
+namespace
+{
+	constexpr double StartAlong = 20.0;    // m past the line
+	constexpr double StartLateral = -2.16;  // the middle of the groove
+	constexpr double RideHeight = 0.72;
+	constexpr double SettleTime = 8.0;       // s before frame times count: shaders and textures load
+	constexpr double TestTimeLimit = 240.0;  // s
+}
+
+ADHGameMode::ADHGameMode()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	DefaultPawnClass = nullptr;
+	HUDClass = ADHHud::StaticClass();
+}
+
+void ADHGameMode::StartPlay()
+{
+	Super::StartPlay();
+	const TCHAR* Line = FCommandLine::Get();
+	int32 Paving = 0;
+	int32 Style = 0;
+	FParse::Value(Line, TEXT("-paving="), Paving);
+	FParse::Value(Line, TEXT("-car="), Style);
+	FParse::Value(Line, TEXT("-test="), TestLaps);
+	Paving = FMath::Clamp(Paving, 0, 2);
+	Style = FMath::Clamp(Style, 0, int32(dh::port::BodyStyle::Count) - 1);
+
+	UWorld* World = GetWorld();
+	LightScene(Paving == 2);
+	ADHTrack* Track = World->SpawnActor<ADHTrack>();
+	Track->Build(Paving);
+
+	dh::port::Pose Start = Track->Shape().pose_at(StartAlong, StartLateral);
+	Start.origin += Start.up * RideHeight;
+	const FTransform At = DHConvert::Transform(Start);
+	Car = World->SpawnActorDeferred<ADHCar>(ADHCar::StaticClass(), At, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	Car->Setup(Track, Style, TestLaps > 0 || FParse::Param(Line, TEXT("drive")));
+	Car->FinishSpawning(At);
+	if (APlayerController* Player = World->GetFirstPlayerController())
+	{
+		Player->Possess(Car);
+		Player->SetInputMode(FInputModeGameOnly());
+	}
+}
+
+void ADHGameMode::LightScene(bool bSnow)
+{
+	UWorld* World = GetWorld();
+	// Late afternoon: long shadows across the track.
+	ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(bSnow ? -16.0 : -28.0, 150.0, 0.0));
+	Sun->SetMobility(EComponentMobility::Movable);
+	UDirectionalLightComponent* SunLight = CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent());
+	SunLight->SetIntensity(bSnow ? 6.0f : 9.0f);
+	SunLight->SetAtmosphereSunLight(true);
+	SunLight->SetLightSourceAngle(0.6f);
+
+	const auto Add = [World]<typename T>(T*, const TCHAR* Name) {
+		AActor* Holder = World->SpawnActor<AActor>();
+		T* Component = NewObject<T>(Holder, Name);
+		Holder->SetRootComponent(Component);
+		Component->RegisterComponent();
+		return Component;
+	};
+	Add(static_cast<USkyAtmosphereComponent*>(nullptr), TEXT("Atmosphere"));
+	UVolumetricCloudComponent* Clouds = Add(static_cast<UVolumetricCloudComponent*>(nullptr), TEXT("Clouds"));
+	if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst")))
+	{
+		Clouds->SetMaterial(Material);
+	}
+
+	ASkyLight* Sky = World->SpawnActor<ASkyLight>();
+	Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+	Sky->GetLightComponent()->SetRealTimeCaptureEnabled(true);
+
+	AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>();
+	Fog->GetComponent()->SetFogDensity(bSnow ? 0.02f : 0.008f);
+	Fog->GetComponent()->SetFogHeightFalloff(0.1f);
+	Fog->GetComponent()->SetVolumetricFog(true);
+
+	APostProcessVolume* Look = World->SpawnActor<APostProcessVolume>();
+	Look->bUnbound = true;
+	FPostProcessSettings& Settings = Look->Settings;
+	Settings.bOverride_MotionBlurAmount = true;
+	Settings.MotionBlurAmount = 0.35f;
+	Settings.bOverride_BloomIntensity = true;
+	Settings.BloomIntensity = 0.4f;
+	Settings.bOverride_VignetteIntensity = true;
+	Settings.VignetteIntensity = 0.25f;
+}
+
+void ADHGameMode::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (TestLaps > 0 && Car)
+	{
+		RunTest(DeltaSeconds);
+	}
+}
+
+void ADHGameMode::TakePicture(const TCHAR* Name) const
+{
+	FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Test") / Name, false, false);
+}
+
+void ADHGameMode::RunTest(float DeltaSeconds)
+{
+	Elapsed += DeltaSeconds;
+	const FDHCarStatus Now = Car->Status();
+	MostSideways = FMath::Max(MostSideways, FMath::Abs(Now.Sideways));
+	FurthestOut = FMath::Max(FurthestOut, FMath::Abs(Now.Lateral));
+	MostLean = FMath::Max(MostLean, FMath::Abs(Now.Lean));
+	if (Elapsed > SettleTime)
+	{
+		FrameTimes.Add(DeltaSeconds * 1000.0f);
+	}
+	if (Now.Laps > LapsSeen)
+	{
+		LapsSeen = Now.Laps;
+		UE_LOG(LogDemolitionHill, Display, TEXT("lap %d: %.2f s"), Now.Laps, Now.LastLap);
+	}
+	// On the straight, in the turn, and the car itself from close by.
+	const double Moments[] = {3.0, 11.0, 14.0, 16.0};
+	const TCHAR* Names[] = {TEXT("straight.png"), TEXT("turn.png"), TEXT("close.png"), TEXT("close2.png")};
+	if (Pictures < UE_ARRAY_COUNT(Moments))
+	{
+		Car->bSideCamera = Pictures >= 2 && Elapsed > Moments[Pictures] - 1.0;
+		if (Elapsed > Moments[Pictures])
+		{
+			TakePicture(Names[Pictures++]);
+		}
+	}
+	else
+	{
+		Car->bSideCamera = false;
+	}
+	if (Now.Laps < TestLaps && Elapsed < TestTimeLimit)
+	{
+		return;
+	}
+	FrameTimes.Sort();
+	const auto Percentile = [this](double Share) { return FrameTimes.IsEmpty() ? 0.0 : double(FrameTimes[int32((FrameTimes.Num() - 1) * Share)]); };
+	const FString Report = FString::Printf(
+		TEXT("laps %d of %d, last %.2f s\nsteps %lld in %.1f s\nmost sideways %.1f deg, furthest off centre %.2f m, most lean %.1f deg\nframe ms median %.2f, 99th %.2f, worst %.2f over %d frames\n"),
+		Now.Laps, TestLaps, Now.LastLap, Now.Steps, Elapsed, MostSideways, FurthestOut, MostLean,
+		Percentile(0.5), Percentile(0.99), Percentile(1.0), FrameTimes.Num());
+	UE_LOG(LogDemolitionHill, Display, TEXT("test done\n%s"), *Report);
+	FFileHelper::SaveStringToFile(Report, *(FPaths::ProjectSavedDir() / TEXT("Test") / TEXT("report.txt")));
+	TestLaps = 0;
+	FPlatformMisc::RequestExit(false);
+}
