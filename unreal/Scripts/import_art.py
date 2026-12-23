@@ -15,7 +15,7 @@ import unreal
 UNREAL = os.path.abspath(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
 TEXTURES = os.path.join(UNREAL, "..", "game", "assets", "textures")
 CARS = ["Sedan", "Coupe", "Wagon", "Hatch", "Van", "Muscle", "Wheel"]
-SETS = ["muddytracks", "ground037", "ground112", "asphalt031", "concrete034", "grass004", "gravel043"]
+SETS = ["muddytracks", "ground037", "ground112", "asphalt031", "concrete034", "grass004", "gravel043", "planks023a"]
 
 assets = unreal.EditorAssetLibrary
 mel = unreal.MaterialEditingLibrary
@@ -56,7 +56,7 @@ def texture(path, name, kind):
 class Graph:
     """A material whose maths is one block of HLSL."""
 
-    def __init__(self, name, shading=None):
+    def __init__(self, name, shading=None, **settings):
         path = "/Game/Art/Materials/" + name
         if assets.does_asset_exist(path):
             assets.delete_asset(path)
@@ -65,6 +65,9 @@ class Graph:
         if shading is not None:
             self.material.set_editor_property("shading_model", shading)
         self.material.set_editor_property("used_with_nanite", True)
+        self.material.set_editor_property("used_with_instanced_static_meshes", True)
+        for key, value in settings.items():
+            self.material.set_editor_property(key, value)
         self.inputs = []
         self.row = 0
 
@@ -109,7 +112,9 @@ class Graph:
         for name, node, output in self.inputs:
             if not mel.connect_material_expressions(node, output, custom, name):
                 problems.append("%s: input %s not connected" % (self.name, name))
-        if not mel.connect_material_property(custom, "return", unreal.MaterialProperty.MP_BASE_COLOR):
+        # What isn't lit only glows.
+        unlit = self.material.get_editor_property("shading_model") == unreal.MaterialShadingModel.MSM_UNLIT
+        if not mel.connect_material_property(custom, "return" if outputs else "", P.MP_EMISSIVE_COLOR if unlit else P.MP_BASE_COLOR):
             problems.append(self.name + ": base colour not connected")
         for name, (_, prop) in outputs.items():
             if not mel.connect_material_property(custom, name, prop):
@@ -224,8 +229,51 @@ return color;
 """
 
 
+# The nearest of the three flat ways to lay a picture on a box.
+BOXED = "(abs(Facing.z) > 0.6 ? World.xy : (abs(Facing.x) > 0.6 ? World.yz : World.xz)) * 0.01"
+
+# Every copy brings its own colour, roughness, metal and glow (ADHFair::FBatch).
+PROPS = SAMPLE + """
+float grime = TEX(Noise, (World.xy + World.z * 0.7) * 0.0031).r;
+Rough = saturate(RoughIn + (grime - 0.5) * 0.25);
+Metal = MetalIn;
+Emit = Color * Glow;
+return Color * lerp(0.75, 1.1, grime) * (Glow > 0.2 ? 0.3 : 1.0);
+"""
+
+# Chain link: 16 cm diamonds of wire, thinning out to a haze where a wire is
+# narrower than a pixel. UV in metres along and up.
+FENCE = """
+float px = Depth * 0.01 * 0.0011;
+float2 p = float2(UV.x + UV.y, UV.x - UV.y) / 0.16;
+float2 d = (0.5 - abs(frac(p) - 0.5)) * 0.16 / 1.414;
+float2 wire = saturate((0.0032 - d) / max(px, 0.0001) + 0.5);
+wire = lerp(wire, 0.057, saturate(px / 0.03));
+float cover = max(wire.x, wire.y);
+Mask = cover > InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) ? 1.0 : 0.0;
+Rough = 0.45;
+Metal = 0.7;
+return float3(0.5, 0.51, 0.52);
+"""
+
+# The Godot game's night sky, turned the same way (see ADHGameMode::LightNight).
+SKY = {
+    "cube": """
+float3 d = -Parameters.CameraVector;
+return min(TextureCubeSampleLevel(Sky, SkySampler, float3(-d.y, d.x, d.z), 0).rgb, 60.0) * Energy;
+""",
+    "flat": """
+float3 d = -Parameters.CameraVector;
+float2 at = float2(frac(atan2(d.y, d.x) / 6.2831853), acos(clamp(d.z, -1.0, 1.0)) / 3.1415927);
+return min(Texture2DSampleLevel(Sky, SkySampler, at, 0).rgb, 60.0) * Energy;
+""",
+}
+
+
 def ground(name, base, noise, uv, tile, tint, rough="orh.g"):
     graph = Graph(name)
+    if "Facing" in uv:
+        graph.feed("Facing", graph.node(unreal.MaterialExpressionVertexNormalWS))
     graph.feed("UV", graph.node(unreal.MaterialExpressionTextureCoordinate))
     graph.feed("World", graph.node(unreal.MaterialExpressionWorldPosition))
     graph.textures(BaseC=base[0], BaseN=base[1], BaseR=base[2], Noise=noise)
@@ -254,6 +302,41 @@ def lamps(noise):
     graph.feed("Glow", graph.node(unreal.MaterialExpressionVertexColor), "A")
     return graph.finish("Rough = 0.1; Emit = Color.rgb * Glow * 6.0; return Color.rgb * 0.35;",
                         {"Rough": (F1, P.MP_ROUGHNESS), "Emit": (F3, P.MP_EMISSIVE_COLOR)})
+
+
+def props(noise):
+    graph = Graph("M_Props")
+    each = unreal.MaterialExpressionPerInstanceCustomData
+    graph.feed("World", graph.node(unreal.MaterialExpressionWorldPosition))
+    graph.feed("Color", graph.node(unreal.MaterialExpressionPerInstanceCustomData3Vector, data_index=0))
+    graph.feed("RoughIn", graph.node(each, data_index=3))
+    graph.feed("MetalIn", graph.node(each, data_index=4))
+    graph.feed("Glow", graph.node(each, data_index=5))
+    graph.textures(Noise=noise)
+    graph.finish(PROPS, {"Rough": (F1, P.MP_ROUGHNESS), "Metal": (F1, P.MP_METALLIC), "Emit": (F3, P.MP_EMISSIVE_COLOR)})
+
+
+def fence():
+    graph = Graph("M_Fence", blend_mode=unreal.BlendMode.BLEND_MASKED, two_sided=True)
+    graph.feed("UV", graph.node(unreal.MaterialExpressionTextureCoordinate))
+    graph.feed("Depth", graph.node(unreal.MaterialExpressionPixelDepth))
+    graph.finish(FENCE, {"Rough": (F1, P.MP_ROUGHNESS), "Metal": (F1, P.MP_METALLIC), "Mask": (F1, P.MP_OPACITY_MASK)})
+
+
+def sky():
+    import_file(os.path.join(UNREAL, "..", "game", "assets", "sky", "kloppenheim_02_4k.hdr"), "/Game/Art/Textures", "T_NightSky")
+    picture = unreal.load_asset("/Game/Art/Textures/T_NightSky")
+    if picture is None:
+        return
+    cube = isinstance(picture, unreal.TextureCube)
+    picture.set_editor_property("max_texture_size", 2048 if cube else 4096)
+    assets.save_loaded_asset(picture)
+    unreal.log("DHART sky came in as %s" % type(picture).__name__)
+    graph = Graph("M_NightSky", unreal.MaterialShadingModel.MSM_UNLIT, is_sky=True, two_sided=True)
+    graph.feed("Sky", graph.node(unreal.MaterialExpressionTextureObjectParameter, parameter_name="Sky", texture=picture,
+                                 sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR))
+    graph.feed("Energy", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Energy", default_value=0.2))
+    graph.finish(SKY["cube" if cube else "flat"], {})
 
 
 def import_cars(slots):
@@ -303,7 +386,13 @@ def main():
     world = "World.xy * 0.01"
     ground("M_Asphalt", sets["asphalt031"], noise, "UV", "3.0", "float3(0.9, 0.9, 0.92)")
     ground("M_Concrete", sets["concrete034"], noise, "UV", "2.4", "float3(0.82, 0.8, 0.76)")
-    ground("M_Fairground", sets["grass004"], noise, world, "2.5", "float3(0.5, 0.55, 0.42)")
+    ground("M_Fairground", sets["gravel043"], noise, world, "2.2", "float3(0.72, 0.69, 0.66)", "lerp(0.6, 1.0, orh.g)")
+    ground("M_Infield", sets["grass004"], noise, world, "2.5", "float3(0.5, 0.55, 0.42)", "lerp(0.85, 1.0, orh.g)")
+    ground("M_Stand", sets["concrete034"], noise, BOXED, "2.4", "float3(0.7, 0.69, 0.66)")
+    ground("M_Planks", sets["planks023a"], noise, BOXED, "2.0", "float3(0.8, 0.76, 0.7)")
+    props(noise)
+    fence()
+    sky()
     # Stand-ins until the snow track is ported properly.
     ground("M_Snow", sets["ground112"], noise, "UV", "3.0", "0.0 + float3(0.72, 0.76, 0.82)", "0.65")
     ground("M_SnowGround", sets["ground112"], noise, world, "4.0", "0.0 + float3(0.85, 0.88, 0.93)", "0.75")

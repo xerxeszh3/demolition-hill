@@ -5,12 +5,16 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/SkyLight.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
@@ -21,6 +25,7 @@
 
 #include "DHCar.h"
 #include "DHConvert.h"
+#include "DHFair.h"
 #include "DHHud.h"
 #include "DHTrack.h"
 #include "DemolitionHill.h"
@@ -54,9 +59,18 @@ void ADHGameMode::StartPlay()
 	Style = FMath::Clamp(Style, 0, int32(dh::port::BodyStyle::Count) - 1);
 
 	UWorld* World = GetWorld();
-	LightScene(Paving == 2);
+	const bool bNight = !FParse::Param(Line, TEXT("day"));
+	if (bNight)
+	{
+		LightNight(Paving == 2);
+	}
+	else
+	{
+		LightDay(Paving == 2);
+	}
 	ADHTrack* Track = World->SpawnActor<ADHTrack>();
 	Track->Build(Paving);
+	World->SpawnActor<ADHFair>()->Build(Track, bNight);
 
 	dh::port::Pose Start = Track->Shape().pose_at(StartAlong, StartLateral);
 	Start.origin += Start.up * RideHeight;
@@ -71,7 +85,70 @@ void ADHGameMode::StartPlay()
 	}
 }
 
-void ADHGameMode::LightScene(bool bSnow)
+FPostProcessSettings& ADHGameMode::AddLook()
+{
+	APostProcessVolume* Look = GetWorld()->SpawnActor<APostProcessVolume>();
+	Look->bUnbound = true;
+	FPostProcessSettings& Settings = Look->Settings;
+	Settings.bOverride_MotionBlurAmount = true;
+	Settings.MotionBlurAmount = 0.35f;
+	Settings.bOverride_BloomIntensity = true;
+	Settings.BloomIntensity = 0.4f;
+	Settings.bOverride_VignetteIntensity = true;
+	Settings.VignetteIntensity = 0.25f;
+	return Settings;
+}
+
+/** The county fair after dark: the moon and stars, and whatever ADHFair lights. */
+void ADHGameMode::LightNight(bool bSnow)
+{
+	UWorld* World = GetWorld();
+	// Where the moon hangs in the sky's picture (MOON_UV in fair_dressing.gd).
+	ADirectionalLight* Moon = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-17.3, 0.599 * 360.0 - 180.0, 0.0));
+	Moon->SetMobility(EComponentMobility::Movable);
+	Moon->GetLightComponent()->SetIntensity(0.15f);
+	Moon->GetLightComponent()->SetLightColor(FLinearColor(0.62f, 0.7f, 0.92f));
+	// Only the lamps should light the haze.
+	Moon->GetLightComponent()->SetVolumetricScatteringIntensity(0.0f);
+
+	// Never solid, not even for a moment: a ball this size shoves the cars away.
+	AActor* Dome = World->SpawnActor<AActor>();
+	UStaticMeshComponent* Shell = NewObject<UStaticMeshComponent>(Dome);
+	Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Shell->SetRelativeScale3D(FVector(20000.0));
+	Shell->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+	Shell->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Art/Materials/M_NightSky.M_NightSky")));
+	Shell->SetCastShadow(false);
+	Shell->SetVisibleInRayTracing(false);
+	Dome->SetRootComponent(Shell);
+	Shell->RegisterComponent();
+
+	ASkyLight* Sky = World->SpawnActor<ASkyLight>();
+	Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+	Sky->GetLightComponent()->SetRealTimeCaptureEnabled(true);
+	Sky->GetLightComponent()->SetIntensity(1.4f);
+
+	UExponentialHeightFogComponent* Fog = World->SpawnActor<AExponentialHeightFog>()->GetComponent();
+	Fog->SetFogDensity(0.025f);
+	Fog->SetFogHeightFalloff(0.05f);
+	Fog->SetFogInscatteringColor(bSnow ? FLinearColor(0.02f, 0.026f, 0.036f) : FLinearColor(0.012f, 0.014f, 0.02f));
+	Fog->SetFogCutoffDistance(500000.0f);  // the sky has its own haze
+	Fog->SetVolumetricFog(true);
+	Fog->SetVolumetricFogScatteringDistribution(0.55f);
+	Fog->SetVolumetricFogDistance(16000.0f);
+
+	// The lamps never change, so neither does the camera: no pumping when a
+	// dark car fills the picture.
+	FPostProcessSettings& Settings = AddLook();
+	Settings.bOverride_AutoExposureMethod = true;
+	Settings.AutoExposureMethod = AEM_Manual;
+	Settings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+	Settings.AutoExposureApplyPhysicalCameraExposure = false;
+	Settings.bOverride_AutoExposureBias = true;
+	Settings.AutoExposureBias = 0.0f;
+}
+
+void ADHGameMode::LightDay(bool bSnow)
 {
 	UWorld* World = GetWorld();
 	// Late afternoon: long shadows across the track.
@@ -106,15 +183,7 @@ void ADHGameMode::LightScene(bool bSnow)
 	Fog->GetComponent()->SetFogHeightFalloff(0.1f);
 	Fog->GetComponent()->SetVolumetricFog(true);
 
-	APostProcessVolume* Look = World->SpawnActor<APostProcessVolume>();
-	Look->bUnbound = true;
-	FPostProcessSettings& Settings = Look->Settings;
-	Settings.bOverride_MotionBlurAmount = true;
-	Settings.MotionBlurAmount = 0.35f;
-	Settings.bOverride_BloomIntensity = true;
-	Settings.BloomIntensity = 0.4f;
-	Settings.bOverride_VignetteIntensity = true;
-	Settings.VignetteIntensity = 0.25f;
+	FPostProcessSettings& Settings = AddLook();
 	// The meter reads the dark clay and would bleach the sky and paint.
 	Settings.bOverride_AutoExposureBias = true;
 	Settings.AutoExposureBias = bSnow ? 0.0f : -0.5f;
@@ -150,20 +219,43 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 		LapsSeen = Now.Laps;
 		UE_LOG(LogDemolitionHill, Display, TEXT("lap %d: %.2f s"), Now.Laps, Now.LastLap);
 	}
-	// On the straight, in the turn, and the car itself from close by.
-	const double Moments[] = {3.0, 11.0, 14.0, 16.0};
-	const TCHAR* Names[] = {TEXT("straight.png"), TEXT("turn.png"), TEXT("close.png"), TEXT("close2.png")};
+	// On the straight, in the turn, the car itself from close by, and the whole place.
+	const double Moments[] = {3.0, 11.0, 14.0, 16.0, 18.0, 20.0};
+	const TCHAR* Names[] = {TEXT("straight.png"), TEXT("turn.png"), TEXT("close.png"), TEXT("close2.png"), TEXT("wide.png"), TEXT("stand.png")};
+	const auto Look = [this](const FVector& From, const FVector& At) {
+		ACameraActor* Camera = GetWorld()->SpawnActor<ACameraActor>(From, (At - From).Rotation());
+		Camera->GetCameraComponent()->SetFieldOfView(80.0f);
+		GetWorld()->GetFirstPlayerController()->SetViewTarget(Camera);
+	};
 	if (Pictures < UE_ARRAY_COUNT(Moments))
 	{
-		Car->bSideCamera = Pictures >= 2 && Elapsed > Moments[Pictures] - 1.0;
+		Car->bSideCamera = (Pictures == 2 || Pictures == 3) && Elapsed > Moments[Pictures] - 1.0;
+		if (Pictures >= 4 && Views < Pictures - 3 && Elapsed > Moments[Pictures] - 1.5)
+		{
+			++Views;
+			if (Views == 1)
+			{
+				Look(FVector(-9500.0, 3000.0, 1500.0), FVector(3000.0, 0.0, 0.0));
+			}
+			else
+			{
+				Look(FVector(-1500.0, -3400.0, 220.0), FVector(500.0, -5000.0, 380.0));
+			}
+		}
 		if (Elapsed > Moments[Pictures])
 		{
 			TakePicture(Names[Pictures++]);
+			bBackToCar = Pictures == UE_ARRAY_COUNT(Moments);
 		}
 	}
 	else
 	{
 		Car->bSideCamera = false;
+		if (bBackToCar && Elapsed > Moments[Pictures - 1] + 0.5)
+		{
+			bBackToCar = false;
+			GetWorld()->GetFirstPlayerController()->SetViewTarget(Car);
+		}
 	}
 	if (Now.Laps < TestLaps && Elapsed < TestTimeLimit)
 	{

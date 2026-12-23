@@ -179,7 +179,24 @@ void ADHTrack::BuildGround()
 			}
 		}
 	}
-	Mesh.Commit(Ground, 0, Art(Oval.paving == dh::vehicle::Paving::Snow ? TEXT("M_SnowGround") : TEXT("M_Fairground")));
+	const bool bSnow = Oval.paving == dh::vehicle::Paving::Snow;
+	Mesh.Commit(Ground, 0, Art(bSnow ? TEXT("M_SnowGround") : TEXT("M_Fairground")));
+
+	// Grass in the middle, up to the foot of the inner wall.
+	FMeshBuffers Infield;
+	const double Edge = -Half - Oval.wall_thickness;
+	const int32 Middle = Infield.Add({0.0, 0.02, 0.0}, Up, Right, FVector2D::ZeroVector);
+	for (int32 Row = 0; Row <= AlongSteps; ++Row)
+	{
+		Vec3 Point = Oval.point_at(Oval.lap_length() * Row / AlongSteps, Edge);
+		Point.y = 0.02;
+		const int32 Index = Infield.Add(Point, Up, Right, FVector2D(Point.x, Point.z));
+		if (Row > 0)
+		{
+			Infield.Triangle(Middle, Index - 1, Index);
+		}
+	}
+	Infield.Commit(Ground, 1, Art(bSnow ? TEXT("M_SnowGround") : TEXT("M_Infield")));
 }
 
 void ADHTrack::BuildWall(int32 Section, double Lateral)
