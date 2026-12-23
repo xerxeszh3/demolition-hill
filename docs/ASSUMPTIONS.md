@@ -68,4 +68,5 @@ gets built next; P2 = noticeable, easy to change later; P3 = minor/tuning.
 | 60 | P3 | Trailer | The trailer deck starts the night muddy, on the paved track too. The mud is only looks; the deck grips the same. | `trailer_deck.gdshader` |
 | 61 | P2 | Network | Only the exact same version can join a game; anyone else is told who needs to update. | In code |
 | 62 | P2 | Network | The host can restart a round that isn't finished (Enter twice), and Esc twice takes everyone back to the lobby with the session and points kept. Points follow a player's name, so they survive a reconnect. | In code |
+| 63 | P1 | Physics | **Players get the bots' driving help.** Throttle and brakes ease off at the limit of grip, lock shrinks with speed, and slides get some countersteer; the handbrake turns most of it off. On for everyone, with no menu switch yet. Tuned with a simulated driver, not by a person; please check how it feels. | `driving_aids.gd` |
 | 11 | P3 | Physics | Physics isn't deterministic across runs for the same seed. Fine for now; needed for M4 networking (server-authoritative design means clients needn't replay exactly). | Known issue |

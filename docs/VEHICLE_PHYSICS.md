@@ -109,6 +109,38 @@ it the cleaner place to test handling and bots: run with `--track=paved`.
 - **Keyboard throttle:** ramps open over about 0.3 s, so tapping isn't
   required to avoid wheelspin.
 
+### Driving aids (`driving_aids.gd`)
+
+First gear runs to about 24 m/s and makes more torque than the rear tires can
+hold, so a floored car is at the limit of grip nearly everywhere on the oval.
+Bots always eased their pedals and caught slides; players drove the same car
+with raw inputs, and a held key plus full throttle ended in a spin within a
+few seconds. `DrivingAids` gives players the same help, on keyboard and
+gamepad:
+
+- **Throttle** eases off when the rear wheels spin, sooner when cornering.
+- **Brakes** ease off before the fronts lock, so the car still steers.
+- **Lock** shrinks above 8 m/s, because more only scrubs the front tires.
+  Steering into a slide always gets all of it.
+- **Slides** past about 9 degrees at the rear tires get countersteer.
+- **Handbrake** turns the throttle and slide help off until 0.6 s after it's
+  released: a flick starts a slide you can hold, a long pull spins the car.
+
+It only shapes inputs, before they're applied and sent to the host, so the
+physics, the bots and the network format are unchanged. Turn it off with
+`aids_enabled` on the player driver. Raise `FREE_SLIDE` for bigger slides;
+raise `CATCH_GAIN` for tamer ones.
+
+Measured with a simulated keyboard driver (on/off keys, 0.17 s reactions,
+full throttle), alone on the track:
+
+| Track | Aids | Lap | Spins a minute |
+| --- | --- | --- | --- |
+| Dirt | off | about 150 s | 7 |
+| Dirt | on | 30 s | 0 |
+| Paved | off | about 95 s | 9 |
+| Paved | on | 26 s | 0 |
+
 ## Known gaps (next)
 
 - **Determinism:** the same round seed doesn't replay identically (Jolt

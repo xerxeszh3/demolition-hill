@@ -8,8 +8,11 @@ signal reset_requested
 ## so this stops it from instantly lighting up the tires; analog triggers are
 ## rarely faster than this anyway. Closing is instant.
 @export var throttle_rise_rate := 3.0
+## Ease the pedals and catch slides like the bots do (see DrivingAids).
+@export var aids_enabled := true
 
 var _throttle := 0.0
+var _aids := DrivingAids.new()
 ## Last input applied (read by RoundNet to send to the host).
 var last_throttle := 0.0
 var last_brake := 0.0
@@ -41,6 +44,11 @@ func _physics_process(delta: float) -> void:
 	last_brake = Input.get_action_strength("brake")
 	last_steer = Input.get_axis("steer_left", "steer_right")
 	last_handbrake = Input.is_action_pressed("handbrake")
+	if aids_enabled:
+		_aids.update(_car, last_throttle, last_brake, last_steer, last_handbrake, delta)
+		last_throttle = _aids.throttle
+		last_brake = _aids.brake
+		last_steer = _aids.steer
 	_car.set_driver_input(last_throttle, last_brake, last_steer, last_handbrake)
 
 
