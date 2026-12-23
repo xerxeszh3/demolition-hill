@@ -65,7 +65,48 @@ func _take(tools: Dictionary, node: MeshInstance3D, xform: Transform3D) -> void:
 			for k in 3:
 				var i: int = index[t + k] if index != null and index.size() > 0 else t + k
 				corners.append([points[i], normals[i], uvs[i] if uvs != null else Vector2.ZERO, colors[i] if colors != null else Color.WHITE])
-			_cut(tools, node, skin, corners, xform)
+			for piece in _panels(node, corners) if skin == "Paint" else [corners]:
+				_cut(tools, node, skin, piece, xform)
+
+
+## A triangle split along the seams between panels, so that each piece has one
+## kind of surface (see _panel_kind).
+func _panels(node: MeshInstance3D, corners: Array) -> Array:
+	var seams: Vector4 = _param(node, "seams", Vector4.ONE * 99.0)
+	if seams.w > 90.0:
+		return [corners]
+	var seams2: Vector4 = _param(node, "seams2", Vector4(99.0, -9.0, 0.0, 0.0))
+	var arches: Vector4 = _param(node, "arches", Vector4.ZERO)
+	var pieces := [corners]
+	for at in [arches.x - arches.w - 0.17, seams.x, seams.y, seams.z, seams.w]:
+		pieces = _split(pieces, Vector3.AXIS_Z, at)
+	for at in [-seams2.w, seams2.w]:
+		pieces = _split(pieces, Vector3.AXIS_X, at)
+	return pieces
+
+
+func _split(triangles: Array, axis: int, at: float) -> Array:
+	var pieces := []
+	for corners in triangles:
+		var low := []
+		var high := []
+		for k in 3:
+			var a: Array = corners[k]
+			var b: Array = corners[(k + 1) % 3]
+			var fa: float = a[0][axis] - at
+			var fb: float = b[0][axis] - at
+			if fa <= 0.0:
+				low.append(a)
+			if fa >= 0.0:
+				high.append(a)
+			if fa * fb < 0.0:
+				var m := _between(a, b, fa / (fa - fb))
+				low.append(m)
+				high.append(m)
+		for side in [low, high]:
+			for k in range(2, side.size()):
+				pieces.append([side[0], side[k - 1], side[k]])
+	return pieces
 
 
 ## What a mesh is made of, by the shader that draws it.
@@ -188,7 +229,9 @@ func _emit(tools: Dictionary, node: MeshInstance3D, skin: String, corners: Array
 		slot = "Rim"
 	elif skin == "Paint":
 		var code: float = (corners[0][3].a + corners[1][3].a + corners[2][3].a) / 3.0
-		if code < 0.15:
+		if _param(node, "cabin_dims", Vector4.ZERO).x > 0.0:
+			code = 1.0  # the shader paints all of a cabin but its openings, which are cut out by now
+		elif code < 0.15:
 			return  # a window with no pane in it
 		if code > 0.9 and _param(node, "seams", Vector4.ONE * 99.0).w < 90.0:
 			tint = load("res://scripts/vehicle/car_body_builder.gd").PANEL_TINTS[_panel_kind(node, middle, facing)]
