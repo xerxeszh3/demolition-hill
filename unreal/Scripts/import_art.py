@@ -4,7 +4,7 @@
 Run it once after building, and again when the art changes (from the repository's root):
 
     UnrealEditor-Cmd.exe <full path>/unreal/DemolitionHill.uproject -run=pythonscript
-        -script=<full path>/unreal/Scripts/import_art.py -unattended -nosplash
+        -script=<full path>/unreal/Scripts/import_art.py -unattended -nosplash -AllowCommandletRendering
 
 Nothing it makes is kept in git.
 """
@@ -64,6 +64,7 @@ class Graph:
         self.material = tools.create_asset(name, "/Game/Art/Materials", unreal.Material, unreal.MaterialFactoryNew())
         if shading is not None:
             self.material.set_editor_property("shading_model", shading)
+        self.material.set_editor_property("used_with_nanite", True)
         self.inputs = []
         self.row = 0
 
@@ -295,14 +296,14 @@ def main():
     dirt = Graph("M_Dirt")
     dirt.feed("UV", dirt.node(unreal.MaterialExpressionTextureCoordinate))
     dirt.feed("World", dirt.node(unreal.MaterialExpressionWorldPosition))
-    packed, loose = sets["muddytracks"], sets["ground037"]
+    packed, loose = sets["muddytracks"], sets["ground112"]
     dirt.textures(PackedC=packed[0], PackedN=packed[1], PackedR=packed[2], LooseC=loose[0], LooseN=loose[1], LooseR=loose[2], Noise=noise, Damp=noise)
     dirt.finish(DIRT, SURFACE)
 
     world = "World.xy * 0.01"
     ground("M_Asphalt", sets["asphalt031"], noise, "UV", "3.0", "float3(0.9, 0.9, 0.92)")
     ground("M_Concrete", sets["concrete034"], noise, "UV", "2.4", "float3(0.82, 0.8, 0.76)")
-    ground("M_Fairground", sets["grass004"], noise, world, "2.5", "float3(0.85, 0.9, 0.7)")
+    ground("M_Fairground", sets["grass004"], noise, world, "2.5", "float3(0.5, 0.55, 0.42)")
     # Stand-ins until the snow track is ported properly.
     ground("M_Snow", sets["ground112"], noise, "UV", "3.0", "0.0 + float3(0.72, 0.76, 0.82)", "0.65")
     ground("M_SnowGround", sets["ground112"], noise, world, "4.0", "0.0 + float3(0.85, 0.88, 0.93)", "0.75")

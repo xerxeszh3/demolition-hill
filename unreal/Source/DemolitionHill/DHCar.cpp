@@ -100,9 +100,9 @@ void ADHCar::BeginPlay()
 {
 	Super::BeginPlay();
 	BodyMaterial = NewObject<UPhysicalMaterial>(this);
-	BodyMaterial->Friction = dh::port::kBodyFriction;
-	BodyMaterial->StaticFriction = dh::port::kBodyFriction;
-	BodyMaterial->Restitution = dh::port::kBodyBounce;
+	BodyMaterial->Friction = float(dh::port::kBodyFriction);
+	BodyMaterial->StaticFriction = float(dh::port::kBodyFriction);
+	BodyMaterial->Restitution = float(dh::port::kBodyBounce);
 	BodyMaterial->bOverrideFrictionCombineMode = true;
 	BodyMaterial->FrictionCombineMode = EFrictionCombineMode::Min;
 	BodyMaterial->bOverrideRestitutionCombineMode = true;

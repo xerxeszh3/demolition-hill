@@ -75,11 +75,12 @@ void ADHGameMode::LightScene(bool bSnow)
 {
 	UWorld* World = GetWorld();
 	// Late afternoon: long shadows across the track.
-	ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(bSnow ? -16.0 : -28.0, 150.0, 0.0));
+	ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(bSnow ? -16.0 : -22.0, 150.0, 0.0));
 	Sun->SetMobility(EComponentMobility::Movable);
 	UDirectionalLightComponent* SunLight = CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent());
 	SunLight->SetIntensity(bSnow ? 6.0f : 9.0f);
 	SunLight->SetAtmosphereSunLight(true);
+	SunLight->SetLightColor(FLinearColor(1.0f, 0.93f, 0.82f));
 	SunLight->SetLightSourceAngle(0.6f);
 
 	const auto Add = [World]<typename T>(T*, const TCHAR* Name) {
@@ -114,6 +115,9 @@ void ADHGameMode::LightScene(bool bSnow)
 	Settings.BloomIntensity = 0.4f;
 	Settings.bOverride_VignetteIntensity = true;
 	Settings.VignetteIntensity = 0.25f;
+	// The meter reads the dark clay and would bleach the sky and paint.
+	Settings.bOverride_AutoExposureBias = true;
+	Settings.AutoExposureBias = bSnow ? 0.0f : -0.5f;
 }
 
 void ADHGameMode::Tick(float DeltaSeconds)

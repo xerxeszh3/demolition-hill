@@ -8,9 +8,9 @@ measured against.
 | Folder | What it is | State |
 | --- | --- | --- |
 | `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids and a test driver in plain C++, on top of `native/core` | Matches the Godot game (see below) |
-| `Source/DemolitionHill/DH*` | The Unreal side: car, track, light, camera, self-test | Written, not yet compiled |
+| `Source/DemolitionHill/DH*` | The Unreal side: car, track, light, camera, self-test | Compiles; the car drives itself for two clean laps |
 | `Art` | Car bodies and noise exported from the Godot game by `Scripts/export_cars.gd` | |
-| `Scripts/import_art.py` | Makes Unreal materials and meshes out of `Art` and `game/assets` | Written, not yet run |
+| `Scripts/import_art.py` | Makes Unreal materials and meshes out of `Art` and `game/assets` | Works |
 | `Tests` | Recordings of the Godot game and the test that holds `Core` against them | Runs without either engine |
 
 First goal: one drivable car on the banked dirt oval.
@@ -21,7 +21,7 @@ Needs Unreal 5.9 and Visual Studio's C++ build tools. With `UE` standing for the
 
 ```bat
 UE\Engine\Build\BatchFiles\Build.bat DemolitionHillEditor Win64 Development -Project=C:\full\path\unreal\DemolitionHill.uproject
-UE\Engine\Binaries\Win64\UnrealEditor-Cmd.exe C:\full\path\unreal\DemolitionHill.uproject -run=pythonscript -script=C:\full\path\unreal\Scripts\import_art.py -unattended -nosplash
+UE\Engine\Binaries\Win64\UnrealEditor-Cmd.exe C:\full\path\unreal\DemolitionHill.uproject -run=pythonscript -script=C:\full\path\unreal\Scripts\import_art.py -unattended -nosplash -AllowCommandletRendering
 UE\Engine\Binaries\Win64\UnrealEditor.exe C:\full\path\unreal\DemolitionHill.uproject -game -windowed -resx=1920 -resy=1080
 ```
 
