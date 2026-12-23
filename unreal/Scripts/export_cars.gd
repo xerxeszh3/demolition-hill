@@ -4,6 +4,11 @@
 # wheel arches) is cut out of the mesh here, and each kind of surface gets a
 # material slot of its own. Vertex colours carry the tints.
 #
+# What can come off (bumpers, lids, wings, mirror, tailpipe) and what doesn't
+# bend (cabin, engine, driver: "Inside") are meshes of their own in the file,
+# all in the car's space. How the loose ones hang goes to car_pieces/ in the
+# port's Core, one file for each car.
+#
 #   godot --headless --path game --script ../unreal/Scripts/export_cars.gd -- "$PWD/unreal/Art"
 #
 # Add a name (Sedan, Van...) at the end for just that one; the wheel comes with
@@ -12,6 +17,8 @@ extends SceneTree
 
 const NAMES := ["Sedan", "Coupe", "Wagon", "Hatch", "Van", "Muscle"]
 const SLOTS := ["Paint", "Primer", "Rust", "Chrome", "Trim", "Lamps", "Cab", "Tyre", "Rim"]
+const PIECES := ["Inside", "FrontBumper", "RearBumper", "HoodPanel", "TrunkPanel", "WingFL", "WingFR", "WingRL", "WingRR", "MirrorL", "Exhaust"]
+const PIECE_TABLES := "res://../unreal/Source/DemolitionHill/Core/src/car_pieces"
 const FINEST := 0.012  # metres; edges being cut are split down to this
 
 var _out := ""
@@ -35,17 +42,54 @@ func _run() -> void:
 		root.add_child(car)
 		for i in 3:
 			await physics_frame
-		var tools := {}
+		var meshes := {"": {}}
 		for mesh in car.find_children("*", "MeshInstance3D", true, false):
 			if mesh.is_visible_in_tree() and mesh.mesh != null and not car.get_node("Wheels").is_ancestor_of(mesh):
-				_take(tools, mesh, car.global_transform.affine_inverse() * mesh.global_transform)
-		_write(NAMES[style], tools)
+				var piece := _piece_of(car, mesh)
+				if not meshes.has(piece):
+					meshes[piece] = {}
+				_take(meshes[piece], mesh, car.global_transform.affine_inverse() * mesh.global_transform)
+		_write(NAMES[style], meshes)
+		var table := "// SPDX-License-Identifier: GPL-3.0-or-later\n// Written by unreal/Scripts/export_cars.gd: how the loose pieces hang (dh::port::PieceSpec).\n"
+		for piece in PIECES:
+			var node: Node = car.get_node_or_null("Details/" + piece)
+			if meshes.has(piece) and node != null and node.has_meta("loose_hinge"):
+				table += _describe(style, piece, node)
+		FileAccess.open("%s/%s.inc" % [PIECE_TABLES, NAMES[style]], FileAccess.WRITE).store_string(table)
 		if style == 0:
 			var wheel := {}
 			_take(wheel, car.get_node("Wheels/FL/Tire"), Transform3D.IDENTITY)
-			_write("Wheel", wheel)
+			_write("Wheel", {"": wheel})
 		car.free()
 	quit()
+
+
+## Which of the PIECES a mesh belongs to, or "" for the shell of the car.
+func _piece_of(car: Node, mesh: Node) -> String:
+	# By file: naming the classes here would load the game before it's ready.
+	var script: Script = mesh.get_script()
+	if script != null and script.resource_path.get_file() in ["cab_interior.gd", "running_gear.gd"]:
+		return "Inside"
+	var node := mesh
+	while node != car:
+		if node.has_meta("loose_hinge"):
+			assert(str(node.name) in PIECES)
+			return str(node.name)
+		node = node.get_parent()
+	return ""
+
+
+## One line of the table: a dh::port::PieceSpec.
+func _describe(style: int, piece: String, node: Node) -> String:
+	var v := func(key: String) -> String:
+		var at: Vector3 = node.get_meta("loose_" + key)
+		return "{%.4f, %.4f, %.4f}" % [at.x, at.y, at.z]
+	return "{%d, \"%s\", %d, %s, %s, %s, %.1f, %.1f, %.2f, %.2f, %s, %s, %d},\n" % [
+		style, piece, node.get_meta("loose_zone"), v.call("hinge"), v.call("reach"), v.call("axis"),
+		node.get_meta("loose_dangle_at"), node.get_meta("loose_drop_at"), node.get_meta("loose_max_angle"),
+		node.get_meta("loose_air", 0.0), str(node.get_meta("loose_lift", false)).to_lower(),
+		str(node.get_meta("loose_tears", false)).to_lower(), node.get_meta("loose_end_zone", -1),
+	]
 
 
 func _take(tools: Dictionary, node: MeshInstance3D, xform: Transform3D) -> void:
@@ -269,27 +313,34 @@ func _panel_kind(node: MeshInstance3D, p: Vector3, n: Vector3) -> int:
 	return int(sides.w) if p.z < seams.z else int(panel.w)
 
 
-func _write(name: String, tools: Dictionary) -> void:
-	var mesh := ArrayMesh.new()
+## One file with a mesh for the shell and one for each piece.
+func _write(name: String, meshes: Dictionary) -> void:
+	var root_node := Node3D.new()
+	root_node.name = name + "Car"
 	var triangles := 0
-	for slot in SLOTS:
-		if not tools.has(slot):
-			continue
-		var material := StandardMaterial3D.new()
-		material.resource_name = slot
-		material.vertex_color_use_as_albedo = true
-		tools[slot].index()
-		tools[slot].generate_tangents()
-		tools[slot].set_material(material)
-		tools[slot].commit(mesh)
-		triangles += mesh.surface_get_arrays(mesh.get_surface_count() - 1)[Mesh.ARRAY_INDEX].size() / 3
-	mesh.resource_name = name
-	var node := MeshInstance3D.new()
-	node.name = name
-	node.mesh = mesh
+	for piece in meshes:
+		var mesh := ArrayMesh.new()
+		for slot in SLOTS:
+			if not meshes[piece].has(slot):
+				continue
+			var tool: SurfaceTool = meshes[piece][slot]
+			var material := StandardMaterial3D.new()
+			material.resource_name = slot
+			material.vertex_color_use_as_albedo = true
+			tool.index()
+			tool.generate_tangents()
+			tool.set_material(material)
+			tool.commit(mesh)
+			triangles += mesh.surface_get_arrays(mesh.get_surface_count() - 1)[Mesh.ARRAY_INDEX].size() / 3
+		var node := MeshInstance3D.new()
+		node.name = name + ("" if piece == "" else "_" + piece)
+		mesh.resource_name = node.name
+		node.mesh = mesh
+		root_node.add_child(node)
+		node.owner = root_node
 	var state := GLTFState.new()
 	var document := GLTFDocument.new()
-	document.append_from_scene(node, state)
+	document.append_from_scene(root_node, state)
 	var error := document.write_to_filesystem(state, "%s/%s.glb" % [_out, name])
-	print("%s: %d triangles in %d slots%s" % [name, triangles, mesh.get_surface_count(), "" if error == OK else ", NOT WRITTEN"])
-	node.free()
+	print("%s: %d triangles in %d meshes%s" % [name, triangles, meshes.size(), "" if error == OK else ", NOT WRITTEN"])
+	root_node.free()
