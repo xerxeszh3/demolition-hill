@@ -19,6 +19,8 @@ public:
 	virtual void DrawHUD() override;
 
 private:
+	/** Pixels to one of a screen 1080 high. */
+	float Unit() const;
 	/** Across the middle, Down of the way down the screen. */
 	void Announce(const FString& Text, const FLinearColor& Color, float Down, float Scale);
 	void DrawHill(const ADHCar& Car, const ADHGameMode& Mode);

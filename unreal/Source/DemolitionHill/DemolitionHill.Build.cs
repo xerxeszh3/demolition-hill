@@ -10,8 +10,9 @@ public class DemolitionHill : ModuleRules
 		// Core and native/core keep file-local names that clash when merged.
 		bUseUnity = false;
 
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore" });
-		PrivateDependencyModuleNames.AddRange(new string[] { "Chaos", "PhysicsCore", "ProceduralMeshComponent", "RHI", "RenderCore" });
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "AudioMixer", "SignalProcessing" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Chaos", "PhysicsCore", "ProceduralMeshComponent", "RHI", "RenderCore", "Slate", "SlateCore", "VorbisAudioDecoder" });
+		PrivateIncludePathModuleNames.Add("TargetPlatform");  // IAudioFormat.h
 		PrivateIncludePaths.AddRange(new string[] {
 			Path.Combine(ModuleDirectory, "Core"),
 			Path.Combine(ModuleDirectory, "../../../native/core/include"),

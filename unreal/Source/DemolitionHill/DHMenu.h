@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Widgets/SCompoundWidget.h"
+
+class SScrollBox;
+class STextBlock;
+class SVerticalBox;
+
+/** One line of a menu: something to do, something to choose, or something to turn up and down. */
+struct FDHMenuRow
+{
+	FString Name;
+	FString Note;               // shown while it's selected
+	TFunction<FString()> Value;  // what's chosen now
+	TFunction<void(int32)> Step;  // one to the left (-1) or right (+1)
+	TFunction<double()> Level;    // 0..1, for a slider...
+	TFunction<void(double)> SetLevel;
+	TFunction<void()> Go;
+};
+
+struct FDHMenuPage
+{
+	FString Title;
+	FString Under;  // small, below the title
+	TArray<FDHMenuRow> Rows;
+	TArray<FString> Text;  // to read, above the rows; a line that starts with # is a heading
+	TFunction<void()> Back;
+};
+
+/**
+ * Shows one page at a time down the left of the screen. Works by keyboard,
+ * gamepad and mouse alike. What the rows do is up to ADHGameMode.
+ */
+class SDHMenu : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SDHMenu) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& Args);
+	void Show(const FDHMenuPage& NewPage, int32 Row = 0);
+	/** Only this, until the next page. */
+	void Wait(const FString& Message);
+	int32 Row() const { return Selected; }
+	const FString& Title() const { return Page.Title; }
+	/** Somewhere on a row, on the desktop: 0 is its left end, 1 its right. For tests. */
+	FVector2D Spot(int32 Row, double Share) const;
+
+	virtual bool SupportsKeyboardFocus() const override { return true; }
+	virtual FReply OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+	virtual FReply OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
+	virtual FReply OnMouseWheel(const FGeometry& Geometry, const FPointerEvent& Event) override;
+	virtual void Tick(const FGeometry& Geometry, const double Now, const float DeltaSeconds) override;
+
+private:
+	friend class SDHMenuLine;
+	void Select(int32 Row);
+	void Step(int32 Row, int32 By);
+	void Activate(int32 Row);
+	void Read(float By);
+
+	FDHMenuPage Page;
+	int32 Selected = 0;
+	TSharedPtr<SVerticalBox> Lines;
+	TSharedPtr<SScrollBox> Reading;
+	TSharedPtr<STextBlock> Heading;
+	TSharedPtr<STextBlock> Under;
+	TSharedPtr<STextBlock> Note;
+};

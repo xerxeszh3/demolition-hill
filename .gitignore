@@ -30,5 +30,6 @@ unreal/Intermediate/
 unreal/Saved/
 # Made from Art/ and game/assets by unreal/Scripts/import_art.py
 unreal/Content/Art/
+unreal/Content/Audio/
 unreal/.vs/
 unreal/*.sln

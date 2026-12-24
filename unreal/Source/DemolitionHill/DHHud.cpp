@@ -14,9 +14,15 @@ namespace
 	const FLinearColor Alarm(1.0f, 0.35f, 0.15f);
 }
 
+float ADHHud::Unit() const
+{
+	return Canvas->ClipY / 1080.0f;
+}
+
 void ADHHud::Announce(const FString& Text, const FLinearColor& Color, float Down, float Scale)
 {
 	float Wide = 0.0f, High = 0.0f;
+	Scale *= Unit();
 	GetTextSize(Text, Wide, High, GEngine->GetLargeFont(), Scale);
 	DrawText(Text, Color, (Canvas->ClipX - Wide) * 0.5f, Canvas->ClipY * Down, GEngine->GetLargeFont(), Scale);
 }
@@ -41,16 +47,17 @@ void ADHHud::DrawHill(const ADHCar& Car, const ADHGameMode& Mode)
 	}
 	Holders.Sort([](const FHolder& A, const FHolder& B) { return A.Hold > B.Hold; });
 	const bool bOver = Mode.RoundOver();
-	const float Wide = Canvas->ClipX * 0.22f;
-	const float Left = Canvas->ClipX - Wide - 40.0f;
-	float Top = 40.0f;
+	const float One = Unit();
+	const float Wide = 420.0f * One;
+	const float Left = Canvas->ClipX - Wide - 40.0f * One;
+	float Top = 40.0f * One;
 	for (const FHolder& Holder : Holders)
 	{
 		const FLinearColor Color = Holder.Car == &Car ? Amber : FLinearColor(0.85f, 0.85f, 0.85f);
-		DrawText(FString::Printf(TEXT("%s  %.0f%%"), *Holder.Car->Title, Holder.Hold * 100.0), Color, Left, Top, GEngine->GetLargeFont(), 1.4f);
-		DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.5f), Left, Top + 30.0f, Wide, 12.0f);
-		DrawRect(Color, Left + 2.0f, Top + 32.0f, (Wide - 4.0f) * float(FMath::Min(Holder.Hold, 1.0)), 8.0f);
-		Top += 58.0f;
+		DrawText(FString::Printf(TEXT("%s  %.0f%%"), *Holder.Car->Title, Holder.Hold * 100.0), Color, Left, Top, GEngine->GetLargeFont(), 1.4f * One);
+		DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.5f), Left, Top + 30.0f * One, Wide, 12.0f * One);
+		DrawRect(Color, Left + 2.0f * One, Top + 32.0f * One, (Wide - 4.0f * One) * float(FMath::Min(Holder.Hold, 1.0)), 8.0f * One);
+		Top += 58.0f * One;
 	}
 	if (bOver)
 	{
@@ -81,7 +88,7 @@ void ADHHud::DrawHill(const ADHCar& Car, const ADHGameMode& Mode)
 		: Mine.bAboard ? FString(TEXT("Hold on!"))
 		: Mine.ToRamp < 0.0 ? FString::Printf(TEXT("Ramp %.0f m behind you"), -Mine.ToRamp)
 		: FString::Printf(TEXT("Trailer %.0f m ahead"), Mine.ToRamp);
-	DrawText(Task, Mine.bLapped ? Alarm : Mine.bAboard ? Amber : FLinearColor::White, 40.0f, 40.0f, GEngine->GetLargeFont(), 2.2f);
+	DrawText(Task, Mine.bLapped ? Alarm : Mine.bAboard ? Amber : FLinearColor::White, 40.0f * One, 40.0f * One, GEngine->GetLargeFont(), 2.2f * One);
 }
 
 void ADHHud::DrawHUD()
@@ -89,7 +96,7 @@ void ADHHud::DrawHUD()
 	Super::DrawHUD();
 	const ADHCar* Car = Cast<ADHCar>(GetOwningPawn());
 	const ADHGameMode* Mode = GetWorld()->GetAuthGameMode<ADHGameMode>();
-	if (!Car || !Canvas || !Mode)
+	if (!Car || !Canvas || !Mode || Mode->MenuIsUp())
 	{
 		return;
 	}
@@ -104,7 +111,7 @@ void ADHHud::DrawHUD()
 	{
 		Text += FString::Printf(TEXT("   engine %.0f%%"), Now.Engine * 100.0);
 	}
-	DrawText(Text, FLinearColor::White, 40.0f, Canvas->ClipY - 110.0f, GEngine->GetLargeFont(), 1.6f);
+	DrawText(Text, FLinearColor::White, 40.0f * Unit(), Canvas->ClipY - 110.0f * Unit(), GEngine->GetLargeFont(), 1.6f * Unit());
 
 	if (Mode->OnTheHill())
 	{
@@ -120,7 +127,7 @@ void ADHHud::DrawHUD()
 		{
 			return;
 		}
-		DrawText(FString::Printf(TEXT("%d / %d"), Mode->PlaceOf(Car), Mode->CarCount()), FLinearColor::White, 40.0f, 40.0f, GEngine->GetLargeFont(), 3.0f);
+		DrawText(FString::Printf(TEXT("%d / %d"), Mode->PlaceOf(Car), Mode->CarCount()), FLinearColor::White, 40.0f * Unit(), 40.0f * Unit(), GEngine->GetLargeFont(), 3.0f * Unit());
 	}
 	if (Now.HeldFor > 0.0)
 	{

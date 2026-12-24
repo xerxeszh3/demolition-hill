@@ -207,8 +207,11 @@ void ADHCar::Knock(bool bNose, double Impulse)
 void ADHCar::Wear(float DeltaSeconds, const dh::port::SprayCar& Now, dh::port::Spray& Spray)
 {
 	Body->Step(DeltaSeconds, Now, &Spray);
-	FScopeLock Hold(&Lock);
 	const dh::port::Wreck& State = Body->State();
+	Knocks.insert(Knocks.end(), State.impacts().begin(), State.impacts().end());
+	PiecesOff += int32(State.broken_off().size());
+	bDragging |= !State.dragging().empty();
+	FScopeLock Hold(&Lock);
 	Handling = State.handling();
 	bAlive = State.alive();
 	Shared.Engine = State.health(dh::damage::kEngine) / dh::damage::kFullHealth;
@@ -461,11 +464,37 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	}
 	if (bDirect && bRuns)
 	{
-		Chassis.set_input(Raw);
+		Apply(Raw);
 		return;
 	}
 	Raw.throttle = Foot.update(Raw.throttle, Chassis, DeltaTime);
-	Chassis.set_input(Aids.update(Chassis, State, Raw, DeltaTime));
+	Apply(Aids.update(Chassis, State, Raw, DeltaTime));
+}
+
+void ADHCar::Apply(const dh::vehicle::DriverInput& Input)
+{
+	Chassis.set_input(Input);
+	FScopeLock Hold(&Lock);
+	Shared.Throttle = Input.throttle;
+}
+
+dh::port::CarNoise ADHCar::TakeNoise()
+{
+	dh::port::CarNoise Noise;
+	Noise.knocks.swap(Knocks);
+	Noise.pieces_off = PiecesOff;
+	Noise.dragging = bDragging;
+	PiecesOff = 0;
+	bDragging = false;
+	FScopeLock Hold(&Lock);
+	Noise.pose = SharedTrace.pose;
+	Noise.velocity = SharedTrace.velocity;
+	Noise.wheels = SharedTrace.wheels;
+	Noise.rpm = Shared.Rpm;
+	Noise.throttle = Shared.Throttle;
+	Noise.engine = Shared.Engine;
+	Noise.alive = bAlive;
+	return Noise;
 }
 
 FDHCarStatus ADHCar::Status() const

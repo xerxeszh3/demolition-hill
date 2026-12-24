@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameUserSettings.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+
+#include "DHSettings.generated.h"
+
+/** A round, as the menu puts it together. */
+USTRUCT()
+struct FDHChoices
+{
+	GENERATED_BODY()
+
+	static constexpr int32 MostBots = 15;
+
+	UPROPERTY()
+	int32 Car = 0;  // dh::port::BodyStyle
+	UPROPERTY()
+	int32 Paint = 0;  // of Paints()
+	UPROPERTY()
+	int32 Paving = 0;  // clay, asphalt, snow
+	UPROPERTY()
+	int32 Bots = 7;
+	UPROPERTY()
+	bool bDay = false;
+	UPROPERTY()
+	bool bRace = false;  // no trailer
+
+	void Clamp();
+
+	struct FPaint
+	{
+		const TCHAR* Name;
+		FLinearColor Color;
+	};
+	static TConstArrayView<FPaint> Paints();
+};
+
+/** Everything the player sets, kept in GameUserSettings.ini with Unreal's own. */
+UCLASS(config = GameUserSettings, configdonotcheckdefaults)
+class UDHUserSettings : public UGameUserSettings
+{
+	GENERATED_BODY()
+
+public:
+	static UDHUserSettings* Get();
+	/** Self-tests start from the defaults, and leave the player's settings alone. */
+	static bool Testing();
+
+	virtual void SetToDefaults() override;
+	virtual void LoadSettings(bool bForceReload = false) override;
+	virtual void SaveSettings() override;
+
+	/** Share of the screen's pixels that are drawn, in percent each way; 0 leaves it to Unreal. */
+	int32 Resolution() const { return FMath::RoundToInt(ScalabilityQuality.ResolutionQuality); }
+	/** 0..3, or -1 for a mixture. */
+	int32 Quality() const;
+	void SetQuality(int32 Level);
+	void SetResolution(int32 Percent);
+
+	// 0..1
+	UPROPERTY(config)
+	float Volume;
+	UPROPERTY(config)
+	float OwnEngine;
+	UPROPERTY(config)
+	float OtherEngines;
+	UPROPERTY(config)
+	float Effects;
+	UPROPERTY(config)
+	float Crowd;
+
+	UPROPERTY(config)
+	FDHChoices Choices;
+
+private:
+	void ToDefaults();
+};
+
+/** What lasts from one level to the next: whether we're in the menu, and what's to be played. */
+UCLASS()
+class UDHSession : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
+	/** The player's, until the command line says otherwise. */
+	FDHChoices Choices;
+	bool bInMenu = true;
+	int32 MenuRow = 0;  // to come back to
+	/** Keeps what was chosen for next time. */
+	void Remember() const;
+
+	// How far -menutest is.
+	int32 TestStep = 0;
+	FString TestReport;
+};

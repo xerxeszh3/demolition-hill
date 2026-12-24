@@ -15,6 +15,7 @@
 #include "dh/port/hill.hpp"
 #include "dh/port/line_driver.hpp"
 #include "dh/port/race_driver.hpp"
+#include "dh/port/sound.hpp"
 #include "dh/port/spray.hpp"
 
 #include "DHCar.generated.h"
@@ -32,6 +33,7 @@ struct FDHCarStatus
 {
 	double Speed = 0.0;  // m/s over the ground
 	double Rpm = 0.0;
+	double Throttle = 0.0;
 	int32 Gear = 1;
 	int32 Laps = 0;
 	double LastLap = 0.0;
@@ -116,6 +118,9 @@ public:
 	dh::port::SprayCar Trace() const;
 	void AddGrime(const dh::port::Grime& More, bool bSnow);
 	FDHCarStatus Status() const;
+	/** What there is to hear of it since the last time it was asked. */
+	dh::port::CarNoise TakeNoise();
+	int32 Style() const { return Style_; }
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -151,6 +156,8 @@ private:
 	void Setup(const ADHTrack* Track, const dh::port::CarSetup& What, EDHDriver Driving);
 	/** Which wheels stand on the trailer. */
 	int32 FindGround(const dh::port::BodyState& State, std::array<dh::port::WheelHit, dh::vehicle::kWheelCount>& Hits);
+	/** The pedals and wheel as the car gets them. */
+	void Apply(const dh::vehicle::DriverInput& Input);
 	/** False once the pedals are for the driving aids to sort out. */
 	bool Drive(const dh::port::BodyState& State, bool bAboard, double DeltaTime, dh::vehicle::DriverInput& Raw);
 	void PutBackOnTrack(const dh::port::TrackCoords& At);
@@ -172,6 +179,9 @@ private:
 	FLinearColor Color_ = FLinearColor::White;
 	bool bPainted = false;
 	bool bWheelsFaceOut = false;
+	std::vector<dh::port::Impact> Knocks;  // since the last TakeNoise
+	int32 PiecesOff = 0;
+	bool bDragging = false;
 	dh::port::Grime Grime;
 	dh::port::Grime GrimeShown;
 

@@ -1,0 +1,378 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "DHMenu.h"
+
+#include "Brushes/SlateColorBrush.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Text/STextBlock.h"
+
+namespace
+{
+	const FLinearColor Amber(1.0f, 0.55f, 0.08f);
+	const FLinearColor Bright(0.92f, 0.92f, 0.9f);
+	const FLinearColor Dim(0.42f, 0.42f, 0.41f);
+	constexpr float Wide = 640.0f;
+	constexpr double SliderStep = 0.05;
+
+	const FSlateBrush* White()
+	{
+		static const FSlateColorBrush Brush(FLinearColor::White);
+		return &Brush;
+	}
+	FSlateFontInfo Font(const TCHAR* Face, float Size)
+	{
+		return FCoreStyle::GetDefaultFontStyle(Face, Size);
+	}
+}
+
+/** Draws one row and takes the mouse for it. */
+class SDHMenuLine : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SDHMenuLine) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& Args, SDHMenu* InMenu, int32 InIndex)
+	{
+		Menu = InMenu;
+		Index = InIndex;
+		const FDHMenuRow& Row = Menu->Page.Rows[Index];
+		const auto Lit = [this] { return Menu->Selected == Index; };
+		TSharedRef<SHorizontalBox> Parts = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				SNew(SBox).WidthOverride(5.0f)[SNew(SImage).Image(White()).ColorAndOpacity_Lambda([Lit] { return Lit() ? FSlateColor(Amber) : FSlateColor(FLinearColor::Transparent); })]
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center).Padding(18.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(STextBlock).Text(FText::FromString(Row.Name)).Font(Font(TEXT("Bold"), Row.Step || Row.Level ? 17.0f : 19.0f))
+				.ColorAndOpacity_Lambda([Lit] { return FSlateColor(Lit() ? Amber : Bright); })
+			];
+		if (Row.Level)
+		{
+			Parts->AddSlot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SAssignNew(Bar, SBox).WidthOverride(220.0f).HeightOverride(10.0f)
+				[
+					SNew(SOverlay)
+					+ SOverlay::Slot()[SNew(SImage).Image(White()).ColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f, 0.14f))]
+					+ SOverlay::Slot().HAlign(HAlign_Left)
+					[
+						SNew(SBox).WidthOverride_Lambda([this] { return FOptionalSize(float(220.0 * Mine().Level())); })
+						[
+							SNew(SImage).Image(White()).ColorAndOpacity_Lambda([Lit] { return FSlateColor(Lit() ? Amber : Bright); })
+						]
+					]
+				]
+			];
+			Parts->AddSlot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(SBox).WidthOverride(64.0f).HAlign(HAlign_Right)
+				[
+					SNew(STextBlock).Font(Font(TEXT("Regular"), 15.0f)).ColorAndOpacity(FSlateColor(Bright))
+					.Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("%.0f%%"), Mine().Level() * 100.0)); })
+				]
+			];
+		}
+		else if (Row.Step)
+		{
+			const auto Arrow = [Lit](const TCHAR* Which) {
+				return SNew(STextBlock).Text(FText::FromString(Which)).Font(Font(TEXT("Bold"), 17.0f))
+					.ColorAndOpacity_Lambda([Lit] { return FSlateColor(Lit() ? Amber : FLinearColor::Transparent); });
+			};
+			Parts->AddSlot().AutoWidth().VAlign(VAlign_Center)[Arrow(TEXT("<"))];
+			Parts->AddSlot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(SBox).WidthOverride(270.0f).HAlign(HAlign_Center)
+				[
+					SNew(STextBlock).Font(Font(TEXT("Regular"), 17.0f)).ColorAndOpacity(FSlateColor(Bright))
+					.Text_Lambda([this] { return FText::FromString(Mine().Value()); })
+				]
+			];
+			Parts->AddSlot().AutoWidth().VAlign(VAlign_Center)[Arrow(TEXT(">"))];
+		}
+		ChildSlot
+		[
+			SNew(SBox).HeightOverride(44.0f)
+			[
+				SNew(SBorder).BorderImage(White()).Padding(FMargin(0.0f, 0.0f, 16.0f, 0.0f))
+				.BorderBackgroundColor_Lambda([Lit] { return FSlateColor(Lit() ? FLinearColor(1.0f, 1.0f, 1.0f, 0.07f) : FLinearColor::Transparent); })
+				[Parts]
+			]
+		];
+	}
+
+	virtual void OnMouseEnter(const FGeometry& Geometry, const FPointerEvent& Event) override
+	{
+		// Not when a page opens under a mouse that isn't being used.
+		if (!Event.GetCursorDelta().IsNearlyZero())
+		{
+			Menu->Select(Index);
+		}
+	}
+	virtual FReply OnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event) override
+	{
+		Menu->Select(Index);
+		if (HasMouseCapture())
+		{
+			Slide(Event);
+		}
+		return FReply::Handled();
+	}
+	virtual FReply OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override
+	{
+		if (Event.GetEffectingButton() != EKeys::LeftMouseButton)
+		{
+			return FReply::Unhandled();
+		}
+		Menu->Select(Index);
+		if (Mine().Level)
+		{
+			Slide(Event);
+			return FReply::Handled().CaptureMouse(AsShared()).SetUserFocus(StaticCastSharedRef<SWidget>(Menu->AsShared()));
+		}
+		if (Mine().Step)
+		{
+			// Left of the middle of what's chosen goes back, anywhere else goes on.
+			const double At = Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition()).X;
+			const double Middle = Geometry.GetLocalSize().X - 16.0 - 145.0;
+			Menu->Step(Index, At > Middle - 160.0 && At < Middle ? -1 : 1);
+		}
+		else
+		{
+			Menu->Activate(Index);  // this may be the end of us
+		}
+		return FReply::Handled();
+	}
+	virtual FReply OnMouseButtonUp(const FGeometry& Geometry, const FPointerEvent& Event) override
+	{
+		return HasMouseCapture() ? FReply::Handled().ReleaseMouseCapture() : FReply::Unhandled();
+	}
+
+private:
+	const FDHMenuRow& Mine() const { return Menu->Page.Rows[Index]; }
+	void Slide(const FPointerEvent& Event)
+	{
+		const FGeometry& Where = Bar->GetCachedGeometry();
+		const double Share = Where.AbsoluteToLocal(Event.GetScreenSpacePosition()).X / FMath::Max(Where.GetLocalSize().X, 1.0);
+		if (Share > -0.1 || HasMouseCapture())
+		{
+			Mine().SetLevel(FMath::Clamp(FMath::RoundToDouble(Share / SliderStep) * SliderStep, 0.0, 1.0));
+		}
+	}
+
+	SDHMenu* Menu = nullptr;
+	int32 Index = 0;
+	TSharedPtr<SBox> Bar;
+};
+
+void SDHMenu::Construct(const FArguments& Args)
+{
+	ChildSlot
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth()
+		[
+			SNew(SBox).WidthOverride(Wide)
+			[
+				SNew(SBorder).BorderImage(White()).BorderBackgroundColor(FLinearColor(0.006f, 0.006f, 0.008f, 0.82f)).Padding(FMargin(48.0f, 56.0f, 40.0f, 36.0f))
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SAssignNew(Heading, STextBlock).Font(Font(TEXT("Black"), 52.0f)).ColorAndOpacity(FSlateColor(Amber))
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(2.0f, 0.0f, 0.0f, 30.0f)
+					[
+						SAssignNew(Under, STextBlock).Font(Font(TEXT("Regular"), 15.0f)).ColorAndOpacity(FSlateColor(Bright))
+					]
+					+ SVerticalBox::Slot().FillHeight(1.0f)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().FillHeight(1.0f)
+						[
+							SAssignNew(Reading, SScrollBox)
+						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SAssignNew(Lines, SVerticalBox)
+						]
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(2.0f, 18.0f, 0.0f, 0.0f)
+					[
+						SNew(SBox).MinDesiredHeight(66.0f).VAlign(VAlign_Bottom)
+						[
+							SAssignNew(Note, STextBlock).Font(Font(TEXT("Regular"), 13.0f)).ColorAndOpacity(FSlateColor(Dim)).AutoWrapText(true)
+						]
+					]
+				]
+			]
+		]
+	];
+}
+
+void SDHMenu::Show(const FDHMenuPage& NewPage, int32 Row)
+{
+	Lines->ClearChildren();  // they look at the page
+	Page = NewPage;
+	Heading->SetText(FText::FromString(Page.Title));
+	Under->SetText(FText::FromString(Page.Under));
+	Reading->ClearChildren();
+	Reading->SetVisibility(Page.Text.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible);
+	for (const FString& Line : Page.Text)
+	{
+		const bool bHeading = Line.StartsWith(TEXT("#"));
+		Reading->AddSlot().Padding(0.0f, bHeading ? 14.0f : 1.0f, 14.0f, bHeading ? 3.0f : 1.0f)
+		[
+			SNew(STextBlock).Text(FText::FromString(bHeading ? Line.Mid(1) : Line)).AutoWrapText(true)
+			.Font(Font(bHeading ? TEXT("Bold") : TEXT("Regular"), bHeading ? 16.0f : 13.0f))
+			.ColorAndOpacity(FSlateColor(bHeading ? Bright : FLinearColor(0.62f, 0.62f, 0.6f)))
+		];
+	}
+	Reading->ScrollToStart();
+	for (int32 i = 0; i < Page.Rows.Num(); ++i)
+	{
+		Lines->AddSlot().AutoHeight()[SNew(SDHMenuLine, this, i)];
+	}
+	Select(FMath::Clamp(Row, 0, FMath::Max(Page.Rows.Num() - 1, 0)));
+}
+
+FVector2D SDHMenu::Spot(int32 Row, double Share) const
+{
+	const FGeometry& Where = Lines->GetChildren()->GetChildAt(Row)->GetCachedGeometry();
+	return FVector2D(Where.LocalToAbsolute(Where.GetLocalSize() * FVector2f(float(Share), 0.5f)));
+}
+
+void SDHMenu::Wait(const FString& Message)
+{
+	FDHMenuPage Only;
+	Only.Title = Page.Title;
+	Only.Under = Message;
+	Show(Only);
+	Note->SetText(FText::GetEmpty());
+}
+
+void SDHMenu::Select(int32 Row)
+{
+	Selected = Row;
+	if (Page.Rows.IsValidIndex(Row))
+	{
+		Note->SetText(FText::FromString(Page.Rows[Row].Note));
+	}
+}
+
+void SDHMenu::Step(int32 Row, int32 By)
+{
+	if (!Page.Rows.IsValidIndex(Row))
+	{
+		return;
+	}
+	const FDHMenuRow& It = Page.Rows[Row];
+	if (It.Level)
+	{
+		It.SetLevel(FMath::Clamp(FMath::RoundToDouble(It.Level() / SliderStep + By) * SliderStep, 0.0, 1.0));
+	}
+	else if (It.Step)
+	{
+		It.Step(By);
+	}
+}
+
+void SDHMenu::Activate(int32 Row)
+{
+	if (!Page.Rows.IsValidIndex(Row))
+	{
+		return;
+	}
+	if (Page.Rows[Row].Go)
+	{
+		const TFunction<void()> Go = Page.Rows[Row].Go;  // it may put another page in place of this one
+		Go();
+	}
+	else if (Page.Rows[Row].Step)
+	{
+		Step(Row, 1);
+	}
+}
+
+void SDHMenu::Read(float By)
+{
+	Reading->SetScrollOffset(FMath::Clamp(Reading->GetScrollOffset() + By, 0.0f, Reading->GetScrollOffsetOfEnd()));
+}
+
+FReply SDHMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
+{
+	const FKey Key = Event.GetKey();
+	const auto Is = [&Key](std::initializer_list<FKey> Any) { return std::find(Any.begin(), Any.end(), Key) != Any.end(); };
+	const int32 Count = Page.Rows.Num();
+	const bool bDown = Is({EKeys::Down, EKeys::S, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_LeftStick_Down});
+	const bool bUp = Is({EKeys::Up, EKeys::W, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_LeftStick_Up});
+	const bool bNext = Is({EKeys::Right, EKeys::D, EKeys::Gamepad_DPad_Right, EKeys::Gamepad_LeftStick_Right});
+	const bool bLast = Is({EKeys::Left, EKeys::A, EKeys::Gamepad_DPad_Left, EKeys::Gamepad_LeftStick_Left});
+	if (bDown || bUp)
+	{
+		if (Count > 1)
+		{
+			Select((Selected + (bDown ? 1 : Count - 1)) % Count);
+		}
+		else
+		{
+			Read(bDown ? 60.0f : -60.0f);
+		}
+	}
+	else if (Is({EKeys::PageDown, EKeys::PageUp}))
+	{
+		Read(Key == EKeys::PageDown ? 400.0f : -400.0f);
+	}
+	else if (bNext || bLast)
+	{
+		Step(Selected, bNext ? 1 : -1);
+	}
+	else if (Event.IsRepeat())
+	{
+	}
+	else if (Is({EKeys::Enter, EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom}))
+	{
+		Activate(Selected);
+	}
+	else if (Is({EKeys::Escape, EKeys::BackSpace, EKeys::Gamepad_FaceButton_Right, EKeys::Gamepad_Special_Right}))
+	{
+		if (Page.Back)
+		{
+			const TFunction<void()> Back = Page.Back;
+			Back();
+		}
+	}
+	else
+	{
+		return FReply::Unhandled();
+	}
+	return FReply::Handled();
+}
+
+FReply SDHMenu::OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+	return FReply::Handled().SetUserFocus(AsShared());
+}
+
+FReply SDHMenu::OnMouseWheel(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+	Read(Event.GetWheelDelta() * -60.0f);
+	return FReply::Handled();
+}
+
+/** The keys are ours for as long as it's up, whatever was clicked. */
+void SDHMenu::Tick(const FGeometry& Geometry, const double Now, const float DeltaSeconds)
+{
+	SCompoundWidget::Tick(Geometry, Now, DeltaSeconds);
+	if (!HasAnyUserFocus() && !HasFocusedDescendants())
+	{
+		FSlateApplication::Get().SetAllUserFocus(AsShared());
+	}
+}

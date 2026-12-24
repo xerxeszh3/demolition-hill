@@ -9,11 +9,13 @@ Run it once after building, and again when the art changes (from the repository'
 Nothing it makes is kept in git.
 """
 import os
+import shutil
 
 import unreal
 
 UNREAL = os.path.abspath(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
 TEXTURES = os.path.join(UNREAL, "..", "game", "assets", "textures")
+SOUNDS = os.path.join(UNREAL, "..", "game", "assets", "audio")
 CARS = ["Sedan", "Coupe", "Wagon", "Hatch", "Van", "Muscle", "Wheel", "Truck", "Trailer"]
 MARKS_SIZE = (1024, 16384)  # as in DHTrack.cpp
 SETS = ["muddytracks", "ground037", "ground112", "asphalt031", "concrete034", "grass004", "gravel043", "planks023a"]
@@ -644,6 +646,15 @@ def import_cars(slots):
     assets.delete_directory("/Game/Art/Incoming")
 
 
+def copy_sounds():
+    """The game reads the recordings itself (DHSound.cpp)."""
+    there = os.path.join(UNREAL, "Content", "Audio")
+    os.makedirs(there, exist_ok=True)
+    for name in sorted(os.listdir(SOUNDS)):
+        if name.endswith((".wav", ".ogg")):
+            shutil.copyfile(os.path.join(SOUNDS, name), os.path.join(there, name))
+
+
 def main():
     noise = texture(os.path.join(UNREAL, "Art", "macro_noise.png"), "T_Noise", "data")
     sets = {}
@@ -692,6 +703,7 @@ def main():
     })
     import_clod()
     import_cars(slots)
+    copy_sounds()
     for problem in problems:
         unreal.log_error("DHART " + problem)
     unreal.log("DHART finished with %d problems" % len(problems))

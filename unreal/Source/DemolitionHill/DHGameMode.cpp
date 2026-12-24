@@ -29,6 +29,10 @@
 #include "DHConvert.h"
 #include "DHFair.h"
 #include "DHHud.h"
+#include "DHMenu.h"
+#include "DHSettings.h"
+#include "DHShowroom.h"
+#include "DHSound.h"
 #include "DHSpray.h"
 #include "DHTrack.h"
 #include "DHTrailer.h"
@@ -39,17 +43,19 @@ namespace
 	constexpr double StartAlong = 20.0;    // m past the line
 	constexpr double StartLateral = -2.16;  // the middle of the groove
 	constexpr double RideHeight = 0.72;
-	constexpr int32 MostBots = 15;
 	constexpr double SettleTime = 8.0;       // s before frame times count: shaders and textures load
 	constexpr double TestTimeLimit = 240.0;  // s
 	constexpr double CrashTestTime = 40.0;  // s
 	constexpr double HillTestTime = 330.0;  // s
 	constexpr float RestartConfirm = 2.5f;  // s
+	constexpr float ShowPause = 8.0f;   // s between the rounds behind the menu
+	constexpr float ShowMost = 300.0f;  // s one of them may take
 }
 
 ADHGameMode::ADHGameMode()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bTickEvenWhenPaused = true;  // the menus
 	DefaultPawnClass = nullptr;
 	HUDClass = ADHHud::StaticClass();
 }
@@ -58,24 +64,26 @@ void ADHGameMode::StartPlay()
 {
 	Super::StartPlay();
 	const TCHAR* Line = FCommandLine::Get();
-	int32 Paving = 0;
-	int32 Style = 0;
-	FParse::Value(Line, TEXT("-paving="), Paving);
-	FParse::Value(Line, TEXT("-car="), Style);
+	Session = GetGameInstance()->GetSubsystem<UDHSession>();
+	const FDHChoices& Chosen = Session->Choices;
+	const int32 Paving = Chosen.Paving;
+	const bool bShow = Session->bInMenu;
 	FParse::Value(Line, TEXT("-test="), TestLaps);
-	if (TestLaps > 0)
+	bMenuTest = FParse::Param(Line, TEXT("menutest"));
+	if (TestLaps > 0 || bMenuTest)
 	{
 		// Nothing of an earlier test may pass for this one's.
 		FString Name;
 		FParse::Value(Line, TEXT("-name="), Name);
 		TestFolder = FPaths::ProjectSavedDir() / TEXT("Test") / FPaths::MakeValidFileName(Name);
-		IFileManager::Get().DeleteDirectory(*TestFolder, false, true);
+		if (Session->TestStep == 0)  // the menus load the level again and again
+		{
+			IFileManager::Get().DeleteDirectory(*TestFolder, false, true);
+		}
 	}
-	Paving = FMath::Clamp(Paving, 0, 2);
-	Style = FMath::Clamp(Style, 0, int32(dh::port::BodyStyle::Count) - 1);
 
 	UWorld* World = GetWorld();
-	const bool bNight = !FParse::Param(Line, TEXT("day"));
+	const bool bNight = !Chosen.bDay;
 	if (bNight)
 	{
 		LightNight(Paving == 2);
@@ -90,13 +98,11 @@ void ADHGameMode::StartPlay()
 
 	const bool bShowOff = FParse::Param(Line, TEXT("slide"));
 	const bool bRunAmok = FParse::Param(Line, TEXT("crash"));
-	const bool bHill = !bShowOff && !bRunAmok && !FParse::Param(Line, TEXT("race"));
-	int32 Bots = TestLaps > 0 && !bHill ? 0 : 7;
-	FParse::Value(Line, TEXT("-bots="), Bots);
-	Bots = FMath::Clamp(Bots, 0, MostBots);
-	const bool bSelf = TestLaps > 0 || FParse::Param(Line, TEXT("drive"));
+	const bool bHill = bShow || (!bShowOff && !bRunAmok && !Chosen.bRace);
+	const int32 Bots = bShow ? 7 : Chosen.Bots;
+	const bool bSelf = bShow || TestLaps > 0 || FParse::Param(Line, TEXT("drive"));
 	const bool bRacing = Bots > 0 || bHill;
-	SpawnCars(Track, Style, Bots, !bSelf ? EDHDriver::Player : bRacing ? EDHDriver::Racer : EDHDriver::TestDriver, bHill);
+	SpawnCars(Track, Chosen.Car, Bots, !bSelf ? EDHDriver::Player : bRacing ? EDHDriver::Racer : EDHDriver::TestDriver, bHill);
 	Car->bShowOff = bShowOff;
 	Car->bRunAmok = bRunAmok;
 	TArray<TObjectPtr<ADHCar>> Dirty = Cars;
@@ -105,7 +111,19 @@ void ADHGameMode::StartPlay()
 		Dirty.Add(Truck);
 	}
 	World->SpawnActor<ADHSpray>()->Follow(Track, Dirty, Trailer);
-	if (APlayerController* Player = World->GetFirstPlayerController())
+	Sound = World->SpawnActor<ADHSound>();
+	Sound->bInBackground = bShow;
+	Sound->Follow(Track, Dirty, Truck != nullptr, Field->Seed);
+	APlayerController* Player = World->GetFirstPlayerController();
+	if (Player && bShow)
+	{
+		Showroom = World->SpawnActor<ADHShowroom>();
+		Showroom->Open(bNight);
+		Showroom->Show(Chosen.Car, FDHChoices::Paints()[Chosen.Paint].Color);
+		Player->SetViewTarget(Showroom);
+		OpenMenu(MainPage(), Session->MenuRow);
+	}
+	else if (Player)
 	{
 		Player->Possess(Car);
 		Player->SetInputMode(FInputModeGameOnly());
@@ -162,7 +180,7 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 	for (int32 i = 0; i < Count; ++i)
 	{
 		ADHCar* New = GetWorld()->SpawnActorDeferred<ADHCar>(ADHCar::StaticClass(), Places[i], nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-		const bool bBot = i > 0;
+		const bool bBot = i > 0 || Session->bInMenu;
 		New->Setup(Track, bBot ? Dice.RandRange(0, int32(dh::port::BodyStyle::Count) - 1) : Style, bBot ? EDHDriver::Racer : Driving);
 		Field->Actors[i] = New;
 		if (Bots > 0 || bHill)
@@ -172,6 +190,10 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 		// Somebody who hardly bothers with riders, somebody who's after nothing else, and all between.
 		New->SetHunter(Dice.FRandRange(0.2f, 1.0f), Dice.FRand() < 0.5f ? 1.0 : -1.0, Dice.FRandRange(-5.0f, 3.0f));
 		New->Title = bBot ? FString::Printf(TEXT("%s %d"), *New->Title, i) : FString(TEXT("You"));
+		if (!bBot)
+		{
+			New->Paint(FDHChoices::Paints()[Session->Choices.Paint].Color);
+		}
 		if (bBot)
 		{
 			New->SetTemper(Dice.FRandRange(0.82f, 0.95f), Dice.FRandRange(-3.2f, 0.5f));
@@ -334,11 +356,32 @@ void ADHGameMode::LightDay(bool bSnow)
 void ADHGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	RunMenu();
+	if (bMenuTest)
+	{
+		RunMenuTest();
+	}
+	if (GetWorld()->IsPaused())
+	{
+		return;
+	}
 	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
 	RestartFor = FMath::Max(RestartFor - DeltaSeconds, 0.0f);
-	if (Trailer && Player && (Player->WasInputKeyJustPressed(EKeys::Enter) || Player->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right)))
+	if (Session->bInMenu)
 	{
-		if (RoundOver() || RestartFor > 0.0f || Car->Status().Engine <= 0.0)
+		RunShow(DeltaSeconds);
+		return;
+	}
+	const bool bStart = Player && Player->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right);
+	const bool bAgain = Trailer && (RoundOver() || Car->Status().Engine <= 0.0);
+	if (TestLaps == 0 && !MenuIsUp() && Player && (Player->WasInputKeyJustPressed(EKeys::Escape) || (bStart && !bAgain)))
+	{
+		Pause();
+		return;
+	}
+	if (Trailer && Player && (Player->WasInputKeyJustPressed(EKeys::Enter) || bStart))
+	{
+		if (bAgain || RestartFor > 0.0f)
 		{
 			NewRound();
 		}
@@ -367,6 +410,17 @@ void ADHGameMode::Tick(float DeltaSeconds)
 		{
 			RunTest(DeltaSeconds);
 		}
+	}
+}
+
+void ADHGameMode::RunShow(float DeltaSeconds)
+{
+	ShowFor += DeltaSeconds;
+	ShowOver = RoundOver() ? ShowOver + DeltaSeconds : 0.0f;
+	if (ShowOver > ShowPause || ShowFor > ShowMost)
+	{
+		ShowOver = ShowFor = 0.0f;
+		NewRound();
 	}
 }
 
@@ -486,6 +540,8 @@ void ADHGameMode::Finish(FString Report)
 	{
 		Report += FString::Printf(TEXT("  slow frame: %.1f ms at %.2f s\n"), SlowFrames[i].Key, SlowFrames[i].Value);
 	}
+	Report += Sound->Meters();
+	Sound->WriteTape(TestFolder / TEXT("sound.wav"));
 	UE_LOG(LogDemolitionHill, Display, TEXT("test done\n%s"), *Report);
 	FFileHelper::SaveStringToFile(Report, *(TestFolder / TEXT("report.txt")));
 	TestLaps = 0;

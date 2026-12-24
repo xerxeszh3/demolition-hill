@@ -7,15 +7,22 @@ measured against.
 
 | Folder | What it is | State |
 | --- | --- | --- |
-| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, the truck and trailer with the hill's rules and bots, and what tyres throw up and leave behind, in plain C++, on top of `native/core` | Matches the Godot game (see below) |
-| `Source/DemolitionHill/DH*` | The Unreal side: cars, the truck and its trailer, track, the county fair round it, flying dirt and tyre tracks, light, camera, self-test | King of the hill against seven others, at night or by day |
+| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, the truck and trailer with the hill's rules and bots, what tyres throw up and leave behind, and everything you hear, in plain C++, on top of `native/core` | Matches the Godot game (see below) |
+| `Source/DemolitionHill/DH*` | The Unreal side: cars, the truck and its trailer, track, the county fair round it, flying dirt and tyre tracks, light, camera, menus, sound output, self-test | King of the hill against seven others, at night or by day |
 | `Art` | The cars and their textures (from `Scripts/fit_car.py`), the driver, a wheel and noise from the Godot game, and a lump of mud | |
-| `Scripts/fit_car.py` | Turns a downloaded car model into one of ours: size, wheels, panels that come off. All six cars and the truck (a van, until there's a pickup) are ([ASSETS.md](../ASSETS.md)) | Works |
+| `Scripts/fit_car.py` | Turns a downloaded car model into one of ours: size, wheels, panels that come off. All six cars and the truck are ([ASSETS.md](../ASSETS.md)) | Works |
 | `Scripts/fit_trailer.py` | The same for the trailer and its ramp | Works |
-| `Scripts/import_art.py` | Makes Unreal materials and meshes out of `Art` and `game/assets` | Works |
+| `Scripts/import_art.py` | Makes Unreal materials and meshes out of `Art` and `game/assets`, and brings the recordings over | Works |
 | `Tests` | Recordings of the Godot game and the test that holds `Core` against them | Runs without either engine |
 
-Still to come: sound, menus and playing over the network.
+Still to come: playing over the network, and an end to a plain race.
+
+## Sound
+
+`Core/src/mixer.cpp` mixes everything into one stereo stream, which Unreal only plays; levels, distances and
+ducking are the Godot game's. Your own engine and the two nearest are computed from the gas in their cylinders and
+pipes (`gas_engine.cpp`, adapted from [Firing Order](https://github.com/Meenic/firing-order)), about a tenth of a
+processor core each; the others run on the Godot game's lighter synthesiser and cross over as they come near.
 
 ## Building and running
 
@@ -27,10 +34,10 @@ UE\Engine\Binaries\Win64\UnrealEditor-Cmd.exe C:\full\path\unreal\DemolitionHill
 UE\Engine\Binaries\Win64\UnrealEditor.exe C:\full\path\unreal\DemolitionHill.uproject -game -windowed -resx=1920 -resy=1080
 ```
 
-W, S, A, D or the arrow keys drive, space is the handbrake and R puts you back on the track; a gamepad works too.
+It starts in the menu: arrow keys, mouse or gamepad. W, S, A, D or the arrow keys drive, space is the handbrake and R puts you back on the track; a gamepad works too.
 Get up the ramp onto the trailer and stay there for one lap of the truck to win. Enter (Start on a gamepad) begins
 another round; in the middle of one, press it twice.
-Alt+F4 quits. Add any of these:
+Esc pauses, with the settings and the way out; so does Start on a gamepad, unless the round is over. Add any of these:
 
 | Option | What it does |
 | --- | --- |
@@ -39,12 +46,16 @@ Alt+F4 quits. Add any of these:
 | `-bots=0..15` | How many others there are (7 without it) |
 | `-race` | A plain race, without the truck |
 | `-day` | Late afternoon in place of night |
+| `-paint=0..10` | The colour of your car |
+| `-play` | Straight to the track, past the menu |
 | `-slide` | Your car pulls the handbrake every three seconds, to look at skid marks and smoke |
 | `-crash` | With `-test`: your car drives into the wall, is hit until it falls apart, and is repaired |
 | `-drive` | Your car drives itself |
 | `-test=2` | It drives itself for two rounds, or two laps of a `-race` (alone unless `-bots` says so), leaves a report and pictures in `Saved/Test` and quits |
 | `-name=X` | With `-test`: leaves them in `Saved/Test/X` |
 | `-seed=N` | With `-test`: other bots |
+| `-record=N` | With `-test`: also leaves the first N seconds of sound there |
+| `-menutest` | Goes through every menu by itself, with keys, gamepad and mouse, and leaves a report and pictures |
 
 ## Checking it against the Godot game
 
@@ -58,7 +69,8 @@ cmake --build build/port-tests && ctest --test-dir build/port-tests --output-on-
 
 It also sends eight cars round together on every surface and checks that they pass, keep off the walls and get
 home, and that wheels throw up mud that lands and dirties the car behind. `Tests/test_hill.cpp` parks and tows the
-trailer and has bots play whole rounds on every surface.
+trailer and has bots play whole rounds on every surface. `Tests/test_sound.cpp` checks what is heard when and how
+loud it comes out; `sound_tests out.wav` also writes half a minute to listen to.
 
 The cars may differ by at most 0.25 m/s, 2 degrees and 1.5 m. Measured: 0.09 m/s, 0.6 degrees and 0.82 m. The test
 stands a plain rigid body in for the engine, so it says nothing about Unreal's own physics.

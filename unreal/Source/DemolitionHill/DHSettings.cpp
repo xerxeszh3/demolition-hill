@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "DHSettings.h"
+
+#include "Engine/Engine.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+
+#include "dh/port/car_specs.hpp"
+
+void FDHChoices::Clamp()
+{
+	Car = FMath::Clamp(Car, 0, int32(dh::port::BodyStyle::Count) - 1);
+	Paint = FMath::Clamp(Paint, 0, Paints().Num() - 1);
+	Paving = FMath::Clamp(Paving, 0, 2);
+	Bots = FMath::Clamp(Bots, 0, MostBots);
+}
+
+TConstArrayView<FDHChoices::FPaint> FDHChoices::Paints()
+{
+	static const FPaint All[] = {
+		{TEXT("Barn red"), FLinearColor(0.42f, 0.045f, 0.03f)},
+		{TEXT("Safety orange"), FLinearColor(0.72f, 0.16f, 0.015f)},
+		{TEXT("Bus yellow"), FLinearColor(0.75f, 0.42f, 0.02f)},
+		{TEXT("Tractor green"), FLinearColor(0.035f, 0.2f, 0.045f)},
+		{TEXT("Diner teal"), FLinearColor(0.03f, 0.28f, 0.27f)},
+		{TEXT("Sky blue"), FLinearColor(0.09f, 0.27f, 0.55f)},
+		{TEXT("Navy"), FLinearColor(0.012f, 0.03f, 0.14f)},
+		{TEXT("Plum"), FLinearColor(0.16f, 0.02f, 0.14f)},
+		{TEXT("Bone white"), FLinearColor(0.68f, 0.64f, 0.54f)},
+		{TEXT("Primer grey"), FLinearColor(0.16f, 0.165f, 0.17f)},
+		{TEXT("Black"), FLinearColor(0.012f, 0.012f, 0.013f)},
+	};
+	return All;
+}
+
+UDHUserSettings* UDHUserSettings::Get()
+{
+	return CastChecked<UDHUserSettings>(GEngine->GetGameUserSettings());
+}
+
+bool UDHUserSettings::Testing()
+{
+	int32 Laps = 0;
+	return FParse::Value(FCommandLine::Get(), TEXT("-test="), Laps) || FParse::Param(FCommandLine::Get(), TEXT("menutest"));
+}
+
+void UDHUserSettings::ToDefaults()
+{
+	Volume = 0.8f;
+	OwnEngine = OtherEngines = Effects = Crowd = 1.0f;
+	Choices = FDHChoices();
+}
+
+void UDHUserSettings::SetToDefaults()
+{
+	Super::SetToDefaults();
+	ToDefaults();
+}
+
+void UDHUserSettings::LoadSettings(bool bForceReload)
+{
+	Super::LoadSettings(bForceReload);
+	if (Testing())
+	{
+		ToDefaults();
+		SetQuality(3);
+		SetResolution(0);
+		bUseVSync = false;
+		FrameRateLimit = 0.0f;
+	}
+	const auto Share = [](float& Value) { Value = FMath::IsFinite(Value) ? FMath::Clamp(Value, 0.0f, 1.0f) : 1.0f; };
+	Share(Volume);
+	Share(OwnEngine);
+	Share(OtherEngines);
+	Share(Effects);
+	Share(Crowd);
+	Choices.Clamp();
+}
+
+void UDHUserSettings::SaveSettings()
+{
+	if (!Testing())
+	{
+		Super::SaveSettings();
+	}
+}
+
+int32 UDHUserSettings::Quality() const
+{
+	// Unreal would have the resolution go with it.
+	for (int32 Level = 0; Level < 4; ++Level)
+	{
+		Scalability::FQualityLevels Plain;
+		Plain.SetFromSingleQualityLevel(Level);
+		Plain.ResolutionQuality = ScalabilityQuality.ResolutionQuality;
+		if (Plain == ScalabilityQuality)
+		{
+			return Level;
+		}
+	}
+	return -1;
+}
+
+void UDHUserSettings::SetQuality(int32 Level)
+{
+	const int32 Before = Resolution();  // comes along with the level otherwise
+	SetOverallScalabilityLevel(FMath::Clamp(Level, 0, 3));
+	SetResolution(Before);
+}
+
+void UDHUserSettings::SetResolution(int32 Percent)
+{
+	ScalabilityQuality.ResolutionQuality = float(Percent <= 0 ? 0 : FMath::Clamp(Percent, 40, 100));
+}
+
+void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	Choices = UDHUserSettings::Get()->Choices;
+	const TCHAR* Line = FCommandLine::Get();
+	FParse::Value(Line, TEXT("-car="), Choices.Car);
+	FParse::Value(Line, TEXT("-paint="), Choices.Paint);
+	FParse::Value(Line, TEXT("-paving="), Choices.Paving);
+	Choices.bDay |= FParse::Param(Line, TEXT("day"));
+	Choices.bRace |= FParse::Param(Line, TEXT("race"));
+	int32 Laps = 0;
+	const bool bNoHill = Choices.bRace || FParse::Param(Line, TEXT("slide")) || FParse::Param(Line, TEXT("crash"));
+	if (FParse::Value(Line, TEXT("-test="), Laps) && bNoHill)
+	{
+		Choices.Bots = 0;
+	}
+	FParse::Value(Line, TEXT("-bots="), Choices.Bots);
+	Choices.Clamp();
+	for (const TCHAR* Straight : {TEXT("play"), TEXT("drive"), TEXT("race"), TEXT("slide"), TEXT("crash")})
+	{
+		bInMenu &= !FParse::Param(Line, Straight);
+	}
+	bInMenu &= Laps <= 0;
+}
+
+void UDHSession::Remember() const
+{
+	UDHUserSettings* Settings = UDHUserSettings::Get();
+	Settings->Choices = Choices;
+	Settings->SaveSettings();
+}

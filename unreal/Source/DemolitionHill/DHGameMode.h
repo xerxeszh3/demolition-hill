@@ -7,22 +7,30 @@
 #include "DHGameMode.generated.h"
 
 class ADHCar;
+class ADHShowroom;
+class ADHSound;
 class ADHTrack;
 class ADHTrailer;
+class SDHMenu;
+class UDHSession;
 struct FDHField;
+struct FDHMenuPage;
 enum class EDHDriver : uint8;
 struct FPostProcessSettings;
 
 /**
  * Sets up the oval, the light and the cars in an empty level. The game is
  * king of the hill: catch the trailer, get on it and stay there for a lap.
+ * It opens with the menu, with bots at it behind (DHMenuPages.cpp).
  *
- * Command line: -paving=0..2 (clay, asphalt, snow), -car=0..5, -bots=0..15
+ * Command line, over what the player chose last time: -play (skips the menu),
+ * -paint=0..10, -paving=0..2 (clay, asphalt, snow), -car=0..5, -bots=0..15
  * (7 without it), -race (no trailer, just a race), -day (the fair is at night otherwise), -drive (your car
  * drives itself), -test=N (drives itself for N laps, writes down how it went
  * and the frame rate, takes pictures and quits; alone unless -bots says so.
  * With the trailer it's N rounds among bots), -seed=N (other bots, for tests),
- * -name=X (its files go to Saved/Test/X).
+ * -name=X (its files go to Saved/Test/X), -record=N (with it: the first N
+ * seconds of sound), -menutest (goes through the menus by itself).
  */
 UCLASS()
 class ADHGameMode : public AGameModeBase
@@ -33,6 +41,10 @@ public:
 	ADHGameMode();
 	virtual void StartPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+
+	/** The main menu or the pause, so nothing else belongs on the screen. */
+	bool MenuIsUp() const { return Menu.IsValid(); }
 
 	/** 1 for the car in front, and how many there are. */
 	int32 PlaceOf(const ADHCar* Of) const;
@@ -52,6 +64,24 @@ private:
 	void SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHDriver Driving, bool bHill);
 	void SpawnRig(const ADHTrack* Track);
 	void NewRound();
+
+	// DHMenuPages.cpp
+	FDHMenuPage MainPage();
+	FDHMenuPage SettingsPage(TFunction<void()> Back);
+	FDHMenuPage CreditsPage();
+	FDHMenuPage PausePage();
+	void OpenMenu(const FDHMenuPage& Page, int32 Row = 0);
+	void CloseMenu();
+	void Pause();
+	void Resume();
+	void LoadAgain(const TCHAR* Message);
+	void RunMenu();
+	/** Keeps the bots busy behind the main menu. */
+	void RunShow(float DeltaSeconds);
+	// DHMenuTest.cpp
+	void RunMenuTest();
+	FString TestValue(const FString& Of) const;
+
 	void LightNight(bool bSnow);
 	void LightDay(bool bSnow);
 	FPostProcessSettings& AddLook();
@@ -73,6 +103,19 @@ private:
 	TObjectPtr<ADHTrailer> Trailer;
 	TSharedPtr<FDHField> Field;
 	float RestartFor = 0.0f;
+
+	UPROPERTY()
+	TObjectPtr<UDHSession> Session;
+	UPROPERTY()
+	TObjectPtr<ADHShowroom> Showroom;
+	UPROPERTY()
+	TObjectPtr<ADHSound> Sound;
+	TSharedPtr<SDHMenu> Menu;
+	double ReloadAt = 0.0;  // when a chosen track is put in place
+	int32 FramesToLoad = 0;
+	float ShowOver = 0.0f;  // s since the bots' round ended
+	float ShowFor = 0.0f;   // s since it began
+	bool bMenuTest = false;
 
 	int32 TestLaps = 0;
 	bool bAimed = false;
