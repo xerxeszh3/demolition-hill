@@ -14,6 +14,7 @@ struct FDHChoices
 	GENERATED_BODY()
 
 	static constexpr int32 MostBots = 15;
+	static constexpr int32 MostLaps = 50;
 
 	UPROPERTY()
 	int32 Car = 0;  // dh::port::BodyStyle
@@ -27,6 +28,8 @@ struct FDHChoices
 	bool bDay = false;
 	UPROPERTY()
 	bool bRace = false;  // no trailer
+	UPROPERTY()
+	int32 Laps = 5;  // of a race
 
 	void Clamp();
 

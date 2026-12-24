@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "DHCar.h"
 
+#include <limits>
+
 #include "Camera/CameraComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -38,6 +40,27 @@ dh::port::Pose FDHField::Start(const dh::port::OvalTrack& Oval, int32 Index) con
 	dh::port::Pose Pose = Oval.pose_at(At.along, At.lateral);
 	Pose.origin += Pose.up * RideHeight;
 	return Pose;
+}
+
+std::vector<dh::port::SeenCar> FDHField::LineUp(const dh::port::OvalTrack& Oval)
+{
+	std::vector<dh::port::SeenCar> All(Actors.Num());
+	for (int32 i = 0; i < Actors.Num(); ++i)
+	{
+		All[i].pose = Start(Oval, i);
+		All[i].id = i;
+		Actors[i]->Place(All[i].pose, Countdown);
+	}
+	return All;
+}
+
+void FDHField::StartRace(const dh::port::OvalTrack& Oval)
+{
+	const std::vector<dh::port::SeenCar> All = LineUp(Oval);
+	FScopeLock Hold(&Lock);
+	Cars = All;
+	Race.start(Actors.Num(), Laps, Oval.lap_length());
+	++Rounds;
 }
 
 ADHCar::ADHCar()
@@ -333,6 +356,10 @@ bool ADHCar::Drive(const dh::port::BodyState& State, bool bAboard, double DeltaT
 	}
 	else if (Who == EDHDriver::Racer)
 	{
+		{
+			FScopeLock Hold(&Field->Lock);
+			Racer.top_speed = Field->Race.home(FieldIndex) ? dh::port::kCoolDownSpeed : std::numeric_limits<double>::infinity();
+		}
 		Raw = Racer.update(Oval, Chassis, State, Others, DeltaTime);
 	}
 	return false;
@@ -344,8 +371,13 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	{
 		return;
 	}
-	const dh::port::BodyState State = Read();
 	const bool bInField = Field && Who != EDHDriver::Truck;
+	if (bInField && !Field->Trailer && FieldIndex == 0 && Field->bNewRound.exchange(false))
+	{
+		Field->StartRace(Oval);  // the trailer sees to it when there is one
+		return;
+	}
+	const dh::port::BodyState State = Read();
 	if (bInField)
 	{
 		FScopeLock Hold(&Field->Lock);
@@ -404,6 +436,12 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		--HoldSteps;
 	}
 	Clock.update(At.along, Oval.lap_length(), bHeld ? 0.0 : DeltaTime);
+	if (bInField && !Field->Trailer)
+	{
+		// The player may have the car repaired and carry on.
+		FScopeLock Hold(&Field->Lock);
+		Field->Race.update(FieldIndex, Clock, bRuns || Who == EDHDriver::Player, bHeld ? 0.0 : DeltaTime);
+	}
 
 	dh::vehicle::DriverInput Raw;
 	{

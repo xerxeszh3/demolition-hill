@@ -62,6 +62,7 @@ struct RoundNoise {
     bool racing = false;
     bool finished = false;
     std::vector<double> holds;  // 0..1 per car; not on the trailer = below 0
+    double last_lap = 0.0;      // 0..1 of a race's
 };
 
 // 0..1, as the sliders have it.

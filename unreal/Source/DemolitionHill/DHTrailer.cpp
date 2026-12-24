@@ -129,14 +129,7 @@ void ADHTrailer::StartRound()
 	Chassis.reset();
 	DHBody::Place(Handle, At.trailer);
 	Truck->Place(At.truck, FDHField::Countdown);
-	const int32 Count = Field->Actors.Num();
-	std::vector<dh::port::SeenCar> Cars(Count);
-	for (int32 i = 0; i < Count; ++i)
-	{
-		Cars[i].pose = Field->Start(Oval, i);
-		Cars[i].id = i;
-		Field->Actors[i]->Place(Cars[i].pose, FDHField::Countdown);
-	}
+	const std::vector<dh::port::SeenCar> Cars = Field->LineUp(Oval);
 	dh::port::RigState Rig;
 	Rig.truck.pose = At.truck;
 	Rig.trailer.body.pose = At.trailer;

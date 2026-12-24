@@ -13,6 +13,7 @@ void FDHChoices::Clamp()
 	Paint = FMath::Clamp(Paint, 0, Paints().Num() - 1);
 	Paving = FMath::Clamp(Paving, 0, 2);
 	Bots = FMath::Clamp(Bots, 0, MostBots);
+	Laps = FMath::Clamp(Laps, 1, MostLaps);
 }
 
 TConstArrayView<FDHChoices::FPaint> FDHChoices::Paints()
@@ -128,7 +129,9 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	if (FParse::Value(Line, TEXT("-test="), Laps) && bNoHill)
 	{
 		Choices.Bots = 0;
+		Choices.Laps = Laps;
 	}
+	FParse::Value(Line, TEXT("-laps="), Choices.Laps);
 	FParse::Value(Line, TEXT("-bots="), Choices.Bots);
 	Choices.Clamp();
 	for (const TCHAR* Straight : {TEXT("play"), TEXT("drive"), TEXT("race"), TEXT("slide"), TEXT("crash")})

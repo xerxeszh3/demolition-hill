@@ -32,7 +32,9 @@ namespace
 		TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is paving 1"), TEXT("is row 3"), TEXT("is car 2"), TEXT("shot 04-asphalt"),
 		TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is day 1"), TEXT("is row 4"), TEXT("shot 05-day"),
 		TEXT("key Up"), TEXT("key Right"), TEXT("wait 0.2"), TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is paving 2"), TEXT("is day 0"), TEXT("shot 06-snow"),
-		TEXT("key Down"), TEXT("key Right"), TEXT("is race 1"), TEXT("key Right"), TEXT("is race 0"),
+		TEXT("key Down"), TEXT("key Right"), TEXT("is race 1"), TEXT("is row 5"), TEXT("wait 0.3"),
+		TEXT("key Down"), TEXT("is row 6"), TEXT("key Right"), TEXT("is laps 10"), TEXT("key Left"), TEXT("key Left"), TEXT("is laps 3"), TEXT("shot 06-laps"), TEXT("click 6 0.96"), TEXT("is laps 5"),
+		TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Escape"), TEXT("is row 8"), TEXT("click 5 0.96"), TEXT("is race 0"), TEXT("is row 5"),
 		TEXT("key Down"), TEXT("key Left"), TEXT("is bots 6"),
 		TEXT("key Down"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Left"), TEXT("is volume 75"), TEXT("wait 0.5"), TEXT("shot 07-settings"),
 		TEXT("key Up"), TEXT("is row 10"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 5"), TEXT("is quality 3"),
@@ -49,6 +51,12 @@ namespace
 		TEXT("key Gamepad_Special_Right"), TEXT("wait 0.3"), TEXT("is paused 1"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 1"), TEXT("is paused 0"), TEXT("is held 1"),
 		TEXT("wait 4"), TEXT("is held 0"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Escape"), TEXT("is page PAUSED"), TEXT("is row 2"),
 		TEXT("key Down"), TEXT("key Enter"), TEXT("wait 8"), TEXT("is menu 1"), TEXT("is page DEMO HILL"), TEXT("is car 2"), TEXT("is volume 75"), TEXT("is paused 0"), TEXT("shot 15-back"),
+		// a race: started, started over by two presses of Enter, and left
+		TEXT("is row 0"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 5"), TEXT("key Right"), TEXT("is race 1"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("is row 0"), TEXT("key Enter"),
+		TEXT("wait 10"), TEXT("is menu 0"), TEXT("is held 0"), TEXT("is cars 7"), TEXT("is places 7"), TEXT("shot 16-race"),
+		TEXT("key Enter"), TEXT("wait 0.4"), TEXT("is held 0"), TEXT("shot 17-again"), TEXT("key Enter"), TEXT("wait 0.5"), TEXT("is held 1"),
+		TEXT("wait 4"), TEXT("is held 0"), TEXT("key Gamepad_Special_Left"), TEXT("wait 0.3"), TEXT("is page PAUSED"), TEXT("shot 18-paused"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"),
+		TEXT("wait 8"), TEXT("is menu 1"), TEXT("is race 1"),
 	};
 	FKey Held;
 	double Until = 0.0;
@@ -74,6 +82,8 @@ FString ADHGameMode::TestValue(const FString& Of) const
 		: Of == TEXT("race") ? It.bRace
 		: Of == TEXT("bots") ? It.Bots
 		: Of == TEXT("cars") ? Cars.Num()
+		: Of == TEXT("laps") ? It.Laps
+		: Of == TEXT("places") ? int32(Standings().size())
 		: Of == TEXT("volume") ? FMath::RoundToInt(Settings->Volume * 100.0f)
 		: Of == TEXT("crowd") ? FMath::RoundToInt(Settings->Crowd * 100.0f)
 		: Of == TEXT("quality") ? Settings->Quality()

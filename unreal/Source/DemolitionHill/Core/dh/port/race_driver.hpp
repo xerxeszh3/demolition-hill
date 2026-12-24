@@ -97,6 +97,8 @@ private:
     double turn_side_ = 0.0;
 };
 
+constexpr double kCoolDownSpeed = 9.0;  // m/s, for a RaceDriver that has finished
+
 // Where car `slot` of `count` lines up (0 is in front): two by two on the
 // front straight.
 TrackCoords grid_slot(int slot, int count);

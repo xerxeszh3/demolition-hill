@@ -490,7 +490,7 @@ void SoundScene::watch(double dt, const std::vector<CarNoise>& cars, const Round
         react("crowd_cheer", 1.0, true);
     }
     held_.resize(round.holds.size(), -1.0);
-    double tension = 0.0;
+    double tension = round.racing && round.last_lap > 0.0 && !over_ ? 0.25 + 0.65 * round.last_lap : 0.0;
     for (std::size_t i = 0; i < round.holds.size() && round.racing; ++i) {
         const double now = round.holds[i];
         if (now >= 0.0 && held_[i] < 0.0) {

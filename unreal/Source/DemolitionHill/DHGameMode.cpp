@@ -101,8 +101,9 @@ void ADHGameMode::StartPlay()
 	const bool bHill = bShow || (!bShowOff && !bRunAmok && !Chosen.bRace);
 	const int32 Bots = bShow ? 7 : Chosen.Bots;
 	const bool bSelf = bShow || TestLaps > 0 || FParse::Param(Line, TEXT("drive"));
+	const bool bRace = !bHill && !bShowOff && !bRunAmok;
 	const bool bRacing = Bots > 0 || bHill;
-	SpawnCars(Track, Chosen.Car, Bots, !bSelf ? EDHDriver::Player : bRacing ? EDHDriver::Racer : EDHDriver::TestDriver, bHill);
+	SpawnCars(Track, Chosen.Car, Bots, !bSelf ? EDHDriver::Player : bRacing ? EDHDriver::Racer : EDHDriver::TestDriver, bHill, bRace ? Chosen.Laps : 0);
 	Car->bShowOff = bShowOff;
 	Car->bRunAmok = bRunAmok;
 	TArray<TObjectPtr<ADHCar>> Dirty = Cars;
@@ -147,10 +148,12 @@ void ADHGameMode::SpawnRig(const ADHTrack* Track)
 	Trailer->Couple(Truck);
 }
 
-void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHDriver Driving, bool bHill)
+void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHDriver Driving, bool bHill, int32 RaceLaps)
 {
 	const int32 Count = Bots + 1;
+	const bool bTogether = Bots > 0 || bHill || RaceLaps > 0;
 	Field = MakeShared<FDHField>();
+	Field->Laps = RaceLaps;
 	Field->Actors.Init(nullptr, Count);
 	if (bHill)
 	{
@@ -161,7 +164,7 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 	{
 		dh::port::Pose Start = Track->Shape().pose_at(StartAlong, StartLateral);
 		Start.origin += Start.up * RideHeight;
-		if (Bots > 0 || bHill)
+		if (bTogether)
 		{
 			Start = Field->Start(Track->Shape(), i);
 		}
@@ -183,7 +186,7 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 		const bool bBot = i > 0 || Session->bInMenu;
 		New->Setup(Track, bBot ? Dice.RandRange(0, int32(dh::port::BodyStyle::Count) - 1) : Style, bBot ? EDHDriver::Racer : Driving);
 		Field->Actors[i] = New;
-		if (Bots > 0 || bHill)
+		if (bTogether)
 		{
 			New->Join(Field.ToSharedRef(), i, FDHField::Countdown);
 		}
@@ -221,7 +224,30 @@ void ADHGameMode::NewRound()
 bool ADHGameMode::RoundOver() const
 {
 	FScopeLock Hold(&Field->Lock);
-	return Trailer && Field->Round.finished();
+	return Trailer ? Field->Round.finished() : Field->Race.finished();
+}
+
+bool ADHGameMode::Decided() const
+{
+	FScopeLock Hold(&Field->Lock);
+	return Trailer ? Field->Round.finished() : Field->Race.flagged() || Field->Race.finished();
+}
+
+std::vector<dh::port::Standing> ADHGameMode::Standings() const
+{
+	FScopeLock Hold(&Field->Lock);
+	return Field->Race.standings();
+}
+
+int32 ADHGameMode::Laps() const
+{
+	return Trailer ? 0 : Field->Laps;
+}
+
+double ADHGameMode::LastLap() const
+{
+	FScopeLock Hold(&Field->Lock);
+	return Trailer ? 0.0 : Field->Race.last_lap();
 }
 
 const ADHCar* ADHGameMode::Winner() const
@@ -236,17 +262,6 @@ const ADHCar* ADHGameMode::Second() const
 	FScopeLock Hold(&Field->Lock);
 	const int32 Who = Field->Round.second();
 	return Cars.IsValidIndex(Who) ? Cars[Who] : nullptr;
-}
-
-int32 ADHGameMode::PlaceOf(const ADHCar* Of) const
-{
-	const double Mine = Of->Status().Progress;
-	int32 Place = 1;
-	for (const ADHCar* Other : Cars)
-	{
-		Place += Other != Of && Other->Status().Progress > Mine ? 1 : 0;
-	}
-	return Place;
 }
 
 FPostProcessSettings& ADHGameMode::AddLook()
@@ -373,13 +388,19 @@ void ADHGameMode::Tick(float DeltaSeconds)
 		return;
 	}
 	const bool bStart = Player && Player->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right);
-	const bool bAgain = Trailer && (RoundOver() || Car->Status().Engine <= 0.0);
-	if (TestLaps == 0 && !MenuIsUp() && Player && (Player->WasInputKeyJustPressed(EKeys::Escape) || (bStart && !bAgain)))
+	bool bHome = false;
+	{
+		FScopeLock Hold(&Field->Lock);
+		bHome = Field->Race.home(0);
+	}
+	const bool bAgain = RoundOver() || bHome || Car->Status().Engine <= 0.0;
+	if (TestLaps == 0 && !MenuIsUp() && Player
+		&& (Player->WasInputKeyJustPressed(EKeys::Escape) || Player->WasInputKeyJustPressed(EKeys::Gamepad_Special_Left) || (bStart && !bAgain)))
 	{
 		Pause();
 		return;
 	}
-	if (Trailer && Player && (Player->WasInputKeyJustPressed(EKeys::Enter) || bStart))
+	if ((Trailer || Laps() > 0) && Player && (Player->WasInputKeyJustPressed(EKeys::Enter) || bStart))
 	{
 		if (bAgain || RestartFor > 0.0f)
 		{
@@ -554,6 +575,47 @@ void ADHGameMode::TakePicture(const TCHAR* Name) const
 	FScreenshotRequest::RequestScreenshot(TestFolder / Name, false, false);
 }
 
+bool ADHGameMode::RaceTested()
+{
+	if (Won == 0.0)
+	{
+		if (!RoundOver() && Elapsed < TestTimeLimit + 60.0 * TestLaps)
+		{
+			return false;
+		}
+		Won = Elapsed;
+		Rounds = FString::Printf(TEXT("%s after %.1f s\n"), RoundOver() ? TEXT("race over") : TEXT("FAILED: the race doesn't end"), Elapsed);
+		for (const dh::port::Standing& Each : Standings())
+		{
+			Rounds += FString::Printf(TEXT("  %s: %d laps, %.2f s, best %.2f s%s%s, put back on the track %d times\n"), *Cars[Each.car]->Title, Each.laps, Each.time, Each.best,
+				Each.home ? TEXT(", home") : TEXT(""), Each.out ? TEXT(", out") : TEXT(""), Cars[Each.car]->Status().Resets);
+		}
+	}
+	else if (Restarted == 0.0 && Elapsed > Won + 1.0)
+	{
+		GetWorld()->GetFirstPlayerController()->SetViewTarget(Car);
+		TakePicture(TEXT("results.png"));
+		Restarted = -1.0;
+	}
+	else if (Restarted < 0.0 && GFrameCounter > PictureFrame + 5)
+	{
+		NewRound();
+		Restarted = Elapsed;
+	}
+	else if (Restarted > 0.0 && Elapsed > Restarted + 1.0)
+	{
+		bool bReady = !Decided() && !RoundOver();
+		for (const ADHCar* Each : Cars)
+		{
+			const FDHCarStatus Now = Each->Status();
+			bReady &= Now.HeldFor > 0.0 && Now.Laps == 0 && Now.Engine >= 1.0 && FMath::Abs(Now.Speed) < 0.5;
+		}
+		Rounds += bReady ? TEXT("everybody's back on the grid\n") : TEXT("FAILED: not everybody's back on the grid\n");
+		return true;
+	}
+	return false;
+}
+
 void ADHGameMode::RunTest(float DeltaSeconds)
 {
 	const FDHCarStatus Now = Car->Status();
@@ -568,7 +630,7 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 	// On the straight, in the turn, the car itself from close by, and the whole place.
 	const double Moments[] = {3.0, 11.0, 14.0, 16.0, 18.0, 20.0};
 	const TCHAR* Names[] = {TEXT("straight.png"), TEXT("turn.png"), TEXT("close.png"), TEXT("close2.png"), TEXT("wide.png"), TEXT("stand.png")};
-	if (!Car->bRunAmok && Pictures < UE_ARRAY_COUNT(Moments))
+	if (!Car->bRunAmok && Won == 0.0 && Pictures < UE_ARRAY_COUNT(Moments))
 	{
 		Car->bSideCamera = (Pictures == 2 || Pictures == 3) && Elapsed > Moments[Pictures] - 1.0;
 		if (Pictures >= 4 && Views < Pictures - 3 && Elapsed > Moments[Pictures] - 1.5)
@@ -667,26 +729,17 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 		}
 		Car->bSideCamera = Crashed > 0.0f;
 	}
-	if (Car->bRunAmok ? Crashed < 8.5f && Elapsed < CrashTestTime : Now.Laps < TestLaps && Elapsed < TestTimeLimit)
+	if (Car->bRunAmok ? Crashed < 8.5f && Elapsed < CrashTestTime : Laps() > 0 ? !RaceTested() : Now.Laps < TestLaps && Elapsed < TestTimeLimit)
 	{
 		return;
 	}
 	FString Report = FString::Printf(
 		TEXT("laps %d of %d, last %.2f s\nsteps %lld in %.1f s\nmost sideways %.1f deg, furthest off centre %.2f m, most lean %.1f deg\n"),
-		Now.Laps, TestLaps, Now.LastLap, Now.Steps, Elapsed, MostSideways, FurthestOut, MostLean);
+		LapsSeen, TestLaps, Now.LastLap, Now.Steps, Elapsed, MostSideways, FurthestOut, MostLean);
 	for (const ADHCar* Each : Cars)
 	{
 		const UDHBodywork& Its = Each->Bodywork();
 		Report += FString::Printf(TEXT("  knocks %d, hardest %.0f N s, engine %.0f%%, lost %d pieces\n"), Its.Hits(), Its.HardestHit(), Its.State().health(dh::damage::kEngine), Its.PiecesLost());
 	}
-	if (Cars.Num() > 1)
-	{
-		Report += FString::Printf(TEXT("finished %d of %d\n"), PlaceOf(Car), Cars.Num());
-		for (const ADHCar* Other : Cars)
-		{
-			const FDHCarStatus Theirs = Other->Status();
-			Report += FString::Printf(TEXT("  %.0f m, last lap %.2f s, put back on the track %d times\n"), Theirs.Progress, Theirs.LastLap, Theirs.Resets);
-		}
-	}
-	Finish(Report);
+	Finish(Report + Rounds);
 }

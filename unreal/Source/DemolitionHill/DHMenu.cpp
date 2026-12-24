@@ -273,7 +273,7 @@ void SDHMenu::Step(int32 Row, int32 By)
 	{
 		return;
 	}
-	const FDHMenuRow& It = Page.Rows[Row];
+	const FDHMenuRow It = Page.Rows[Row];  // a copy: it may put another page in place of this one
 	if (It.Level)
 	{
 		It.SetLevel(FMath::Clamp(FMath::RoundToDouble(It.Level() / SliderStep + By) * SliderStep, 0.0, 1.0));

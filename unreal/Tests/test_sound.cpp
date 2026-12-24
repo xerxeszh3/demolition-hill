@@ -334,6 +334,11 @@ void test_crowd(const std::shared_ptr<SoundBank>& bank) {
     run(8.0);
     round.racing = true;
     check(plays("horn"), "so does the next start");
+    round.holds.clear();
+    run(12.0);
+    round.last_lap = 0.9;
+    run(8.0);
+    check(at.scene.excitement() > 0.75, "the end of a race's last lap leaves them cold");
 }
 
 void test_hearing() {

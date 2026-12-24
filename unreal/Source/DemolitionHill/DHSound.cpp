@@ -180,7 +180,8 @@ void ADHSound::Tick(float DeltaSeconds)
 	dh::port::RoundNoise Round;
 	const ADHGameMode* Mode = GetWorld()->GetAuthGameMode<ADHGameMode>();
 	Round.racing = true;
-	Round.finished = Mode && Mode->OnTheHill() && Mode->RoundOver();
+	Round.finished = Mode && Mode->Decided();
+	Round.last_lap = Mode ? Mode->LastLap() : 0.0;
 	for (int32 i = 0; i < Cars.Num(); ++i)
 	{
 		Noises[i] = Cars[i]->TakeNoise();

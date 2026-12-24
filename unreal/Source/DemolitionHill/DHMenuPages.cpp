@@ -18,7 +18,7 @@
 namespace
 {
 	constexpr double ReloadAfter = 0.7;  // s, so going past a track doesn't load it
-	const TCHAR* Controls = TEXT("WASD or arrow keys to drive, Space for the handbrake, R to get back on the track, Esc for a break. On a gamepad: triggers and left stick, A for the handbrake, Y to get back, Start for a break.");
+	const TCHAR* Controls = TEXT("WASD or arrow keys to drive, Space for the handbrake, R to get back on the track, Esc for a break. On a gamepad: triggers and left stick, A for the handbrake, Y to get back, Back for a break.");
 
 	int32 Around(int32 Value, int32 By, int32 Count)
 	{
@@ -114,15 +114,29 @@ FDHMenuPage ADHGameMode::MainPage()
 		It.bDay = !It.bDay;
 		Reload();
 	}));
-	Page.Rows.Add(Choice(TEXT("Game"), TEXT("King of the hill: catch the trailer, drive up its ramp and stay there for a lap. Race: just go round."), [&It] { return FString(It.bRace ? TEXT("Race") : TEXT("King of the hill")); }, [this, &It](int32) {
+	Page.Rows.Add(Choice(TEXT("Game"), TEXT("King of the hill: catch the trailer, drive up its ramp and stay there for a lap. Race: be the first to have gone round often enough."), [&It] { return FString(It.bRace ? TEXT("Race") : TEXT("King of the hill")); }, [this, &It](int32) {
 		It.bRace = !It.bRace;
 		Session->Remember();
+		Menu->Show(MainPage(), Menu->Row());  // with the laps or without
 	}));
+	if (It.bRace)
+	{
+		Page.Rows.Add(Choice(TEXT("Laps"), TEXT("Whoever has done them first wins. The others are home when they next cross the line."), [&It] { return FString::FromInt(It.Laps); }, [this, &It](int32 By) {
+			static const int32 Steps[] = {1, 3, 5, 10, 15, 25, 50};
+			int32 At = 0;
+			while (At < UE_ARRAY_COUNT(Steps) - 1 && Steps[At] < It.Laps)
+			{
+				++At;
+			}
+			It.Laps = Steps[Around(At, By, UE_ARRAY_COUNT(Steps))];
+			Session->Remember();
+		}));
+	}
 	Page.Rows.Add(Choice(TEXT("Others"), TEXT("How many bots to share the track with."), [&It] { return It.Bots > 0 ? FString::FromInt(It.Bots) : FString(TEXT("None")); }, [this, &It](int32 By) {
 		It.Bots = Around(It.Bots, By, FDHChoices::MostBots + 1);
 		Session->Remember();
 	}));
-	Page.Rows.Add(Action(TEXT("Settings"), TEXT("Sound and picture."), [this] { Menu->Show(SettingsPage([this] { Menu->Show(MainPage(), 7); })); }));
+	Page.Rows.Add(Action(TEXT("Settings"), TEXT("Sound and picture."), [this, Row = Page.Rows.Num()] { Menu->Show(SettingsPage([this, Row] { Menu->Show(MainPage(), Row); })); }));
 	Page.Rows.Add(Action(TEXT("Credits"), TEXT("Whose cars, trailer and noises these are."), [this] { Menu->Show(CreditsPage()); }));
 	Page.Rows.Add(Action(TEXT("Quit"), FString(), [] { FPlatformMisc::RequestExit(false); }));
 	return Page;
@@ -219,7 +233,7 @@ FDHMenuPage ADHGameMode::CreditsPage()
 	{
 		Page.Text.Add(Line);
 	}
-	Page.Back = [this] { Menu->Show(MainPage(), 8); };
+	Page.Back = [this, Row = Menu->Row()] { Menu->Show(MainPage(), Row); };
 	Page.Rows.Add(Action(TEXT("Back"), FString(), Page.Back));
 	return Page;
 }
@@ -228,11 +242,11 @@ FDHMenuPage ADHGameMode::PausePage()
 {
 	FDHMenuPage Page;
 	Page.Title = TEXT("PAUSED");
-	Page.Under = OnTheHill() ? TEXT("Catch the trailer, drive up the ramp, stay on for a lap") : TEXT("Just a race");
+	Page.Under = OnTheHill() ? FString(TEXT("Catch the trailer, drive up the ramp, stay on for a lap")) : Laps() == 1 ? FString(TEXT("A race over one lap")) : FString::Printf(TEXT("A race over %d laps"), Laps());
 	Page.Back = [this] { Resume(); };
 	Page.Rows.Add(Action(TEXT("Carry on"), Controls, Page.Back));
 	Page.Rows.Add(Action(TEXT("Start over"), TEXT("Everybody back on the grid, all cars repaired."), [this] {
-		if (OnTheHill())
+		if (OnTheHill() || Laps() > 0)
 		{
 			NewRound();
 			Resume();

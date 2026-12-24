@@ -4,6 +4,10 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 
+#include <vector>
+
+#include "dh/port/race.hpp"
+
 #include "DHGameMode.generated.h"
 
 class ADHCar;
@@ -25,7 +29,7 @@ struct FPostProcessSettings;
  *
  * Command line, over what the player chose last time: -play (skips the menu),
  * -paint=0..10, -paving=0..2 (clay, asphalt, snow), -car=0..5, -bots=0..15
- * (7 without it), -race (no trailer, just a race), -day (the fair is at night otherwise), -drive (your car
+ * (7 without it), -race (no trailer, just a race), -laps=1..50 (of the race), -day (the fair is at night otherwise), -drive (your car
  * drives itself), -test=N (drives itself for N laps, writes down how it went
  * and the frame rate, takes pictures and quits; alone unless -bots says so.
  * With the trailer it's N rounds among bots), -seed=N (other bots, for tests),
@@ -46,14 +50,19 @@ public:
 	/** The main menu or the pause, so nothing else belongs on the screen. */
 	bool MenuIsUp() const { return Menu.IsValid(); }
 
-	/** 1 for the car in front, and how many there are. */
-	int32 PlaceOf(const ADHCar* Of) const;
-	int32 CarCount() const { return Cars.Num(); }
+	/** How the race stands, from first to last. */
+	std::vector<dh::port::Standing> Standings() const;
+	/** Of the race; 0 when there's none, or no end to it. */
+	int32 Laps() const;
+	/** 0..1 of the last lap, for whoever is in front. */
+	double LastLap() const;
 
 	/** King of the hill, not just a race. */
 	bool OnTheHill() const { return Trailer != nullptr; }
 	const TArray<TObjectPtr<ADHCar>>& Everyone() const { return Cars; }
 	bool RoundOver() const;
+	/** Somebody has won, though others may still be on their way. */
+	bool Decided() const;
 	/** Null when nobody won. */
 	const ADHCar* Winner() const;
 	const ADHCar* Second() const;
@@ -61,7 +70,7 @@ public:
 	float RestartArmed() const { return RestartFor; }
 
 private:
-	void SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHDriver Driving, bool bHill);
+	void SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHDriver Driving, bool bHill, int32 RaceLaps);
 	void SpawnRig(const ADHTrack* Track);
 	void NewRound();
 
@@ -86,6 +95,8 @@ private:
 	void LightDay(bool bSnow);
 	FPostProcessSettings& AddLook();
 	void RunTest(float DeltaSeconds);
+	/** True once the race and the pictures of it are done, and the next one has begun. */
+	bool RaceTested();
 	void RunHillTest();
 	void Finish(FString Report);
 	void Look(const FVector& From, const FVector& At);
@@ -122,6 +133,7 @@ private:
 	double AimedAt = 0.0;
 	double FirstAboard = 0.0;
 	double Won = 0.0;
+	double Restarted = 0.0;
 	double RoundFrom = 0.0;
 	int32 RoundsDone = 0;
 	int32 KnockedOff = 0;

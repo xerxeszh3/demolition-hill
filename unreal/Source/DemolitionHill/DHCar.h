@@ -14,6 +14,7 @@
 #include "dh/port/driving_aids.hpp"
 #include "dh/port/hill.hpp"
 #include "dh/port/line_driver.hpp"
+#include "dh/port/race.hpp"
 #include "dh/port/race_driver.hpp"
 #include "dh/port/sound.hpp"
 #include "dh/port/spray.hpp"
@@ -56,28 +57,34 @@ struct FDHCarStatus
 
 /**
  * What the cars of a race share: where everyone is, for the drivers to look
- * at, and the round when there's a trailer to ride. Written and read on the
+ * at, and how the race or the round on the trailer stands. Written and read on the
  * physics thread, where the cars, the truck and the trailer take turns.
  */
 struct FDHField
 {
 	static constexpr double Countdown = 3.0;  // s on the grid
 
-	FCriticalSection Lock;  // of Cars, Round and Rounds, which the game reads as well
+	FCriticalSection Lock;  // of Cars, Round, Race and Rounds, which the game reads as well
 	std::vector<dh::port::SeenCar> Cars;
-	dh::port::HillRound Round;
+	dh::port::HillRound Round;  // with a trailer
+	dh::port::RaceRound Race;   // without
 	int32 Rounds = 0;
 
 	// Set before play begins.
 	TArray<ADHCar*> Actors;
 	ADHCar* Truck = nullptr;
 	ADHTrailer* Trailer = nullptr;  // null in a plain race
+	int32 Laps = 0;                 // of a plain race; 0 goes on for ever
 
 	std::atomic<uint32> Seed{1};  // of the next round's truck driver
 	std::atomic<bool> bNewRound{true};
 
 	/** Where car Index lines up. The player is at the back, with everybody to pass. */
 	dh::port::Pose Start(const dh::port::OvalTrack& Oval, int32 Index) const;
+	/** Physics thread: every car on its place, held there for the countdown. */
+	std::vector<dh::port::SeenCar> LineUp(const dh::port::OvalTrack& Oval);
+	/** The same, for a race. */
+	void StartRace(const dh::port::OvalTrack& Oval);
 };
 
 /** Who's at the wheel. */

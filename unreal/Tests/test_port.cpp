@@ -17,6 +17,7 @@
 #include "dh/port/chassis.hpp"
 #include "dh/port/driving_aids.hpp"
 #include "dh/port/line_driver.hpp"
+#include "dh/port/race.hpp"
 #include "dh/port/race_driver.hpp"
 #include "dh/port/oval_track.hpp"
 #include "dh/port/spray.hpp"
@@ -196,6 +197,78 @@ bool touching(const Pose& a, const Pose& b) {
     return true;
 }
 
+// Cars that go round at a steady speed, to see who's given which place.
+void test_race_rules() {
+    constexpr double kLap = 240.0, kStep = 1.0 / 120.0;
+    struct Runner {
+        double from, speed;     // m, m/s
+        double breaks = 1e9;    // s after the start
+        double pause = 0.0;     // s it stands still
+        LapClock clock;
+    };
+    const auto run = [&](std::vector<Runner> cars, int laps, double until, auto&& look) {
+        RaceRound race;
+        race.start(static_cast<int>(cars.size()), laps, kLap);
+        for (int tick = 0; tick * kStep < until + 3.0; ++tick) {
+            const double time = tick * kStep - 3.0;  // on the grid until 0
+            for (std::size_t i = 0; i < cars.size(); ++i) {
+                Runner& car = cars[i];
+                const double driven = std::clamp(time + kStep - car.pause, 0.0, car.breaks) * car.speed;
+                const double dt = time >= 0.0 ? kStep : 0.0;
+                car.clock.update(std::fmod(car.from + driven, kLap), kLap, dt);
+                race.update(static_cast<int>(i), car.clock, time < car.breaks, dt);
+            }
+            look(race, time);
+        }
+        return race;
+    };
+    const auto places = [](const RaceRound& race) {
+        std::string out;
+        for (const Standing& each : race.standings()) {
+            out += static_cast<char>('0' + each.car);
+        }
+        return out;
+    };
+    double flag = 0.0, over = 0.0;
+    // 0 wins; 1 is close; 2 is lapped, and crosses the line just after the
+    // flag while 1 is still on its way; 3 breaks down in the lead.
+    const RaceRound race = run({{40.0, 20.0}, {48.0, 18.0}, {60.0, 11.7}, {30.0, 24.0, 20.0}}, 3, 80.0, [&](const RaceRound& now, double time) {
+        check(time >= 0.0 || (now.standings()[0].time == 0.0 && !now.flagged() && !now.finished()), "the race starts before the start");
+        flag = flag == 0.0 && now.flagged() ? time : flag;
+        over = over == 0.0 && now.finished() ? time : over;
+        if (time > 19.0 && time < 19.9) {
+            check(places(now) == "3012" && now.place(3) == 1 && now.place(2) == 4, "the places are wrong on the way");
+        }
+        if (time > 21.0 && time < 30.0) {
+            check(places(now) == "0123" && now.standings()[3].out, "a car that broke down keeps its place");
+        }
+        if (now.home(2) && !now.home(1)) {
+            check(places(now) == "0123", "a lapped car that's home is ahead of one that's about to be");
+        }
+    });
+    const std::vector<Standing> end = race.standings();
+    check(race.winner() == 0 && places(race) == "0123" && race.place(1) == 2, "the wrong car wins");
+    check(std::abs(end[0].time - (720.0 - 40.0) / 20.0) < 1e-6 && std::abs(flag - 34.0) < 0.02, "the winner's time is wrong");
+    check(std::abs(end[1].time - (720.0 - 48.0) / 18.0) < 1e-6 && end[1].laps == 3, "the second's time is wrong");
+    check(end[2].home && end[2].laps == 2 && end[2].time > 34.0 && end[2].time < end[1].time, "a lapped car isn't home at its next crossing");
+    check(std::abs(end[0].best - 12.0) < 0.02 && std::abs(end[2].best - 240.0 / 11.7) < 0.02, "the best laps are wrong");
+    check(end[3].out && !end[3].home && over > flag && std::abs(over - std::max(end[1].time, end[2].time)) < 0.02, "it isn't over once everyone's home");
+    std::printf("race rules: %.2f s, %.2f s, %.2f s a lap down, over after %.1f s\n", end[0].time, end[1].time, end[2].time, over);
+
+    // Both in the same step: by who crossed first, not by number.
+    const RaceRound tight = run({{40.0, 20.0}, {40.05, 20.0}}, 1, 12.0, [](const RaceRound&, double) {});
+    check(tight.winner() == 1 && tight.standings()[1].time - tight.standings()[0].time < 0.003, "a photo finish goes the wrong way");
+    // Nobody left.
+    const RaceRound wrecks = run({{40.0, 20.0, 5.0}, {48.0, 18.0, 8.0}}, 3, 9.0, [](const RaceRound&, double) {});
+    check(wrecks.finished() && wrecks.winner() < 0 && !wrecks.flagged(), "with everyone out it isn't over, or somebody wins");
+    // One that never moves doesn't hold it up for ever.
+    const RaceRound waits = run({{40.0, 20.0}, {48.0, 18.0, 1e9, 1e6}}, 2, 100.0, [](const RaceRound&, double) {});
+    check(waits.finished() && !waits.standings()[1].home, "it waits for ever for the last one");
+    RaceRound none;
+    none.update(0, LapClock(), true, kStep);
+    check(!none.finished() && none.winner() < 0 && none.laps() == 0, "there's a race where there is none");
+}
+
 // Eight cars of all kinds and paces race together, the quickest from the
 // back. Nothing here stops them driving through each other, so it counts how
 // often they would have bumped.
@@ -207,6 +280,8 @@ void test_race(vehicle::Paving paving, const char* name) {
     std::vector<TestCar> cars;
     std::vector<RaceDriver> drivers(kCars);
     std::vector<LapClock> clocks(kCars);
+    RaceRound race;
+    race.start(kCars, 4, track.lap_length());
     for (int i = 0; i < kCars; ++i) {
         TestCar& car = cars.emplace_back(static_cast<BodyStyle>(i % static_cast<int>(BodyStyle::Count)), 1);
         car.track = &track;
@@ -222,7 +297,7 @@ void test_race(vehicle::Paving paving, const char* name) {
     std::map<std::pair<std::size_t, std::size_t>, double> last_touch;
     std::vector<SeenCar> others;
     std::vector<double> before(kCars, 0.0);
-    for (int tick = 0; tick < 120 * 120; ++tick) {
+    for (int tick = 0; tick < 120 * 260 && !race.finished(); ++tick) {
         std::vector<SeenCar> all;
         for (const TestCar& car : cars) {
             all.push_back({car.body.pose, car.body.linear_velocity});
@@ -232,9 +307,11 @@ void test_race(vehicle::Paving paving, const char* name) {
             others = all;
             others.erase(others.begin() + static_cast<std::ptrdiff_t>(i));
             TestCar& car = cars[i];
+            drivers[i].top_speed = race.home(static_cast<int>(i)) ? kCoolDownSpeed : std::numeric_limits<double>::infinity();
             car.tick(drivers[i].update(track, car.chassis, car.body, others, kStep), kStep);
             const TrackCoords at = track.coords(car.body.pose.origin);
             clocks[i].update(at.along, track.lap_length(), kStep);
+            race.update(static_cast<int>(i), clocks[i], true, kStep);
             progress[i] = clocks[i].progress(track.lap_length());
             strayed = std::max(strayed, std::abs(at.lateral));
             if (drivers[i].stuck()) {
@@ -247,7 +324,7 @@ void test_race(vehicle::Paving paving, const char* name) {
                     bumps += met == last_touch.end() || raced - met->second > 1.0 ? 1 : 0;
                     last_touch[{i, j}] = raced;
                 }
-                passes += tick > 0 && (progress[i] > progress[j]) != (before[i] > before[j]) ? 1 : 0;
+                passes += tick > 0 && !race.home(static_cast<int>(i)) && !race.home(static_cast<int>(j)) && (progress[i] > progress[j]) != (before[i] > before[j]) ? 1 : 0;
             }
         }
         raced += kStep;
@@ -257,10 +334,15 @@ void test_race(vehicle::Paving paving, const char* name) {
     for (const LapClock& clock : clocks) {
         fewest = std::min(fewest, clock.laps());
     }
-    std::printf("%-8s race of %d: slowest did %d laps in %.0f s, %d passes, %d bumps, %.1f m off the centreline, stuck %d times\n",
-                name, kCars, fewest, raced, passes, bumps, strayed, stuck);
+    const std::vector<Standing> end = race.standings();
+    std::printf("%-8s race of %d: won in %.1f s from place %d, the last %.1f s behind with %d laps, %d passes, %d bumps, %.1f m off the centreline, stuck %d times\n",
+                name, kCars, end.front().time, end.front().car + 1, end.back().time - end.front().time, end.back().laps, passes, bumps, strayed, stuck);
     const std::string who = std::string("race on ") + name;
     check(fewest >= 2, who + ": someone got left behind");
+    check(race.finished() && race.winner() >= 0, who + ": it doesn't finish");
+    for (const Standing& each : end) {
+        check(each.home && each.best > 15.0 && each.best < 45.0, who + ": someone doesn't come home");
+    }
     check(passes >= 3, who + ": nobody passes anybody");
     check(bumps <= 12, who + ": they keep running into each other");
     check(strayed < track.track_width * 0.5 - 0.9, who + ": into the wall");
@@ -480,6 +562,7 @@ int main() {
     test_laps(vehicle::Paving::Clay, "clay", 22.0, 32.0);
     test_laps(vehicle::Paving::Asphalt, "asphalt", 20.0, 30.0);
     test_laps(vehicle::Paving::Snow, "snow", 28.0, 42.0);
+    test_race_rules();
     test_race(vehicle::Paving::Clay, "clay");
     test_race(vehicle::Paving::Asphalt, "asphalt");
     test_race(vehicle::Paving::Snow, "snow");
