@@ -2,6 +2,7 @@
 // Holds the port against recordings of the Godot game (record_reference.gd).
 // A plain rigid body on flat ground stands in for the engine, so what's being
 // compared is the port's own code and not Unreal's physics.
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>

@@ -2,6 +2,7 @@
 // The hill without an engine: the truck tows its trailer round, bots drive up
 // the ramp and ride it, and somebody wins. Cars don't bump into each other or
 // the trailer here; wheels do stand on it.
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
