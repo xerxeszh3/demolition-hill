@@ -34,7 +34,7 @@ ground layers and 1K for the rest. Large binaries are stored with Git LFS.
 | `unreal/Art/Hatch.glb` | Daniel Zhabotinsky | ["Tiara GT '83 Tuned - Low poly model"](https://sketchfab.com/3d-models/tiara-gt-83-tuned-low-poly-model-59a0eaaa2af144b2956957e7032d0221) | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `unreal/Art/Van.glb` | Daniel Zhabotinsky | ["Shvan 92 Custom - Low poly model"](https://sketchfab.com/3d-models/shvan-92-custom-low-poly-model-46ebb084bed64843b8311d87fb0459d4) | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `unreal/Art/Muscle.glb` | Daniel Zhabotinsky | ["Phoenix 455 '71 - Low poly model"](https://sketchfab.com/3d-models/phoenix-455-71-low-poly-model-955edc733c6d44fabc0ad7c246a15896) | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| `unreal/Art/Truck.glb` | Daniel Zhabotinsky | ["Shvan 92 Custom - Low poly model"](https://sketchfab.com/3d-models/shvan-92-custom-low-poly-model-46ebb084bed64843b8311d87fb0459d4), standing in for a pickup | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `unreal/Art/Truck.glb` | Daniel Zhabotinsky | ["Lightbody '90 MD Pickup - Low poly model"](https://sketchfab.com/3d-models/lightbody-90-md-pickup-low-poly-model-3b3ac59245c44872b06ad85673be9643) | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `unreal/Art/Trailer.glb`, `unreal/Art/trailer/` | [jimbogies](https://sketchfab.com/jimbogies) | ["Trailer"](https://sketchfab.com/3d-models/trailer-b2dd63b6c34d4a3a934abcafa6924b98) | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `unreal/Art/zhabotinsky/` | Daniel Zhabotinsky | The textures of their models above | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
@@ -49,6 +49,11 @@ resized to the game's deck and ramp, the ramp cut loose, its tyres and rims
 left out, textures recompressed.
 
 ## Sounds
+
+Engines are computed while you play, not recorded. In the Unreal version the
+ones close to you are a simulation of the gas in every cylinder and pipe,
+adapted from [Firing Order](https://github.com/Meenic/firing-order) by Meenic
+(MIT licence, kept in `unreal/Source/DemolitionHill/Core/src/gas_engine.cpp`).
 
 Everything in `game/assets/audio/` (crashes, tyres, scrapes, glass, crowd,
 horn) was cut, levelled and looped by `scripts/build-sounds.py` from these

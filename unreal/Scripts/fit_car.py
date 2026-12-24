@@ -11,7 +11,7 @@ this author's cars share) and how its loose pieces hang (Core/src/car_pieces/<Na
 
 (Sedan: chapman_73, Wagon: fairheaven_sw_84, Hatch: tiara_gt_83_tuned, Van:
 shvan_92_custom, Muscle: phoenix_455_71. Truck, which pulls the trailer and
-never breaks: shvan_92_custom as well for now.)
+never breaks: lightbody_90_md_pickup.)
 
 Needs numpy and Pillow. Where the models come from: ASSETS.md.
 
@@ -179,9 +179,16 @@ CARS = {
     },
 }
 
-# The van again, longer and wider, until there's a pickup. In one piece.
-CARS["Truck"] = dict(CARS["Van"], axle=1.75, wheel_size=(0.38, 0.28, -0.37), widen=1.02, lift=0.08, overhang=(1.75, 0.95),
-                     arches=((0.40, 0.46, 0.74), (0.38, 0.46, 0.76)), beacons=(0.72, 1.87, 0.42))
+# In one piece: it never breaks.
+CARS["Truck"] = {
+    "axle": 1.75, "wheel_size": (0.38, 0.28, -0.37), "beacons": (0.62, 1.68, 0.36),
+    "axles": (1.9284, -1.2330, 0.3848), "widen": 0.95, "lift": 0.01, "overhang": (1.4, 0.92),
+    "arches": ((0.42, 0.435, 0.74), (0.42, 0.435, 0.74)),
+    "skin": ["Body_UTL", "Hood_UTL", "Truckbed_UTL", "Bumper_Front_UTL"], "bends": ["Interior", *LIGHTS],
+    "frame": ["_bottom", "Truckbed_Trim", "Bumper_front_inner", "Bumper_rear", "Bullbar"], "stiff": ["suspension"], "wheel": "WheelStock_FR",
+    "seats": "Seats", "fineness": 0.14, "seat": (0.52, -0.38, 0.94), "hip_height": 0.81, "floor": 0.59, "steering": (-0.02, -0.03),
+    "pieces": {}, "bits": {},
+}
 
 CELL = 5000.0  # corners closer than 0.2 mm are one
 
@@ -457,6 +464,8 @@ def line(gap):
 
 def cut_skin(car, skin):
     """The painted shell, with the wings taken out of it along the gaps."""
+    if "door" not in car:
+        return {"": skin}
     before = lambda name: (lambda p: p[:, 0] - line(car[name])(p[:, 1]))
     left = lambda t: t[:, :, 2].mean(1) < 0
     front, rest = clip(skin, before("door"))
@@ -478,6 +487,8 @@ def in_gaps(car, triangles):
     """Which triangles are the walls of a gap between panels: no paint or light gets there."""
     p = triangles[:, :, :3]
     inside = np.zeros(len(triangles), bool)
+    if "door" not in car:
+        return inside
     for gap in [car["door"], car["bed"], *([] if isinstance(car["tail"], float) else [car["tail"]]), *car.get("other_gaps", [])]:
         inside |= ((np.abs(p[:, :, 0] - line(gap)(p[:, :, 1])) < 0.011) & (p[:, :, 1] > gap[0][0] - 0.04) & (p[:, :, 1] < gap[-1][0] + 0.02)).all(1)
     return inside & (np.abs(p[:, :, 2]).min(1) > 0.5)
@@ -677,7 +688,7 @@ def main():
             pieces.add(piece, "Trim", placed[gaps])
     for label, material, triangles in model.find(*car.get("frame", ["Bottom"])):
         for piece, part in shared_out(car, triangles):
-            pieces.add(piece, slot_of(material), fit.place(split(part, 0.12 if piece else 0.16)))
+            pieces.add(piece, slot_of(material), fit.place(split(part, 0.12 if piece else 0.25 if "axle" in car else 0.16)))
     taken = set()
     for piece, names in car["pieces"].items():
         for label, material, triangles in model.find(*names):
@@ -696,7 +707,7 @@ def main():
                 placed[:, :, :3] += (0.0, car["steering"][1], -car["steering"][0])
             pieces.add(piece, slot, placed)
     for label, material, triangles in model.find(*car["stiff"]):
-        placed = fit.place(triangles, lift="Suspension" not in label, arches=False)
+        placed = fit.place(triangles, lift="uspension" not in label, arches=False)
         if "Rollcage" in label:
             placed[:, :, 1] += car["cage"]
         pieces.add("Inside", slot_of(material), placed)
