@@ -126,6 +126,7 @@ Wreck::Wreck(const CarSetup& car, BodyStyle style, std::uint32_t seed) : fragili
 void Wreck::repair() {
     model_.reset();
     touches_.clear();
+    told_.clear();
     for (Piece& piece : pieces_) {
         piece.state = State::Attached;
         piece.angle = piece.speed = 0.0;
@@ -135,7 +136,7 @@ void Wreck::repair() {
 }
 
 void Wreck::touch(std::uint64_t other, const Vec3& point, const Vec3& push, double impulse) {
-    if (!(impulse > 0.0) || !std::isfinite(impulse + point.dot(point) + push.dot(push))) {
+    if (follows_ || !(impulse > 0.0) || !std::isfinite(impulse + point.dot(point) + push.dot(push))) {
         return;
     }
     auto it = std::find_if(touches_.begin(), touches_.end(), [other](const Touch& t) { return t.other == other; });
@@ -162,6 +163,22 @@ void Wreck::land(const Touch& touch) {
         impact.push = (-impact.point).normalized();
     }
     impact.damage = model_.apply_impact({impact.point.x, impact.point.y, impact.point.z, touch.impulse * fragility_});
+    feel(impact);
+}
+
+void Wreck::tell(const Impact& impact) {
+    told_.push_back(impact);
+}
+
+void Wreck::tell(const std::array<std::uint8_t, damage::kZoneCount>& health) {
+    std::array<std::uint8_t, damage::kZoneCount> now = model_.pack();
+    for (std::size_t i = 0; i < now.size(); ++i) {
+        now[i] = std::min(now[i], health[i]);
+    }
+    model_.unpack(now);
+}
+
+void Wreck::feel(const Impact& impact) {
     impacts_.push_back(impact);
     if (impact.damage < 25.0) {
         return;
@@ -216,7 +233,13 @@ void Wreck::step(double dt, const Pose& pose, const Vec3& velocity, double forwa
             ++i;
         }
     }
-    model_.step(dt);
+    for (const Impact& impact : told_) {
+        feel(impact);
+    }
+    told_.clear();
+    if (!follows_) {
+        model_.step(dt);
+    }
 
     // What a hanging piece feels: gravity, and the car moving out from under it.
     if (started_) {

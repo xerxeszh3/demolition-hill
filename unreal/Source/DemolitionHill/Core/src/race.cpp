@@ -20,7 +20,7 @@ void RaceRound::update(int car, const LapClock& clock, bool runs, double dt) {
     if (car < 0 || static_cast<std::size_t>(car) >= cars_.size() || finished_ || laps_ == 0) {
         return;
     }
-    Car& me = cars_[static_cast<std::size_t>(car)];
+    Progress& me = cars_[static_cast<std::size_t>(car)];
     if (!me.home) {
         const double covered = clock.progress(lap_length_);
         const double moved = covered - me.covered;
@@ -48,18 +48,29 @@ void RaceRound::update(int car, const LapClock& clock, bool runs, double dt) {
     }
     bool going = false;
     double latest = 0.0;
-    for (const Car& each : cars_) {
+    for (const Progress& each : cars_) {
         going |= !each.home && !each.out;
         latest = std::max(latest, each.time);
     }
     finished_ = !going || (flagged_ && latest > flag_at_ + kStragglers);
 }
 
+void RaceRound::tell(bool flagged, bool finished) {
+    flagged_ = flagged;
+    finished_ = finished;
+}
+
+void RaceRound::tell(const std::vector<Progress>& cars) {
+    if (cars.size() == cars_.size()) {
+        cars_ = cars;
+    }
+}
+
 bool RaceRound::home(int car) const {
     return car >= 0 && static_cast<std::size_t>(car) < cars_.size() && cars_[static_cast<std::size_t>(car)].home;
 }
 
-bool RaceRound::ahead(const Car& a, const Car& b) const {
+bool RaceRound::ahead(const Progress& a, const Progress& b) const {
     if (a.out != b.out) {
         return b.out;
     }
@@ -78,7 +89,7 @@ int RaceRound::winner() const {
 
 double RaceRound::last_lap() const {
     double most = 0.0;
-    for (const Car& each : cars_) {
+    for (const Progress& each : cars_) {
         most = std::max(most, each.out ? 0.0 : each.covered);
     }
     return laps_ > 0 ? std::clamp(most / lap_length_ - (laps_ - 1), 0.0, 1.0) : 0.0;
@@ -87,7 +98,7 @@ double RaceRound::last_lap() const {
 std::vector<Standing> RaceRound::standings() const {
     std::vector<Standing> all;
     for (std::size_t i = 0; i < cars_.size(); ++i) {
-        const Car& each = cars_[i];
+        const Progress& each = cars_[i];
         all.push_back({static_cast<int>(i), each.laps, each.time, each.best, 0.0, each.home, each.out});
     }
     std::stable_sort(all.begin(), all.end(), [this](const Standing& a, const Standing& b) {
@@ -104,7 +115,7 @@ int RaceRound::place(int car) const {
         return 0;
     }
     int place = 1;
-    for (const Car& each : cars_) {
+    for (const Progress& each : cars_) {
         place += &each != &cars_[static_cast<std::size_t>(car)] && ahead(each, cars_[static_cast<std::size_t>(car)]) ? 1 : 0;
     }
     return place;

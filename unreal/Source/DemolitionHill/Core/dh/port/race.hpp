@@ -23,6 +23,16 @@ struct Standing {
 // laps they've done.
 class RaceRound {
 public:
+    // How far one car has come.
+    struct Progress {
+        double covered = 0.0;  // m since the line
+        double time = 0.0;
+        double best = 0.0;
+        int laps = 0;
+        bool home = false;
+        bool out = false;
+    };
+
     void start(int cars, int laps, double lap_length);
     // Every step for every car, with its lap clock. `dt` is 0 until the start
     // is given; `runs` is false once it can't come home any more.
@@ -40,18 +50,15 @@ public:
     std::vector<Standing> standings() const;
     int place(int car) const;  // from 1
 
-private:
-    struct Car {
-        double covered = 0.0;  // m since the line
-        double time = 0.0;
-        double best = 0.0;
-        int laps = 0;
-        bool home = false;
-        bool out = false;
-    };
-    bool ahead(const Car& a, const Car& b) const;
+    const std::vector<Progress>& progress() const { return cars_; }
+    // From the host of a game, in place of `update`.
+    void tell(bool flagged, bool finished);
+    void tell(const std::vector<Progress>& cars);
 
-    std::vector<Car> cars_;
+private:
+    bool ahead(const Progress& a, const Progress& b) const;
+
+    std::vector<Progress> cars_;
     double lap_length_ = 1.0;
     double flag_at_ = 0.0;  // s
     int laps_ = 0;

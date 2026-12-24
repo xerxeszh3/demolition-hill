@@ -1,0 +1,808 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "dh/port/session.hpp"
+
+#include <algorithm>
+#include <charconv>
+#include <random>
+
+#include "dh/port/car_specs.hpp"
+
+namespace dh::port {
+namespace {
+
+constexpr double kAskAgain = 0.4;       // s
+constexpr double kJoinWithin = 12.0;    // s
+constexpr double kSilence = 25.0;       // s; a slow PC says nothing while it loads
+constexpr double kAnswerWithin = 6.0;   // s for the newly welcome to say something
+constexpr std::size_t kMostStrangers = 32;
+constexpr std::size_t kMostNameBytes = 40;
+constexpr std::size_t kMostHeldInputs = 256;
+
+enum Kind : std::uint8_t { kWho = 1, kHere, kHello, kWelcome, kRefused, kTalk, kBye };
+enum Message : std::uint8_t { kRoster = 1, kStart, kLobby, kNews, kLook, kReady };
+
+std::uint64_t any_number() {
+    static std::random_device source;
+    std::uint64_t value = 0;
+    while (value == 0) {
+        value = static_cast<std::uint64_t>(source()) << 32 | source();
+    }
+    return value;
+}
+
+Writer packet(Kind kind) {
+    Writer w;
+    w.u8('D');
+    w.u8('H');
+    w.u8(kind);
+    return w;
+}
+bool open(Reader& in, std::uint8_t& kind) {
+    std::uint8_t d = 0, h = 0;
+    return in.u8(d) && in.u8(h) && d == 'D' && h == 'H' && in.u8(kind);
+}
+Bytes wrap(const Bytes& talk) {
+    Writer w = packet(kTalk);
+    w.raw(talk);
+    return w.bytes();
+}
+
+void write(Writer& w, const Look& look) {
+    w.u8(static_cast<std::uint8_t>(look.style));
+    w.u8(static_cast<std::uint8_t>(look.paint));
+}
+bool read(Reader& in, Look& look) {
+    std::uint8_t style = 0, paint = 0;
+    if (!in.u8(style) || !in.u8(paint) || style >= static_cast<int>(BodyStyle::Count)) {
+        return false;
+    }
+    look = {style, paint};
+    return true;
+}
+
+void write(Writer& w, const Plan& plan) {
+    w.u8(static_cast<std::uint8_t>((plan.hill ? 1 : 0) | (plan.day ? 2 : 0)));
+    w.u8(static_cast<std::uint8_t>(plan.paving));
+    w.u8(static_cast<std::uint8_t>(plan.laps));
+    w.u8(static_cast<std::uint8_t>(plan.bots));
+}
+bool read(Reader& in, Plan& plan) {
+    std::uint8_t bits = 0, paving = 0, laps = 0, bots = 0;
+    if (!in.u8(bits) || !in.u8(paving) || !in.u8(laps) || !in.u8(bots) || bits > 3 || paving > 2 || laps < 1 || bots >= kMostCars) {
+        return false;
+    }
+    plan = {(bits & 1) != 0, (bits & 2) != 0, paving, laps, bots};
+    return true;
+}
+
+}  // namespace
+
+Address read_address(const std::string& text) {
+    const std::size_t from = text.find_first_not_of(' ');
+    if (from == std::string::npos) {
+        return 0;
+    }
+    const char* at = text.data() + from;
+    const char* end = text.data() + text.find_last_not_of(' ') + 1;
+    const auto number = [&](std::uint32_t most, std::uint32_t& value) {
+        const auto [next, error] = std::from_chars(at, end, value);
+        const bool good = error == std::errc() && value <= most;
+        at = next;
+        return good;
+    };
+    const auto next_is = [&](char c) { return at < end && *at++ == c; };
+    std::uint32_t ip = 0, port = kNetPort;
+    for (int i = 0; i < 4; ++i) {
+        std::uint32_t part = 0;
+        if ((i > 0 && !next_is('.')) || !number(255, part)) {
+            return 0;
+        }
+        ip = ip << 8 | part;
+    }
+    if (at < end && (!next_is(':') || !number(65535, port))) {
+        return 0;
+    }
+    return at == end && ip != 0 && port != 0 ? address_of(ip, static_cast<std::uint16_t>(port)) : 0;
+}
+
+std::string write_address(Address address) {
+    const auto ip = static_cast<std::uint32_t>(address >> 16);
+    const auto port = static_cast<std::uint16_t>(address);
+    std::string text = std::to_string(ip >> 24) + "." + std::to_string(ip >> 16 & 255) + "." + std::to_string(ip >> 8 & 255) + "." + std::to_string(ip & 255);
+    return port == kNetPort ? text : text + ":" + std::to_string(port);
+}
+
+std::string clean_name(const std::string& raw) {
+    std::string clean;
+    int letters = 0;
+    for (std::size_t i = 0; i < raw.size() && letters < kMostNameLetters;) {
+        const auto lead = static_cast<unsigned char>(raw[i]);
+        const std::size_t size = lead < 0x80 ? 1 : lead >= 0xc2 && lead < 0xe0 ? 2 : lead >= 0xe0 && lead < 0xf0 ? 3 : lead >= 0xf0 && lead < 0xf5 ? 4 : 0;
+        bool whole = size > 0 && i + size <= raw.size();
+        for (std::size_t k = 1; whole && k < size; ++k) {
+            whole = (static_cast<unsigned char>(raw[i + k]) & 0xc0) == 0x80;
+        }
+        const bool control = lead < 32 || lead == 127 || (whole && lead == 0xc2 && static_cast<unsigned char>(raw[i + 1]) < 0xa0);
+        const std::size_t step = whole ? size : 1;
+        if (whole && !control && !(clean.empty() && lead == ' ')) {
+            if (clean.size() + size > kMostNameBytes) {
+                break;
+            }
+            clean.append(raw, i, size);
+            ++letters;
+        }
+        i += step;
+    }
+    while (!clean.empty() && clean.back() == ' ') {
+        clean.pop_back();
+    }
+    return clean.empty() ? "Driver" : clean;
+}
+
+int RoundConfig::car_of(int player) const {
+    for (std::size_t i = 0; i < cars.size(); ++i) {
+        if (cars[i].player == player && player >= 0) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+Bytes encode_round(const RoundConfig& round) {
+    Writer w;
+    w.u8(round.number);
+    write(w, round.plan);
+    w.u32(round.seed);
+    w.u8(static_cast<std::uint8_t>(round.cars.size()));
+    for (const RoundCar& car : round.cars) {
+        w.u8(static_cast<std::uint8_t>(car.player < 0 ? 255 : car.player));
+        w.text(car.name, kMostNameBytes);
+        w.u8(static_cast<std::uint8_t>(car.style));
+        for (const double each : car.color) {
+            w.half(each);
+        }
+    }
+    return w.bytes();
+}
+
+bool decode_round(Reader& in, RoundConfig& round) {
+    std::uint8_t count = 0;
+    if (!in.u8(round.number) || !read(in, round.plan) || !in.u32(round.seed) || !in.u8(count) || count < 1 || count > kMostCars) {
+        return false;
+    }
+    round.cars.assign(count, {});
+    for (RoundCar& car : round.cars) {
+        std::uint8_t player = 0, style = 0;
+        if (!in.u8(player) || !in.text(car.name, kMostNameBytes) || !in.u8(style) || style >= static_cast<int>(BodyStyle::Count)) {
+            return false;
+        }
+        car.player = player == 255 ? -1 : player;
+        car.name = clean_name(car.name);
+        car.style = style;
+        for (double& each : car.color) {
+            if (!in.half(each)) {
+                return false;
+            }
+            each = std::clamp(each, 0.0, 1.0);
+        }
+    }
+    return in.remaining() == 0;
+}
+
+Bytes ask_who_hosts() {
+    Writer w = packet(kWho);
+    for (int i = 0; i < 90; ++i) {
+        w.u8(0);  // no answer is longer than the question
+    }
+    return w.bytes();
+}
+
+bool read_found(const Packet& packet, Found& found) {
+    Reader in(packet.data);
+    std::uint8_t kind = 0, players = 0;
+    if (!open(in, kind) || kind != kHere || !in.text(found.version, 20) || !in.text(found.name, kMostNameBytes) || !in.u8(players) || !in.flag(found.playing)) {
+        return false;
+    }
+    found.name = clean_name(found.name);
+    found.version = clean_name(found.version);
+    found.players = players;
+    found.at = packet.peer;
+    return true;
+}
+
+HostSession::HostSession(const std::string& name, const Look& look) {
+    players_.push_back({0, clean_name(name), look, 0});
+}
+
+const Player* HostSession::player(int id) const {
+    const auto at = std::find_if(players_.begin(), players_.end(), [id](const Player& p) { return p.id == id; });
+    return at == players_.end() ? nullptr : &*at;
+}
+
+std::string HostSession::unique(const std::string& name, int id) const {
+    const std::string clean = clean_name(name);
+    std::string candidate = clean;
+    const auto taken = [&](const std::string& it) {
+        return std::any_of(players_.begin(), players_.end(), [&](const Player& p) { return p.id != id && p.name == it; });
+    };
+    for (int n = 2; taken(candidate); ++n) {
+        std::string stem = clean;
+        const std::string tail = " " + std::to_string(n);
+        // Drop whole letters until it fits.
+        while (clean_name(stem + tail) != stem + tail) {
+            do {
+                stem.pop_back();
+            } while (!stem.empty() && (static_cast<unsigned char>(stem.back()) & 0xc0) == 0x80);
+            if (!stem.empty() && static_cast<unsigned char>(stem.back()) >= 0xc0) {
+                stem.pop_back();
+            }
+        }
+        candidate = stem + tail;
+    }
+    return candidate;
+}
+
+Bytes HostSession::roster() const {
+    Writer w;
+    w.u8(kRoster);
+    write(w, plan_);
+    w.u8(playing_ ? 1 : 0);
+    w.u8(static_cast<std::uint8_t>(players_.size()));
+    for (const Player& each : players_) {
+        w.u8(static_cast<std::uint8_t>(each.id));
+        w.text(each.name, kMostNameBytes);
+        write(w, each.look);
+        w.u8(static_cast<std::uint8_t>(std::min(each.points, 255)));
+    }
+    return w.bytes();
+}
+
+void HostSession::tell_everyone(const Bytes& message) {
+    for (Peer& peer : peers_) {
+        if (peer.id >= 0) {
+            peer.link.send(message);
+        }
+    }
+}
+
+void HostSession::set_look(const Look& look) {
+    if (!(players_.front().look == look)) {
+        players_.front().look = look;
+        tell_everyone(roster());
+    }
+}
+
+void HostSession::set_plan(const Plan& plan) {
+    if (!(plan_ == plan)) {
+        plan_ = plan;
+        tell_everyone(roster());
+    }
+}
+
+void HostSession::add_points(int id, int points) {
+    for (Player& each : players_) {
+        if (each.id == id) {
+            each.points += points;
+            tell_everyone(roster());
+        }
+    }
+}
+
+const RoundConfig& HostSession::start(RoundConfig round) {
+    round.number = static_cast<std::uint8_t>(round_.number + 1);
+    round_ = std::move(round);
+    playing_ = true;
+    inputs_.clear();
+    const Bytes all = roster();
+    Writer w;
+    w.u8(kStart);
+    w.raw(encode_round(round_));
+    for (Peer& peer : peers_) {
+        peer.in_round = round_.car_of(peer.id) >= 0;
+        peer.ready = false;
+        if (peer.id >= 0) {
+            peer.link.send(all);
+            if (peer.in_round) {
+                peer.link.send(w.bytes());
+            }
+        }
+    }
+    return round_;
+}
+
+void HostSession::back_to_lobby() {
+    playing_ = false;
+    Writer w;
+    w.u8(kLobby);
+    for (Peer& peer : peers_) {
+        if (peer.in_round) {
+            peer.link.send(w.bytes());
+        }
+        peer.in_round = peer.ready = false;
+    }
+    tell_everyone(roster());
+}
+
+bool HostSession::lineup_changed() const {
+    int here = 0;
+    for (const Player& each : players_) {
+        here += round_.car_of(each.id) >= 0 ? 1 : 0;
+    }
+    const auto in_it = std::count_if(round_.cars.begin(), round_.cars.end(), [](const RoundCar& c) { return c.player >= 0; });
+    return here != static_cast<int>(players_.size()) || here != static_cast<int>(in_it);
+}
+
+std::vector<int> HostSession::loading() const {
+    std::vector<int> all;
+    for (const Peer& peer : peers_) {
+        if (peer.in_round && !peer.ready) {
+            all.push_back(peer.id);
+        }
+    }
+    return all;
+}
+
+std::vector<HostSession::Input> HostSession::take_inputs() {
+    std::vector<Input> all;
+    all.swap(inputs_);
+    return all;
+}
+
+bool HostSession::watching(int id) const {
+    return std::any_of(peers_.begin(), peers_.end(), [id](const Peer& p) { return p.id == id && p.in_round && p.ready; });
+}
+
+void HostSession::show(int id, const Bytes& snapshot, double now) {
+    for (Peer& peer : peers_) {
+        if (peer.id == id && peer.in_round && peer.ready) {
+            for (const Bytes& each : peer.link.pack(now, snapshot)) {
+                send(peer.at, wrap(each));
+            }
+        }
+    }
+}
+
+void HostSession::tell(const Bytes& news) {
+    Writer w;
+    w.u8(kNews);
+    w.raw(news);
+    for (Peer& peer : peers_) {
+        if (peer.in_round && peer.ready) {
+            peer.link.send(w.bytes());
+        }
+    }
+}
+
+void HostSession::receive(const Packet& packet, double now) {
+    Reader in(packet.data);
+    std::uint8_t kind = 0;
+    if (!open(in, kind)) {
+        return;
+    }
+    if (kind == kWho && packet.data.size() >= 90) {
+        Writer w = port::packet(kHere);
+        w.text(kNetVersion, 20);
+        w.text(players_.front().name, kMostNameBytes);
+        w.u8(static_cast<std::uint8_t>(players_.size()));
+        w.u8(playing_ ? 1 : 0);
+        send(packet.peer, w.bytes());
+        return;
+    }
+    if (kind == kHello) {
+        hello(packet, in, now);
+        return;
+    }
+    if (kind != kTalk && kind != kBye) {
+        return;
+    }
+    for (std::size_t i = 0; i < peers_.size(); ++i) {
+        Peer& peer = peers_[i];
+        if (peer.at != packet.peer) {
+            continue;
+        }
+        if (kind == kBye) {
+            std::uint64_t token = 0;
+            Reader copy = in;
+            if (copy.u64(token) && token == peer.link.token()) {
+                drop(i);
+                return;
+            }
+            continue;
+        }
+        std::vector<Bytes> messages;
+        Bytes loose;
+        Reader copy = in;
+        if (!peer.link.unpack(copy, now, messages, loose)) {
+            continue;
+        }
+        if (peer.id < 0) {
+            welcome(packet.peer, peer.link.token());
+        }
+        // `peers_` may have changed.
+        const auto it = std::find_if(peers_.begin(), peers_.end(), [&](const Peer& p) { return p.at == packet.peer && p.id >= 0; });
+        if (it == peers_.end()) {
+            return;
+        }
+        for (const Bytes& each : messages) {
+            hear(*it, each);
+        }
+        if (!loose.empty() && it->in_round && it->ready && inputs_.size() < kMostHeldInputs) {
+            inputs_.push_back({it->id, std::move(loose)});
+        }
+        return;
+    }
+}
+
+void HostSession::hello(const Packet& packet, Reader& in, double now) {
+    std::string version, name;
+    std::uint64_t nonce = 0;
+    Look look;
+    if (!in.u64(nonce) || !in.text(version, 20)) {
+        return;
+    }
+    const auto refuse = [&](const std::string& why) {
+        Writer w = port::packet(kRefused);
+        w.u64(nonce);
+        w.text(why);
+        send(packet.peer, w.bytes());
+    };
+    if (version != kNetVersion) {
+        refuse("You have version " + clean_name(version) + " and the host has " + kNetVersion + ". Update to play together.");
+        return;
+    }
+    if (!in.text(name, kMostNameBytes) || !read(in, look)) {
+        return;
+    }
+    auto known = std::find_if(peers_.begin(), peers_.end(), [&](const Peer& p) { return p.at == packet.peer && p.nonce == nonce; });
+    if (known == peers_.end()) {
+        const auto strangers = static_cast<std::size_t>(std::count_if(peers_.begin(), peers_.end(), [](const Peer& p) { return p.id < 0; }));
+        const bool back = std::any_of(peers_.begin(), peers_.end(), [&](const Peer& p) { return p.at == packet.peer && p.id >= 0; });
+        if ((players_.size() >= static_cast<std::size_t>(kMostPlayers) && !back) || strangers >= kMostStrangers) {
+            refuse("The game is full.");
+            return;
+        }
+        Peer peer;
+        peer.at = packet.peer;
+        peer.nonce = nonce;
+        peer.link = Link(any_number(), now);
+        peer.name = clean_name(name);
+        peer.look = look;
+        peer.since = now;
+        peers_.push_back(std::move(peer));
+        known = std::prev(peers_.end());
+    }
+    Writer w = port::packet(kWelcome);
+    w.u64(nonce);
+    w.u64(known->link.token());
+    send(packet.peer, w.bytes());
+}
+
+// It has our token, so it really is where it says: in it comes.
+void HostSession::welcome(Address at, std::uint64_t token) {
+    // The same place again: it lost the connection and is back.
+    for (std::size_t i = peers_.size(); i-- > 0;) {
+        if (peers_[i].at == at && peers_[i].id >= 0) {
+            drop(i);
+        }
+    }
+    const auto it = std::find_if(peers_.begin(), peers_.end(), [&](const Peer& p) { return p.at == at && p.link.token() == token; });
+    if (players_.size() >= static_cast<std::size_t>(kMostPlayers)) {
+        goodbye(*it, "The game is full.");
+        peers_.erase(it);
+        return;
+    }
+    Peer& peer = *it;
+    while (player(next_id_) != nullptr || next_id_ == 0) {
+        next_id_ = (next_id_ + 1) % 250;
+    }
+    peer.id = next_id_;
+    next_id_ = (next_id_ + 1) % 250;
+    players_.push_back({peer.id, unique(peer.name, peer.id), peer.look, 0});
+    tell_everyone(roster());
+}
+
+void HostSession::hear(Peer& peer, const Bytes& message) {
+    Reader in(message);
+    std::uint8_t kind = 0, round = 0;
+    if (!in.u8(kind)) {
+        return;
+    }
+    if (kind == kReady && in.u8(round)) {
+        peer.ready = peer.in_round && round == round_.number;
+    } else if (kind == kLook) {
+        Look look;
+        if (read(in, look)) {
+            for (Player& each : players_) {
+                if (each.id == peer.id && !(each.look == look)) {
+                    each.look = look;
+                    tell_everyone(roster());
+                }
+            }
+        }
+    }
+}
+
+void HostSession::goodbye(const Peer& peer, const std::string& why) {
+    Writer w = packet(kBye);
+    w.u64(peer.link.token());
+    w.text(why);
+    for (int i = 0; i < 3; ++i) {
+        send(peer.at, w.bytes());
+    }
+}
+
+void HostSession::drop(std::size_t index) {
+    const int id = peers_[index].id;
+    peers_.erase(peers_.begin() + static_cast<std::ptrdiff_t>(index));
+    if (id >= 0) {
+        std::erase_if(players_, [id](const Player& p) { return p.id == id; });
+        tell_everyone(roster());
+    }
+}
+
+void HostSession::update(double now) {
+    for (std::size_t i = peers_.size(); i-- > 0;) {
+        const Peer& peer = peers_[i];
+        if (peer.id < 0 ? now - peer.since > kAnswerWithin : peer.link.silent_for(now) > kSilence || peer.link.clogged()) {
+            goodbye(peer, "The host heard nothing from you for too long.");
+            drop(i);
+        }
+    }
+    for (Peer& peer : peers_) {
+        if (peer.id >= 0) {
+            for (const Bytes& each : peer.link.pack(now)) {
+                send(peer.at, wrap(each));
+            }
+        }
+    }
+}
+
+std::vector<Packet> HostSession::take() {
+    std::vector<Packet> all;
+    all.swap(out_);
+    return all;
+}
+
+void HostSession::close() {
+    for (const Peer& peer : peers_) {
+        goodbye(peer, "The host left.");
+    }
+    peers_.clear();
+    players_.resize(1);
+}
+
+GuestSession::GuestSession(Address host, const std::string& name, const Look& look, double now)
+    : host_(host), name_(clean_name(name)), look_(look), nonce_(any_number()), began_(now) {}
+
+void GuestSession::end(const std::string& why) {
+    if (why_.empty()) {
+        why_ = why.empty() ? "The host left." : why;
+        in_ = false;
+        out_.clear();
+    }
+}
+
+void GuestSession::update(double now) {
+    if (over()) {
+        return;
+    }
+    if (!in_ && now - began_ > kJoinWithin) {
+        end(welcomed_ ? "The host stopped answering." : "No answer from " + write_address(host_) + ". Is the host waiting, and are you both on the same network or VPN?");
+        return;
+    }
+    if (!welcomed_) {
+        if (now - asked_ >= kAskAgain) {
+            asked_ = now;
+            Writer w = packet(kHello);
+            w.u64(nonce_);
+            w.text(kNetVersion, 20);
+            w.text(name_, kMostNameBytes);
+            write(w, look_);
+            out_.push_back({host_, w.bytes()});
+        }
+        return;
+    }
+    if (link_.silent_for(now) > kSilence || link_.clogged()) {
+        end("Lost the connection to the host.");
+        return;
+    }
+    for (const Bytes& each : link_.pack(now)) {
+        out_.push_back({host_, wrap(each)});
+    }
+}
+
+void GuestSession::receive(const Packet& packet, double now) {
+    if (packet.peer != host_ || over()) {
+        return;
+    }
+    Reader in(packet.data);
+    std::uint8_t kind = 0;
+    std::uint64_t number = 0;
+    if (!open(in, kind)) {
+        return;
+    }
+    if ((kind == kWelcome || kind == kRefused) && !welcomed_) {
+        if (!in.u64(number) || number != nonce_) {
+            return;
+        }
+        std::string why;
+        if (kind == kRefused) {
+            end(in.text(why) ? why : "The host said no.");
+        } else if (in.u64(number)) {
+            welcomed_ = true;
+            link_ = Link(number, now);
+            Writer w;  // anything will do to show we have the token
+            w.u8(kLook);
+            write(w, look_);
+            link_.send(w.bytes());
+        }
+        return;
+    }
+    if (!welcomed_) {
+        return;
+    }
+    if (kind == kBye) {
+        std::string why;
+        if (in.u64(number) && number == link_.token()) {
+            in.text(why);
+            end(why);
+        }
+        return;
+    }
+    if (kind != kTalk) {
+        return;
+    }
+    std::vector<Bytes> messages;
+    Bytes loose;
+    if (!link_.unpack(in, now, messages, loose)) {
+        return;
+    }
+    for (const Bytes& each : messages) {
+        hear(each);
+    }
+    if (!loose.empty()) {
+        snapshots_.push_back(std::move(loose));
+    }
+}
+
+void GuestSession::hear(const Bytes& message) {
+    Reader in(message);
+    std::uint8_t kind = 0;
+    if (!in.u8(kind)) {
+        return;
+    }
+    if (kind == kRoster) {
+        Plan plan;
+        bool playing = false;
+        std::uint8_t count = 0;
+        if (!read(in, plan) || !in.flag(playing) || !in.u8(count) || count > kMostPlayers) {
+            return;
+        }
+        std::vector<Player> all(count);
+        for (Player& each : all) {
+            std::uint8_t id = 0, points = 0;
+            if (!in.u8(id) || !in.text(each.name, kMostNameBytes) || !read(in, each.look) || !in.u8(points)) {
+                return;
+            }
+            each.id = id;
+            each.name = clean_name(each.name);
+            each.points = points;
+        }
+        if (!in_ && !all.empty()) {
+            in_ = true;
+            id_ = all.back().id;  // whoever has just come is last
+        }
+        players_ = std::move(all);
+        plan_ = plan;
+        playing_ = playing;
+    } else if (kind == kStart) {
+        RoundConfig round;
+        if (decode_round(in, round) && round.car_of(id_) >= 0) {
+            start_ = std::move(round);
+            ended_ = false;
+            snapshots_.clear();
+            news_.clear();
+        }
+    } else if (kind == kLobby) {
+        ended_ = true;
+        start_.reset();
+    } else if (kind == kNews) {
+        news_.emplace_back(message.begin() + 1, message.end());
+    }
+}
+
+void GuestSession::set_look(const Look& look) {
+    if (!(look_ == look)) {
+        look_ = look;
+        if (welcomed_) {
+            Writer w;
+            w.u8(kLook);
+            write(w, look_);
+            link_.send(w.bytes());
+        }
+    }
+}
+
+std::optional<RoundConfig> GuestSession::take_start() {
+    std::optional<RoundConfig> it;
+    it.swap(start_);
+    return it;
+}
+
+bool GuestSession::take_end() {
+    const bool it = ended_;
+    ended_ = false;
+    return it;
+}
+
+void GuestSession::ready(std::uint8_t round) {
+    Writer w;
+    w.u8(kReady);
+    w.u8(round);
+    link_.send(w.bytes());
+}
+
+void GuestSession::steer(const Bytes& input, double now) {
+    if (in_) {
+        for (const Bytes& each : link_.pack(now, input)) {
+            out_.push_back({host_, wrap(each)});
+        }
+    }
+}
+
+std::vector<Bytes> GuestSession::take_snapshots() {
+    std::vector<Bytes> all;
+    all.swap(snapshots_);
+    return all;
+}
+
+std::vector<Bytes> GuestSession::take_news() {
+    std::vector<Bytes> all;
+    all.swap(news_);
+    return all;
+}
+
+std::vector<Packet> GuestSession::take() {
+    std::vector<Packet> all;
+    all.swap(out_);
+    return all;
+}
+
+void GuestSession::leave() {
+    if (welcomed_ && !over()) {
+        Writer w = packet(kBye);
+        w.u64(link_.token());
+        end("You left.");
+        for (int i = 0; i < 3; ++i) {
+            out_.push_back({host_, w.bytes()});
+        }
+    } else {
+        end("You left.");
+    }
+}
+
+double BadRoad::roll() {
+    dice_ ^= dice_ << 13;
+    dice_ ^= dice_ >> 17;
+    dice_ ^= dice_ << 5;
+    return dice_ / 4294967296.0;
+}
+
+void BadRoad::put(Packet packet, double now) {
+    if (roll() >= loss) {
+        late_.push_back({now + lag + jitter * roll(), std::move(packet)});
+    }
+}
+
+std::vector<Packet> BadRoad::take(double now) {
+    std::vector<Packet> due;
+    std::stable_sort(late_.begin(), late_.end(), [](const Late& a, const Late& b) { return a.due < b.due; });
+    std::size_t count = 0;
+    while (count < late_.size() && late_[count].due <= now) {
+        due.push_back(std::move(late_[count++].packet));
+    }
+    late_.erase(late_.begin(), late_.begin() + static_cast<std::ptrdiff_t>(count));
+    return due;
+}
+
+}  // namespace dh::port

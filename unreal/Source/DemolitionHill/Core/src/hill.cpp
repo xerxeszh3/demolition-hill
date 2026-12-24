@@ -69,6 +69,9 @@ void HillRound::update(const OvalTrack& track, const RigState& rig, const std::v
 }
 
 bool HillRound::lapped(int car) const {
+    if (told_) {
+        return told(car).lapped;
+    }
     return car >= 0 && car < static_cast<int>(laps_.size()) && is_lapped(laps_[static_cast<std::size_t>(car)].total(), truck_.total());
 }
 

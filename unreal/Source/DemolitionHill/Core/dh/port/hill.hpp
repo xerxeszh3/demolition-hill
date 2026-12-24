@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <optional>
 #include <vector>
 
 #include "dh/lap_progress.hpp"
@@ -20,6 +21,20 @@ TrackCoords hill_slot(const OvalTrack& track, int slot, int count);
 // trailer when the rig is in the way.
 double clear_of_rig(const OvalTrack& track, double along, const RigState& rig);
 
+// How the round stands, for those who only hear of it.
+struct HillNews {
+    struct Car {
+        double hold = 0.0;
+        bool holding = false;
+        bool lapped = false;
+    };
+    bool finished = false;
+    int winner = -1;
+    int second = -1;
+    double truck_laps = 0.0;
+    std::vector<Car> cars;
+};
+
 // King of the hill: ride the trailer for as long as the truck takes for a
 // lap. The rules themselves are native/core's.
 class HillRound {
@@ -27,17 +42,25 @@ public:
     void start(const OvalTrack& track, const RigState& rig, const std::vector<SeenCar>& cars);
     void update(const OvalTrack& track, const RigState& rig, const std::vector<SeenCar>& cars);
 
-    bool finished() const { return rules_.finished(); }
-    int winner() const { return rules_.winner(); }  // -1: nobody
-    int second() const { return rules_.second(); }
-    double hold(int car) const { return rules_.hold_progress(car); }  // 0..1
-    bool holding(int car) const { return rules_.is_holding(car); }
+    // From the host of a game: from now on it's as it says.
+    void tell(HillNews news) { told_ = std::move(news); }
+
+    bool finished() const { return told_ ? told_->finished : rules_.finished(); }
+    int winner() const { return told_ ? told_->winner : rules_.winner(); }  // -1: nobody
+    int second() const { return told_ ? told_->second : rules_.second(); }
+    double hold(int car) const { return told_ ? told(car).hold : rules_.hold_progress(car); }  // 0..1
+    bool holding(int car) const { return told_ ? told(car).holding : rules_.is_holding(car); }
     bool lapped(int car) const;
-    double truck_laps() const { return truck_.total(); }
+    double truck_laps() const { return told_ ? told_->truck_laps : truck_.total(); }
     // Whoever else is closest to winning, or -1.
     int threat_to(int car) const;
 
 private:
+    HillNews::Car told(int car) const {
+        return car >= 0 && static_cast<std::size_t>(car) < told_->cars.size() ? told_->cars[static_cast<std::size_t>(car)] : HillNews::Car{};
+    }
+
+    std::optional<HillNews> told_;
     rules::HillRules rules_;
     LapProgress truck_;
     std::vector<LapProgress> laps_;

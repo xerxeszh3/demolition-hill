@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -76,6 +77,12 @@ public:
     void step(double dt, const Pose& pose, const Vec3& velocity, double forward_speed, double ground);
     void repair();
 
+    // Somebody else decides what hurts it: from now on `touch` does nothing,
+    // and these are how it hears of it. `health` never makes it any better.
+    void follow() { follows_ = true; }
+    void tell(const Impact& impact);
+    void tell(const std::array<std::uint8_t, damage::kZoneCount>& health);
+
     // Of the last step:
     const std::vector<Impact>& impacts() const { return impacts_; }
     const std::vector<int>& broken_off() const { return broken_; }  // pieces
@@ -83,6 +90,7 @@ public:
 
     const std::vector<Piece>& pieces() const { return pieces_; }
     double health(damage::Zone zone) const { return model_.health(zone); }
+    std::array<std::uint8_t, damage::kZoneCount> all_health() const { return model_.pack(); }
     bool alive() const { return model_.alive(); }
     vehicle::HandlingModifiers handling() const;
 
@@ -95,6 +103,7 @@ private:
         bool seen = true;
     };
     void land(const Touch& touch);
+    void feel(const Impact& impact);
     State state_for(const Piece& piece) const;
     void enter(std::size_t index, State state);
     void swing(Piece& piece, const Vec3& felt, double forward_speed, double ground, double dt);
@@ -104,6 +113,8 @@ private:
     std::vector<Piece> pieces_;
     std::vector<Touch> touches_;
     std::vector<Impact> impacts_;
+    std::vector<Impact> told_;
+    bool follows_ = false;
     std::vector<int> broken_;
     std::vector<Vec3> dragging_;
     Vec3 last_velocity_;
