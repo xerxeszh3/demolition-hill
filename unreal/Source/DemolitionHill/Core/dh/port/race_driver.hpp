@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cmath>
+#include <limits>
 #include <vector>
 
 #include "dh/port/chassis.hpp"
@@ -12,6 +14,9 @@ namespace dh::port {
 struct SeenCar {
     Pose pose;
     Vec3 velocity;  // m/s
+    int id = -1;
+    bool alive = true;
+    bool aboard = false;  // riding the trailer
 };
 
 // The ordinary driving sense of the Godot game's bots, with the same numbers
@@ -22,8 +27,9 @@ public:
     // Looks around. `others` leaves out the car itself. Call every step.
     void look(const OvalTrack& track, const BodyState& me, double speed, const std::vector<SeenCar>& others, double dt);
 
-    // The line (metres off the centreline) with the most room, near `preferred`.
-    double pick_lane(double preferred);
+    // The line (metres off the centreline) with the most room, near
+    // `preferred`. `keep_off` is a line to stay well clear of, or nan.
+    double pick_lane(double preferred, double keep_off = std::nan(""));
     // `desired` speed, held down so we follow the car in front.
     double limit_speed(double desired) const;
     // `steer`, eased off when it would turn us into a car alongside. `hold` is
@@ -56,6 +62,8 @@ class RaceDriver {
 public:
     double favourite_lane = -2.16;  // m off the centreline
     double pace = 0.95;             // share of the track's sensible corner speed
+    double top_speed = std::numeric_limits<double>::infinity();  // m/s, for now
+    double keep_off = std::nan("");  // see Traffic::pick_lane
 
     vehicle::DriverInput update(const OvalTrack& track, const Chassis& car, const BodyState& body,
                                 const std::vector<SeenCar>& others, double dt);
@@ -65,12 +73,15 @@ public:
     bool stuck() const { return stuck_for_ >= kStuckSeconds || no_progress_for_ >= kNoProgressSeconds; }
     void was_reset();
 
+    // For a driver that has other things to do as well: gets out of trouble
+    // if there is any, and wants to know what was done otherwise.
+    bool unstick(const OvalTrack& track, const BodyState& body, const TrackCoords& here, double speed, double dt,
+                 vehicle::DriverInput& out);
+    void drove(const vehicle::DriverInput& input) { last_ = input; started_ = false; }
+
 private:
     static constexpr double kStuckSeconds = 4.0;
     static constexpr double kNoProgressSeconds = 8.0;
-
-    bool unstick(const OvalTrack& track, const BodyState& body, const TrackCoords& here, double speed, double dt,
-                 vehicle::DriverInput& out);
 
     Traffic traffic_;
     vehicle::DriverInput last_;

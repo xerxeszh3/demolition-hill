@@ -14,7 +14,7 @@ import unreal
 
 UNREAL = os.path.abspath(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
 TEXTURES = os.path.join(UNREAL, "..", "game", "assets", "textures")
-CARS = ["Sedan", "Coupe", "Wagon", "Hatch", "Van", "Muscle", "Wheel"]
+CARS = ["Sedan", "Coupe", "Wagon", "Hatch", "Van", "Muscle", "Wheel", "Truck", "Trailer"]
 MARKS_SIZE = (1024, 16384)  # as in DHTrack.cpp
 SETS = ["muddytracks", "ground037", "ground112", "asphalt031", "concrete034", "grass004", "gravel043", "planks023a"]
 
@@ -504,9 +504,9 @@ def lamps(noise):
                         {"Rough": (F1, P.MP_ROUGHNESS), "Emit": (F3, P.MP_EMISSIVE_COLOR)})
 
 
-def lit_lamps(picture):
+def lit_lamps(picture, name="M_CarLampsLit"):
     """Lamps with a picture of their glass; the vertex colour says how bright."""
-    graph = Graph("M_CarLampsLit", two_sided=True)
+    graph = Graph(name, two_sided=True)
     graph.feed("UV", graph.node(unreal.MaterialExpressionTextureCoordinate))
     graph.feed("Color", graph.node(unreal.MaterialExpressionVertexColor))
     graph.feed("Glow", graph.node(unreal.MaterialExpressionVertexColor), "A")
@@ -515,8 +515,8 @@ def lit_lamps(picture):
                         {"Rough": (F1, P.MP_ROUGHNESS), "Emit": (F3, P.MP_EMISSIVE_COLOR)})
 
 
-def pictured(noise, folder):
-    """The slots of fit_car.py that bring pictures of their own."""
+def pictures_of(noise, folder):
+    """Makes materials from the pictures in a folder of unreal/Art."""
     def load(part, kind, ending):
         return texture(os.path.join(UNREAL, "Art", folder, "%s_%s.%s" % (part, kind, ending)), "T_%s_%s" % (folder, part) + ("_C" if kind == "color" else "_R"), "color" if kind == "color" else "data")
 
@@ -526,6 +526,12 @@ def pictured(noise, folder):
             pictures["BaseR"] = load(picture, "orm", "jpg")
         return car_part(name, noise, unreal.LinearColor(1, 1, 1), "TEX(BaseR, UV).g" if orm else "0.3", "TEX(BaseR, UV).b" if orm else more.pop("metal"), dust,
                         base="TEX(BaseC, UV).rgb" + (" * lerp(0.4, 1.0, TEX(BaseR, UV).r)" if orm else ""), scars=scars, pictures=pictures, **more)
+    return load, part
+
+
+def car_slots(noise):
+    """The slots of fit_car.py that bring pictures of their own."""
+    load, part = pictures_of(noise, "zhabotinsky")
     return {
         # A longer name before the one it starts with.
         "FrameLight": part("M_CarFrameLight", "frame_light", "0.6"),
@@ -537,6 +543,18 @@ def pictured(noise, folder):
         "Plate": part("M_CarPlate", "plate", "0.6", orm=False, metal="0.0", cut_out=True),
         "Badge": part("M_CarBadge", "badge", "0.4", scars=0.0, orm=False, metal="0.7", cut_out=True),
         "LampsLit": lit_lamps(load("lights", "color", "jpg")),
+    }
+
+
+def trailer_slots(noise):
+    """Those of fit_trailer.py."""
+    load, part = pictures_of(noise, "trailer")
+    return {
+        "TrailerWood": part("M_TrailerWood", "wood", "0.5", scars=0.0),
+        "TrailerFrame": part("M_TrailerFrame", "frame", "0.5", scars=0.0),
+        "TrailerHitch": part("M_TrailerHitch", "hitch", "0.4", scars=0.0),
+        "TrailerTread": part("M_TrailerTread", "tread", "0.4", scars=0.0),
+        "TrailerLamp": lit_lamps(load("lamp", "color", "jpg"), "M_TrailerLamp"),
     }
 
 
@@ -661,7 +679,7 @@ def main():
     puff(noise)
 
     color = unreal.LinearColor
-    slots = dict(pictured(noise, "zhabotinsky"), **{
+    slots = dict(car_slots(noise), **trailer_slots(noise), **{
         "Paint": car_part("M_CarPaint", noise, color(0.42, 0.045, 0.03), "0.38", "0.25", "1.0", coat=True),
         "Primer": car_part("M_CarPrimer", noise, color(0.9, 0.9, 0.9), "0.75", "0.0", "1.0"),
         "Rust": car_part("M_CarRust", noise, color(0.2, 0.075, 0.03), "0.9", "0.0", "0.6"),

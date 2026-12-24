@@ -18,21 +18,25 @@ constexpr Spec kSpecs[] = {
     {"Van", 2400.0, 1.02, 0.95, 0.51, -0.04},   {"Muscle", 1780.0, 1.35, 1.04, 0.55, -0.19},
 };
 
-void fill_inertia(CarSetup& car) {
+}  // namespace
+
+void CarSetup::set_inertia(std::initializer_list<ColliderBox> boxes) {
     const auto volume = [](const ColliderBox& b) { return b.size.x * b.size.y * b.size.z; };
-    const double total = volume(kLowerBox) + volume(kCabinBox);
-    for (const ColliderBox& box : {kLowerBox, kCabinBox}) {
-        const double m = car.mass * volume(box) / total;
+    double total = 0.0;
+    for (const ColliderBox& box : boxes) {
+        total += volume(box);
+    }
+    inertia_xx = inertia_yy = inertia_zz = inertia_yz = 0.0;
+    for (const ColliderBox& box : boxes) {
+        const double m = mass * volume(box) / total;
         const Vec3 s = box.size;
-        const Vec3 d = box.center - car.center_of_mass;
-        car.inertia_xx += m * ((s.y * s.y + s.z * s.z) / 12.0 + d.y * d.y + d.z * d.z);
-        car.inertia_yy += m * ((s.x * s.x + s.z * s.z) / 12.0 + d.x * d.x + d.z * d.z);
-        car.inertia_zz += m * ((s.x * s.x + s.y * s.y) / 12.0 + d.x * d.x + d.y * d.y);
-        car.inertia_yz -= m * d.y * d.z;
+        const Vec3 d = box.center - center_of_mass;
+        inertia_xx += m * ((s.y * s.y + s.z * s.z) / 12.0 + d.y * d.y + d.z * d.z);
+        inertia_yy += m * ((s.x * s.x + s.z * s.z) / 12.0 + d.x * d.x + d.z * d.z);
+        inertia_zz += m * ((s.x * s.x + s.y * s.y) / 12.0 + d.x * d.x + d.y * d.y);
+        inertia_yz -= m * d.y * d.z;
     }
 }
-
-}  // namespace
 
 CarSetup car_setup(BodyStyle style) {
     const int index = static_cast<int>(style);
@@ -42,7 +46,7 @@ CarSetup car_setup(BodyStyle style) {
     car.name = spec.name;
     car.mass = spec.mass;
     car.center_of_mass = {0.0, spec.height, (0.5 - spec.nose) * car.params.wheelbase};
-    fill_inertia(car);
+    car.set_inertia({car.lower, car.cabin});
     car.fragility = std::clamp(1.0 / share, 0.7, 1.4);
     vehicle::VehicleParams& p = car.params;
     p.suspension.spring_rate *= share;

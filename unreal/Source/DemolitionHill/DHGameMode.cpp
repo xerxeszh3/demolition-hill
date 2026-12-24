@@ -31,6 +31,7 @@
 #include "DHHud.h"
 #include "DHSpray.h"
 #include "DHTrack.h"
+#include "DHTrailer.h"
 #include "DemolitionHill.h"
 
 namespace
@@ -39,10 +40,11 @@ namespace
 	constexpr double StartLateral = -2.16;  // the middle of the groove
 	constexpr double RideHeight = 0.72;
 	constexpr int32 MostBots = 15;
-	constexpr double Countdown = 3.0;        // s on the grid
 	constexpr double SettleTime = 8.0;       // s before frame times count: shaders and textures load
 	constexpr double TestTimeLimit = 240.0;  // s
 	constexpr double CrashTestTime = 40.0;  // s
+	constexpr double HillTestTime = 330.0;  // s
+	constexpr float RestartConfirm = 2.5f;  // s
 }
 
 ADHGameMode::ADHGameMode()
@@ -64,7 +66,10 @@ void ADHGameMode::StartPlay()
 	if (TestLaps > 0)
 	{
 		// Nothing of an earlier test may pass for this one's.
-		IFileManager::Get().DeleteDirectory(*(FPaths::ProjectSavedDir() / TEXT("Test")), false, true);
+		FString Name;
+		FParse::Value(Line, TEXT("-name="), Name);
+		TestFolder = FPaths::ProjectSavedDir() / TEXT("Test") / FPaths::MakeValidFileName(Name);
+		IFileManager::Get().DeleteDirectory(*TestFolder, false, true);
 	}
 	Paving = FMath::Clamp(Paving, 0, 2);
 	Style = FMath::Clamp(Style, 0, int32(dh::port::BodyStyle::Count) - 1);
@@ -83,15 +88,23 @@ void ADHGameMode::StartPlay()
 	Track->Build(Paving);
 	World->SpawnActor<ADHFair>()->Build(Track, bNight);
 
-	int32 Bots = TestLaps > 0 ? 0 : 7;
+	const bool bShowOff = FParse::Param(Line, TEXT("slide"));
+	const bool bRunAmok = FParse::Param(Line, TEXT("crash"));
+	const bool bHill = !bShowOff && !bRunAmok && !FParse::Param(Line, TEXT("race"));
+	int32 Bots = TestLaps > 0 && !bHill ? 0 : 7;
 	FParse::Value(Line, TEXT("-bots="), Bots);
 	Bots = FMath::Clamp(Bots, 0, MostBots);
 	const bool bSelf = TestLaps > 0 || FParse::Param(Line, TEXT("drive"));
-	const bool bRacing = Bots > 0;
-	SpawnCars(Track, Style, Bots, !bSelf ? EDHDriver::Player : bRacing ? EDHDriver::Racer : EDHDriver::TestDriver);
-	Car->bShowOff = FParse::Param(Line, TEXT("slide"));
-	Car->bRunAmok = FParse::Param(Line, TEXT("crash"));
-	World->SpawnActor<ADHSpray>()->Follow(Track, Cars);
+	const bool bRacing = Bots > 0 || bHill;
+	SpawnCars(Track, Style, Bots, !bSelf ? EDHDriver::Player : bRacing ? EDHDriver::Racer : EDHDriver::TestDriver, bHill);
+	Car->bShowOff = bShowOff;
+	Car->bRunAmok = bRunAmok;
+	TArray<TObjectPtr<ADHCar>> Dirty = Cars;
+	if (Truck)
+	{
+		Dirty.Add(Truck);
+	}
+	World->SpawnActor<ADHSpray>()->Follow(Track, Dirty, Trailer);
 	if (APlayerController* Player = World->GetFirstPlayerController())
 	{
 		Player->Possess(Car);
@@ -99,39 +112,66 @@ void ADHGameMode::StartPlay()
 	}
 }
 
-void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHDriver Driving)
+void ADHGameMode::SpawnRig(const ADHTrack* Track)
+{
+	const dh::port::RigPoses At = dh::port::rig_poses(Track->Shape(), dh::port::kTruckStart, 0.0, 0.05);
+	const FTransform TruckAt = DHConvert::Transform(At.truck);
+	const FTransform TrailerAt = DHConvert::Transform(At.trailer);
+	Truck = GetWorld()->SpawnActorDeferred<ADHCar>(ADHCar::StaticClass(), TruckAt, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	Trailer = GetWorld()->SpawnActorDeferred<ADHTrailer>(ADHTrailer::StaticClass(), TrailerAt, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	Field->Truck = Truck;
+	Field->Trailer = Trailer;
+	Truck->SetupTruck(Track);
+	Truck->Join(Field.ToSharedRef(), INDEX_NONE, FDHField::Countdown);
+	Trailer->Setup(Track, Field.ToSharedRef());
+	Truck->FinishSpawning(TruckAt);
+	Trailer->FinishSpawning(TrailerAt);
+	Trailer->Couple(Truck);
+}
+
+void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHDriver Driving, bool bHill)
 {
 	const int32 Count = Bots + 1;
-	const TSharedRef<FDHField> Field = MakeShared<FDHField>();
+	Field = MakeShared<FDHField>();
+	Field->Actors.Init(nullptr, Count);
+	if (bHill)
+	{
+		SpawnRig(Track);
+	}
 	TArray<FTransform> Places;
 	for (int32 i = 0; i < Count; ++i)
 	{
-		// The player starts at the back, with everybody to pass.
-		dh::port::TrackCoords Slot{StartAlong, StartLateral};
-		if (Bots > 0)
-		{
-			Slot = dh::port::grid_slot(i == 0 ? Bots : i - 1, Count);
-		}
-		dh::port::Pose Start = Track->Shape().pose_at(Slot.along, Slot.lateral);
+		dh::port::Pose Start = Track->Shape().pose_at(StartAlong, StartLateral);
 		Start.origin += Start.up * RideHeight;
+		if (Bots > 0 || bHill)
+		{
+			Start = Field->Start(Track->Shape(), i);
+		}
 		Places.Add(DHConvert::Transform(Start));
 		Field->Cars.push_back({Start, {}});
 	}
 	FRandomStream Dice(FMath::Rand());
 	if (TestLaps > 0)
 	{
-		Dice.Initialize(7);  // the same race every time
+		int32 Seed = 7;  // the same race every time
+		FParse::Value(FCommandLine::Get(), TEXT("-seed="), Seed);
+		Dice.Initialize(Seed);
 	}
+	Field->Seed = uint32(Dice.RandRange(1, 1 << 30));
 	const double FirstHue = Dice.FRandRange(0.0f, 360.0f);
 	for (int32 i = 0; i < Count; ++i)
 	{
 		ADHCar* New = GetWorld()->SpawnActorDeferred<ADHCar>(ADHCar::StaticClass(), Places[i], nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		const bool bBot = i > 0;
 		New->Setup(Track, bBot ? Dice.RandRange(0, int32(dh::port::BodyStyle::Count) - 1) : Style, bBot ? EDHDriver::Racer : Driving);
-		if (Bots > 0)
+		Field->Actors[i] = New;
+		if (Bots > 0 || bHill)
 		{
-			New->Join(Field, i, Countdown);
+			New->Join(Field.ToSharedRef(), i, FDHField::Countdown);
 		}
+		// Somebody who hardly bothers with riders, somebody who's after nothing else, and all between.
+		New->SetHunter(Dice.FRandRange(0.2f, 1.0f), Dice.FRand() < 0.5f ? 1.0 : -1.0, Dice.FRandRange(-5.0f, 3.0f));
+		New->Title = bBot ? FString::Printf(TEXT("%s %d"), *New->Title, i) : FString(TEXT("You"));
 		if (bBot)
 		{
 			New->SetTemper(Dice.FRandRange(0.82f, 0.95f), Dice.FRandRange(-3.2f, 0.5f));
@@ -142,6 +182,38 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 		Cars.Add(New);
 	}
 	Car = Cars[0];
+}
+
+/** Everybody whole again and back on the grid, with somebody else driving the truck. */
+void ADHGameMode::NewRound()
+{
+	for (ADHCar* Each : Cars)
+	{
+		Each->Repair();
+	}
+	Field->Seed = uint32(FMath::Rand()) + 1u;
+	Field->bNewRound = true;
+	RestartFor = 0.0f;
+}
+
+bool ADHGameMode::RoundOver() const
+{
+	FScopeLock Hold(&Field->Lock);
+	return Trailer && Field->Round.finished();
+}
+
+const ADHCar* ADHGameMode::Winner() const
+{
+	FScopeLock Hold(&Field->Lock);
+	const int32 Who = Field->Round.winner();
+	return Cars.IsValidIndex(Who) ? Cars[Who] : nullptr;
+}
+
+const ADHCar* ADHGameMode::Second() const
+{
+	FScopeLock Hold(&Field->Lock);
+	const int32 Who = Field->Round.second();
+	return Cars.IsValidIndex(Who) ? Cars[Who] : nullptr;
 }
 
 int32 ADHGameMode::PlaceOf(const ADHCar* Of) const
@@ -262,33 +334,176 @@ void ADHGameMode::LightDay(bool bSnow)
 void ADHGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	RestartFor = FMath::Max(RestartFor - DeltaSeconds, 0.0f);
+	if (Trailer && Player && (Player->WasInputKeyJustPressed(EKeys::Enter) || Player->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right)))
+	{
+		if (RoundOver() || RestartFor > 0.0f || Car->Status().Engine <= 0.0)
+		{
+			NewRound();
+		}
+		else
+		{
+			RestartFor = RestartConfirm;
+		}
+	}
 	if (TestLaps > 0 && Car)
 	{
-		RunTest(DeltaSeconds);
+		Elapsed += DeltaSeconds;
+		// Taking a picture stops everything for a moment; players don't.
+		if (Elapsed > SettleTime && GFrameCounter > PictureFrame + 5)
+		{
+			FrameTimes.Add(DeltaSeconds * 1000.0f);
+			if (DeltaSeconds > 0.018f)
+			{
+				SlowFrames.Emplace(DeltaSeconds * 1000.0f, Elapsed);
+			}
+		}
+		if (Trailer)
+		{
+			RunHillTest();
+		}
+		else
+		{
+			RunTest(DeltaSeconds);
+		}
 	}
+}
+
+void ADHGameMode::Look(const FVector& From, const FVector& At)
+{
+	ACameraActor* Camera = GetWorld()->SpawnActor<ACameraActor>(From, (At - From).Rotation());
+	Camera->GetCameraComponent()->SetFieldOfView(80.0f);
+	GetWorld()->GetFirstPlayerController()->SetViewTarget(Camera);
+}
+
+/** Watches the bots until one of them wins. */
+void ADHGameMode::RunHillTest()
+{
+	double Most = 0.0;
+	const ADHCar* Rider = nullptr;
+	Holds.SetNumZeroed(Cars.Num());
+	for (int32 i = 0; i < Cars.Num(); ++i)
+	{
+		const ADHCar* Each = Cars[i];
+		const FDHCarStatus Now = Each->Status();
+		if ((Now.Hold > 0.0) != (Holds[i] > 0.0) && Won == 0.0)
+		{
+			UE_LOG(LogDemolitionHill, Display, TEXT("%.1f s: %s %s at %.0f%%"), Elapsed - RoundFrom, *Each->Title, Now.Hold > 0.0 ? TEXT("holds") : TEXT("loses it"), Holds[i] * 100.0);
+			KnockedOff += Holds[i] > 0.05 ? 1 : 0;
+		}
+		Holds[i] = Now.Hold;
+		if (Now.bAboard && Now.Hold >= Most)
+		{
+			Most = Now.Hold;
+			Rider = Each;
+		}
+	}
+	if (Rider && FirstAboard == 0.0)
+	{
+		FirstAboard = Elapsed - RoundFrom;
+	}
+	if (RoundOver() && Won == 0.0)
+	{
+		Won = Elapsed;
+	}
+	struct FMoment
+	{
+		const TCHAR* Picture;
+		bool bDue;
+		FVector From, At;  // m ahead, to the right and up from the middle of the deck; none for the player's own view
+	};
+	const FMoment Moments[] = {
+		{TEXT("grid.png"), Elapsed > 2.5, FVector::ZeroVector, FVector::ZeroVector},
+		{TEXT("rig.png"), Elapsed > 9.0, FVector(16.0, 9.0, 2.6), FVector(4.0, 0.0, 0.3)},
+		{TEXT("tail.png"), Elapsed > 12.0, FVector(-16.0, -4.5, 2.6), FVector(0.0, 0.0, 0.0)},
+		{TEXT("aboard.png"), Rider && Elapsed - RoundFrom > FirstAboard + 1.0, FVector(-2.0, 7.5, 2.4), FVector(1.0, 0.0, 0.6)},
+		{TEXT("ride.png"), Most > 0.4, FVector(-13.0, 5.0, 5.0), FVector(3.0, 0.0, 0.0)},
+		{TEXT("chase.png"), Most > 0.6, FVector::ZeroVector, FVector::ZeroVector},
+		{TEXT("won.png"), Won > 0.0 && Elapsed > Won + 0.5, FVector::ZeroVector, FVector::ZeroVector},
+	};
+	if (Pictures < UE_ARRAY_COUNT(Moments))
+	{
+		const FMoment& Next = Moments[Pictures];
+		if (!bAimed && (Next.bDue || Won > 0.0))
+		{
+			bAimed = true;
+			AimedAt = Elapsed;
+			if (Next.From.IsZero())
+			{
+				GetWorld()->GetFirstPlayerController()->SetViewTarget(Car);
+			}
+			else
+			{
+				// Where it will be when the picture is taken.
+				const FTransform Deck(FRotator(0.0, Trailer->GetActorRotation().Yaw, 0.0), Trailer->GetActorLocation() + Trailer->GetVelocity() * 0.3);
+				UE_LOG(LogDemolitionHill, Display, TEXT("camera cut at %.2f s"), Elapsed);
+				Look(Deck.TransformPosition(Next.From * 100.0), Deck.TransformPosition(Next.At * 100.0));
+			}
+		}
+		else if (bAimed && Elapsed > AimedAt + 0.3)
+		{
+			bAimed = false;
+			TakePicture(Moments[Pictures++].Picture);
+		}
+	}
+	const bool bDone = Won > 0.0 && Pictures == UE_ARRAY_COUNT(Moments) && GFrameCounter > PictureFrame + 5;
+	if (!bDone && Elapsed - RoundFrom < HillTestTime)
+	{
+		return;
+	}
+	const ADHCar* First = Winner();
+	const ADHCar* Next = Second();
+	Rounds += FString::Printf(TEXT("%s won after %.0f s, %s second; first aboard after %.0f s, %d knocked off\n"),
+		First ? *First->Title : TEXT("nobody"), Won - RoundFrom, Next ? *Next->Title : TEXT("nobody"), FirstAboard, KnockedOff);
+	if (++RoundsDone < TestLaps)
+	{
+		NewRound();
+		RoundFrom = Elapsed;
+		Won = FirstAboard = 0.0;
+		KnockedOff = 0;
+		Holds.Reset();
+		return;
+	}
+	FString Report = Rounds + FString::Printf(TEXT("rig: straightened %d times, coupling at most %.3f m apart\n"), Trailer->Resets(), Trailer->WorstGap());
+	for (const ADHCar* Each : Cars)
+	{
+		const FDHCarStatus Now = Each->Status();
+		Report += FString::Printf(TEXT("  %s: aboard %d times, hold %.0f%%%s, put back %d times, engine %.0f%%, lost %d pieces\n"),
+			*Each->Title, Now.Boardings, Now.Hold * 100.0, Now.bLapped ? TEXT(", lapped") : TEXT(""), Now.Resets, Now.Engine * 100.0, Each->Bodywork().PiecesLost());
+	}
+	Finish(Report);
+}
+
+/** Writes down how it went, with the frame rate, and quits. */
+void ADHGameMode::Finish(FString Report)
+{
+	FrameTimes.Sort();
+	const auto Percentile = [this](double Share) { return FrameTimes.IsEmpty() ? 0.0 : double(FrameTimes[int32((FrameTimes.Num() - 1) * Share)]); };
+	Report = FString::Printf(TEXT("frame ms median %.2f, 99th %.2f, worst %.2f over %d frames\n"), Percentile(0.5), Percentile(0.99), Percentile(1.0), FrameTimes.Num()) + Report;
+	SlowFrames.Sort([](const TPair<float, double>& A, const TPair<float, double>& B) { return A.Key > B.Key; });
+	for (int32 i = 0; i < FMath::Min(SlowFrames.Num(), 6); ++i)
+	{
+		Report += FString::Printf(TEXT("  slow frame: %.1f ms at %.2f s\n"), SlowFrames[i].Key, SlowFrames[i].Value);
+	}
+	UE_LOG(LogDemolitionHill, Display, TEXT("test done\n%s"), *Report);
+	FFileHelper::SaveStringToFile(Report, *(TestFolder / TEXT("report.txt")));
+	TestLaps = 0;
+	FPlatformMisc::RequestExit(false);
 }
 
 void ADHGameMode::TakePicture(const TCHAR* Name) const
 {
 	PictureFrame = GFrameCounter;
-	FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Test") / Name, false, false);
+	FScreenshotRequest::RequestScreenshot(TestFolder / Name, false, false);
 }
 
 void ADHGameMode::RunTest(float DeltaSeconds)
 {
-	Elapsed += DeltaSeconds;
 	const FDHCarStatus Now = Car->Status();
 	MostSideways = FMath::Max(MostSideways, FMath::Abs(Now.Sideways));
 	FurthestOut = FMath::Max(FurthestOut, FMath::Abs(Now.Lateral));
 	MostLean = FMath::Max(MostLean, FMath::Abs(Now.Lean));
-	if (Elapsed > SettleTime)
-	{
-		// Taking a picture stops everything for a moment; players don't.
-		if (GFrameCounter > PictureFrame + 5)
-		{
-			FrameTimes.Add(DeltaSeconds * 1000.0f);
-		}
-	}
 	if (Now.Laps > LapsSeen)
 	{
 		LapsSeen = Now.Laps;
@@ -297,11 +512,6 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 	// On the straight, in the turn, the car itself from close by, and the whole place.
 	const double Moments[] = {3.0, 11.0, 14.0, 16.0, 18.0, 20.0};
 	const TCHAR* Names[] = {TEXT("straight.png"), TEXT("turn.png"), TEXT("close.png"), TEXT("close2.png"), TEXT("wide.png"), TEXT("stand.png")};
-	const auto Look = [this](const FVector& From, const FVector& At) {
-		ACameraActor* Camera = GetWorld()->SpawnActor<ACameraActor>(From, (At - From).Rotation());
-		Camera->GetCameraComponent()->SetFieldOfView(80.0f);
-		GetWorld()->GetFirstPlayerController()->SetViewTarget(Camera);
-	};
 	if (!Car->bRunAmok && Pictures < UE_ARRAY_COUNT(Moments))
 	{
 		Car->bSideCamera = (Pictures == 2 || Pictures == 3) && Elapsed > Moments[Pictures] - 1.0;
@@ -405,12 +615,9 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 	{
 		return;
 	}
-	FrameTimes.Sort();
-	const auto Percentile = [this](double Share) { return FrameTimes.IsEmpty() ? 0.0 : double(FrameTimes[int32((FrameTimes.Num() - 1) * Share)]); };
 	FString Report = FString::Printf(
-		TEXT("laps %d of %d, last %.2f s\nsteps %lld in %.1f s\nmost sideways %.1f deg, furthest off centre %.2f m, most lean %.1f deg\nframe ms median %.2f, 99th %.2f, worst %.2f over %d frames\n"),
-		Now.Laps, TestLaps, Now.LastLap, Now.Steps, Elapsed, MostSideways, FurthestOut, MostLean,
-		Percentile(0.5), Percentile(0.99), Percentile(1.0), FrameTimes.Num());
+		TEXT("laps %d of %d, last %.2f s\nsteps %lld in %.1f s\nmost sideways %.1f deg, furthest off centre %.2f m, most lean %.1f deg\n"),
+		Now.Laps, TestLaps, Now.LastLap, Now.Steps, Elapsed, MostSideways, FurthestOut, MostLean);
 	for (const ADHCar* Each : Cars)
 	{
 		const UDHBodywork& Its = Each->Bodywork();
@@ -425,8 +632,5 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 			Report += FString::Printf(TEXT("  %.0f m, last lap %.2f s, put back on the track %d times\n"), Theirs.Progress, Theirs.LastLap, Theirs.Resets);
 		}
 	}
-	UE_LOG(LogDemolitionHill, Display, TEXT("test done\n%s"), *Report);
-	FFileHelper::SaveStringToFile(Report, *(FPaths::ProjectSavedDir() / TEXT("Test") / TEXT("report.txt")));
-	TestLaps = 0;
-	FPlatformMisc::RequestExit(false);
+	Finish(Report);
 }

@@ -8,6 +8,7 @@
 #include "ProceduralMeshComponent.h"
 #include "StaticMeshResources.h"
 
+#include "DHBody.h"
 #include "DHConvert.h"
 #include "DemolitionHill.h"
 
@@ -16,19 +17,12 @@ using dh::port::Vec3;
 
 namespace
 {
-	// How glTF import turns the game's axes: x stays x, and ahead is -y.
-	const FQuat MeshTurn(FVector::UpVector, UE_DOUBLE_HALF_PI);
+	using DHBody::MeshTurn;
 	constexpr int32 MostDebris = 48;  // from all cars
 	constexpr double ShowBudget = 0.002;  // s in one frame, all cars together
 
 	Float3 ToCar(const FVector3f& V, float Scale) { return {V.X * Scale, V.Z * Scale, V.Y * Scale}; }
 	FVector ToMesh(const Float3& V, double Scale) { return FVector(V.x, V.z, V.y) * Scale; }
-
-	UStaticMesh* Mesh(const FString& Name)
-	{
-		const FString Path = FString::Printf(TEXT("/Game/Art/Cars/%s.%s"), *Name, *Name);
-		return LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
-	}
 
 	TSharedPtr<const FDHPartShape> ReadShape(const UStaticMesh* From)
 	{
@@ -137,13 +131,9 @@ void ADHDebris::Take(UPrimitiveComponent* Part, const TArray<FVector>& Points, c
 
 void UDHBodywork::AddPart(const FString& Name, int32 Piece, bool bBends)
 {
-	UStaticMesh* From = Mesh(Name);
+	UStaticMesh* From = DHBody::Mesh(Name, Piece == INDEX_NONE && bBends);
 	if (!From)
 	{
-		if (Piece == INDEX_NONE && bBends)
-		{
-			UE_LOG(LogDemolitionHill, Warning, TEXT("No car mesh %s: run Scripts/import_art.py"), *Name);
-		}
 		return;
 	}
 	FDHPart& Part = Parts.AddDefaulted_GetRef();
@@ -170,7 +160,7 @@ void UDHBodywork::Build(const dh::port::CarSetup& Car, int32 Style, uint32 Seed)
 	Wreck = dh::port::Wreck(Car, static_cast<dh::port::BodyStyle>(Style), Seed);
 	const FString Name(UTF8_TO_TCHAR(Car.name));
 	Parts.Reserve(int32(Wreck.pieces().size()) + 2);
-	AddPart(Name, INDEX_NONE, true);
+	AddPart(Name, INDEX_NONE, !Car.indestructible);
 	AddPart(Name + TEXT("_Inside"), INDEX_NONE, false);
 	for (int32 i = 0; i < int32(Wreck.pieces().size()); ++i)
 	{

@@ -20,6 +20,7 @@
 #include "dh/port/oval_track.hpp"
 #include "dh/port/spray.hpp"
 #include "dh/port/wreck.hpp"
+#include "test_body.hpp"
 
 using namespace dh::port;
 namespace vehicle = dh::vehicle;
@@ -102,65 +103,6 @@ void test_cars() {
         }
     }
 }
-
-struct TestCar {
-    CarSetup setup;
-    Chassis chassis;
-    BodyState body;
-    DrivingAids aids;
-    KeyboardThrottle foot;
-    vehicle::GroundSample ground;
-    const OvalTrack* track = nullptr;  // flat and all one surface without
-    vehicle::OvalGround track_ground;
-
-    TestCar(BodyStyle style, int surface) : setup(car_setup(style)), chassis(setup.params) {
-        ground = {surface, vehicle::surface_grip(surface)};
-        body.pose.origin = {0.0, 0.72, 0.0};
-        body.center_of_mass = body.pose.to_world(setup.center_of_mass);
-    }
-
-    void tick(const vehicle::DriverInput& keys, double dt) {
-        std::array<WheelHit, vehicle::kWheelCount> hits;
-        for (int i = 0; i < vehicle::kWheelCount; ++i) {
-            WheelHit& hit = hits[static_cast<std::size_t>(i)];
-            const Vec3 mount = body.pose.to_world(chassis.mount(i));
-            const GroundPlane plane = track ? ground_under(*track, mount) : GroundPlane{{}, {0.0, 1.0, 0.0}};
-            hit = chassis.land(i, body.pose, plane.point, plane.normal);
-            hit.ground = track ? track_ground.sample(mount.x, mount.z) : ground;
-        }
-        const ChassisForces push = chassis.step(dt, body, hits);
-        Vec3 force = push.drag + Vec3{0.0, -kGravity * setup.mass, 0.0};
-        Vec3 torque;
-        for (const WheelForce& w : push.wheels) {
-            if (w.active) {
-                force += w.force;
-                torque += (w.point - body.center_of_mass).cross(w.force);
-            }
-        }
-        body.linear_velocity += force * (dt / setup.mass);
-        // Torque through the inverse of the inertia, in the car's axes.
-        const Vec3 t = body.pose.to_local_direction(torque);
-        const double det = setup.inertia_yy * setup.inertia_zz - setup.inertia_yz * setup.inertia_yz;
-        body.angular_velocity += body.pose.turn({t.x / setup.inertia_xx, (setup.inertia_zz * t.y - setup.inertia_yz * t.z) / det,
-                                                 (setup.inertia_yy * t.z - setup.inertia_yz * t.y) / det}) * dt;
-        body.center_of_mass += body.linear_velocity * dt;
-        const double turned = body.angular_velocity.length() * dt;
-        if (turned > 1e-12) {
-            const Vec3 axis = body.angular_velocity.normalized();
-            body.pose.right = body.pose.right.rotated(axis, turned).normalized();
-            body.pose.up = body.pose.up.rotated(axis, turned);
-            body.pose.up = (body.pose.up - body.pose.right * body.pose.up.dot(body.pose.right)).normalized();
-            body.pose.back = body.pose.right.cross(body.pose.up);
-        }
-        body.pose.origin = body.center_of_mass - body.pose.turn(setup.center_of_mass);
-
-        vehicle::DriverInput raw = keys;
-        raw.throttle = foot.update(keys.throttle, chassis, dt);
-        chassis.set_input(aids.update(chassis, body, raw, dt));
-    }
-
-    double yaw() const { return std::atan2(-body.pose.back.x, body.pose.back.z) * 180.0 / kPi; }
-};
 
 void test_drive(const char* name, int surface) {
     constexpr double kKeys[][4] = {{4.0, 1.0, 0.0, 0.0},  {3.0, 1.0, 0.0, 1.0}, {2.0, 1.0, 0.0, -1.0},

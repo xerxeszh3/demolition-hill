@@ -10,7 +10,8 @@ this author's cars share) and how its loose pieces hang (Core/src/car_pieces/<Na
     python -I unreal/Scripts/fit_car.py Coupe path/to/doutrive_78_-_low_poly_model.glb
 
 (Sedan: chapman_73, Wagon: fairheaven_sw_84, Hatch: tiara_gt_83_tuned, Van:
-shvan_92_custom, Muscle: phoenix_455_71.)
+shvan_92_custom, Muscle: phoenix_455_71. Truck, which pulls the trailer and
+never breaks: shvan_92_custom as well for now.)
 
 Needs numpy and Pillow. Where the models come from: ASSETS.md.
 
@@ -178,6 +179,10 @@ CARS = {
     },
 }
 
+# The van again, longer and wider, until there's a pickup. In one piece.
+CARS["Truck"] = dict(CARS["Van"], axle=1.75, wheel_size=(0.38, 0.28, -0.37), widen=1.02, lift=0.08, overhang=(1.75, 0.95),
+                     arches=((0.40, 0.46, 0.74), (0.38, 0.46, 0.76)), beacons=(0.72, 1.87, 0.42))
+
 CELL = 5000.0  # corners closer than 0.2 mm are one
 
 
@@ -188,6 +193,14 @@ def smooth(a, b, x):
 
 def unit(v):
     return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
+
+
+def flat_normals(points, triangles):
+    normals = np.zeros_like(points)
+    across = np.cross(points[triangles[:, 1]] - points[triangles[:, 0]], points[triangles[:, 2]] - points[triangles[:, 0]])
+    for k in range(3):
+        np.add.at(normals, triangles[:, k], across)
+    return unit(normals)
 
 
 class Model:
@@ -231,9 +244,14 @@ class Model:
             matrix = matrix @ own
         if "mesh" in node:
             for p in self.json["meshes"][node["mesh"]]["primitives"]:
+                if p.get("mode", 4) != 4:
+                    continue  # lines
                 at = p["attributes"]
                 points = self.accessor(at["POSITION"]).astype(float) @ matrix[:3, :3].T + matrix[:3, 3]
-                normals = unit(self.accessor(at["NORMAL"]).astype(float) @ np.linalg.inv(matrix[:3, :3]))
+                if "NORMAL" in at:
+                    normals = unit(self.accessor(at["NORMAL"]).astype(float) @ np.linalg.inv(matrix[:3, :3]))
+                else:
+                    normals = flat_normals(points, self.accessor(p["indices"]).reshape(-1, 3).astype(int))
                 uvs = self.accessor(at["TEXCOORD_0"]).astype(float) if "TEXCOORD_0" in at else np.zeros((len(points), 2))
                 colors = np.ones((len(points), 4))
                 if "COLOR_0" in at:
@@ -619,9 +637,30 @@ def write_textures(folder, model, slot_of, used):
                 print("new:", os.path.basename(path), picture.size)
 
 
+def box(low, high, color=(1.0, 1.0, 1.0, 1.0), tile=1.0):
+    """A plain one, with a picture `tile` metres across on each side."""
+    low, high = np.array(low, float), np.array(high, float)
+    out = []
+    for axis in range(3):
+        u, v = (axis + 1) % 3, (axis + 2) % 3
+        for side in (0, 1):
+            corners = np.zeros((4, 12))
+            for k, (a, b) in enumerate(((0, 0), (1, 0), (1, 1), (0, 1)) if side else ((0, 0), (0, 1), (1, 1), (1, 0))):
+                corners[k, axis] = (low, high)[side][axis]
+                corners[k, u], corners[k, v] = (low, high)[a][u], (low, high)[b][v]
+                corners[k, 6:8] = corners[k, [2 if axis != 2 else 0, 1 if axis != 1 else 0]] / tile
+            corners[:, 3 + axis] = 2 * side - 1
+            corners[:, 8:12] = color
+            out += [corners[[0, 1, 2]], corners[[0, 2, 3]]]
+    return np.array(out)
+
+
 def main():
+    global AXLE, WHEEL_RADIUS, WHEEL_WIDTH, WHEEL_REST
     name, path = sys.argv[1], sys.argv[2]
     car = CARS[name]
+    AXLE = car.get("axle", AXLE)
+    WHEEL_RADIUS, WHEEL_WIDTH, WHEEL_REST = car.get("wheel_size", (WHEEL_RADIUS, WHEEL_WIDTH, WHEEL_REST))
     model, fit, pieces = Model(path, car.get("middle", 0.0), car.get("lenses", False)), Fit(car), Pieces()
 
     def slot_of(material):
@@ -674,9 +713,27 @@ def main():
     turned[:, :, :3] *= (WHEEL_WIDTH / size[2], 2.0 * WHEEL_RADIUS / size[1], 2.0 * WHEEL_RADIUS / size[0])
     pieces.add("Wheel", slot_of(material), split(turned, 0.05, halfway_round))
 
+    if "beacons" in car:
+        x, y, side = car["beacons"]
+        at = fit.points(np.array([[x, y, 0.0]]), arches=False)[0]
+        for s in (-1, 1):
+            middle = at + (s * side, 0.0, 0.0)
+            pieces.add("", "Trim", box(middle - (0.2, 0.05, 0.09), middle + (0.2, 0.0, 0.09), (0.02, 0.02, 0.02, 1.0)))
+            pieces.add("", "Lamps", box(middle - (0.18, 0.0, 0.075), middle + (0.18, 0.1, 0.075), (1.0, 0.42, 0.04, 1.0)))
+    if "axle" in car:
+        # What the trailer hangs on (kTruckHitch in Core/dh/port/rig.hpp).
+        pieces.add("", "Trim", box((-0.04, -0.33, 2.3), (0.04, -0.25, 3.2), (0.03, 0.03, 0.03, 1.0)))
+        whole = Pieces()
+        for piece, surfaces in pieces.items():
+            for slot, parts in surfaces.items():
+                for part in parts:
+                    whole.add(piece if piece in ("Inside", "Wheel") else "", slot, part)
+        write(os.path.join(ROOT, "Art", name + ".glb"), name, whole)
+        return
     write(os.path.join(ROOT, "Art", name + ".glb"), name, pieces)
     write_table(os.path.join(ROOT, "Source", "DemolitionHill", "Core", "src", "car_pieces", name + ".inc"), car, fit, pieces)
     write_textures(os.path.join(ROOT, "Art", "zhabotinsky"), model, slot_of, {slot for surfaces in pieces.values() for slot in surfaces})
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -6,22 +6,18 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/PlayerController.h"
-#include "Physics/PhysicsInterfaceCore.h"
-#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 
+#include "DHBody.h"
 #include "DHBodywork.h"
 #include "DHConvert.h"
 #include "DHTrack.h"
-#include "DemolitionHill.h"
+#include "DHTrailer.h"
 
 using dh::port::Vec3;
 
 namespace
 {
-	// How glTF import turns the game's axes: x stays x, and ahead is -y.
-	const FQuat MeshTurn(FVector::UpVector, UE_DOUBLE_HALF_PI);
-
 	// The chase camera of the Godot game (metres).
 	constexpr double CameraDistance = 7.5;
 	constexpr double CameraHeight = 2.4;
@@ -32,22 +28,16 @@ namespace
 
 	constexpr double RideHeight = 0.72;  // m from the ground to the body's origin
 	constexpr double StepsPerSecond = 120.0;
+}
 
-	FVector BoxExtent(const dh::port::ColliderBox& Box)
-	{
-		return FVector(Box.size.z, Box.size.x, Box.size.y) * 50.0;
-	}
-
-	UStaticMesh* CarMesh(const FString& Name, bool bNeeded = true)
-	{
-		const FString Path = FString::Printf(TEXT("/Game/Art/Cars/%s.%s"), *Name, *Name);
-		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
-		if (!Mesh && bNeeded)
-		{
-			UE_LOG(LogDemolitionHill, Warning, TEXT("No car mesh %s: run Scripts/import_art.py"), *Path);
-		}
-		return Mesh;
-	}
+dh::port::Pose FDHField::Start(const dh::port::OvalTrack& Oval, int32 Index) const
+{
+	const int32 Count = Actors.Num();
+	const int32 Slot = Index == 0 ? Count - 1 : Index - 1;
+	const dh::port::TrackCoords At = Trailer ? dh::port::hill_slot(Oval, Slot, Count) : dh::port::grid_slot(Slot, Count);
+	dh::port::Pose Pose = Oval.pose_at(At.along, At.lateral);
+	Pose.origin += Pose.up * RideHeight;
+	return Pose;
 }
 
 ADHCar::ADHCar()
@@ -58,7 +48,7 @@ ADHCar::ADHCar()
 
 	const auto Box = [this](const TCHAR* Name, const dh::port::ColliderBox& Shape) {
 		UBoxComponent* Component = CreateDefaultSubobject<UBoxComponent>(Name);
-		Component->SetBoxExtent(BoxExtent(Shape));
+		DHBody::Shape(Component, Shape);
 		Component->SetCollisionProfileName(TEXT("PhysicsActor"));
 		Component->SetRelativeLocation(DHConvert::Position(Shape.center));
 		return Component;
@@ -72,7 +62,7 @@ ADHCar::ADHCar()
 		UStaticMeshComponent* Component = CreateDefaultSubobject<UStaticMeshComponent>(*Name);
 		Component->SetupAttachment(Lower);
 		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Component->SetRelativeRotation(MeshTurn);
+		Component->SetRelativeRotation(DHBody::MeshTurn);
 		return Component;
 	};
 	Body = CreateDefaultSubobject<UDHBodywork>(TEXT("Body"));
@@ -89,18 +79,36 @@ ADHCar::ADHCar()
 
 void ADHCar::Setup(const ADHTrack* Track, int32 Style, EDHDriver Driving)
 {
+	Style_ = Style;
+	Setup(Track, dh::port::car_setup(static_cast<dh::port::BodyStyle>(Style)), Driving);
+}
+
+void ADHCar::SetupTruck(const ADHTrack* Track)
+{
+	const dh::port::CarSetup Truck = dh::port::truck_setup(Track->Shape().paving);
+	Setup(Track, Truck, EDHDriver::Truck);
+	Paint(FLinearColor(0.72f, 0.70f, 0.64f));
+}
+
+void ADHCar::Setup(const ADHTrack* Track, const dh::port::CarSetup& What, EDHDriver Driving)
+{
 	Oval = Track->Shape();
 	Ground = Oval.ground();
-	Spec = dh::port::car_setup(static_cast<dh::port::BodyStyle>(Style));
+	Spec = What;
 	Chassis = dh::port::Chassis(Spec.params);
+	Chassis.mount_height = Spec.mount_height;
+	Chassis.axle_offset = Spec.axle_offset;
 	Who = Driving;
-	Style_ = Style;
+	Title = UTF8_TO_TCHAR(Spec.name);
+	DHBody::Shape(Lower, Spec.lower);
+	DHBody::Shape(Cabin, Spec.cabin);
+	Cabin->SetRelativeLocation(DHConvert::Position(Spec.cabin.center));
 	// Some cars come with wheels of their own.
-	UStaticMesh* Own = CarMesh(FString(UTF8_TO_TCHAR(Spec.name)) + TEXT("_Wheel"), false);
+	UStaticMesh* Own = DHBody::Mesh(FString(UTF8_TO_TCHAR(Spec.name)) + TEXT("_Wheel"), false);
 	bWheelsFaceOut = Own != nullptr;
 	for (UStaticMeshComponent* Wheel : Wheels)
 	{
-		Wheel->SetStaticMesh(Own ? Own : CarMesh(TEXT("Wheel")));
+		Wheel->SetStaticMesh(Own ? Own : DHBody::Mesh(TEXT("Wheel")));
 	}
 }
 
@@ -116,6 +124,13 @@ void ADHCar::SetTemper(double Pace, double Lane)
 {
 	Racer.pace = Pace;
 	Racer.favourite_lane = Lane;
+}
+
+void ADHCar::SetHunter(double Aggression, double Side, double Lane)
+{
+	Hunter.aggression = Aggression;
+	Hunter.side = Side;
+	Hunter.favourite_lane = Lane;
 }
 
 void ADHCar::Paint(const FLinearColor& Color)
@@ -143,10 +158,7 @@ void ADHCar::AddGrime(const dh::port::Grime& More, bool bSnow)
 	Body->Dirty(Dirt);
 	for (UStaticMeshComponent* Wheel : Wheels)
 	{
-		for (int32 Slot = 0; Slot < Wheel->GetNumMaterials(); ++Slot)
-		{
-			Wheel->CreateDynamicMaterialInstance(Slot)->SetVectorParameterValue(TEXT("Dirt"), Dirt);
-		}
+		DHBody::Dirty(Wheel, Dirt);
 	}
 }
 
@@ -171,9 +183,18 @@ void ADHCar::PutBack()
 {
 	if (!Body->State().alive())
 	{
+		if (Field && Field->Trailer)
+		{
+			return;  // out until the next round
+		}
 		Body->Repair();
 	}
 	bWantsReset = true;
+}
+
+void ADHCar::Repair()
+{
+	Body->Repair();
 }
 
 void ADHCar::Knock(bool bNose, double Impulse)
@@ -203,93 +224,129 @@ void ADHCar::BeginPlay()
 	{
 		Body->Paint(Color_);
 	}
-	BodyMaterial = NewObject<UPhysicalMaterial>(this);
-	BodyMaterial->Friction = float(dh::port::kBodyFriction);
-	BodyMaterial->StaticFriction = float(dh::port::kBodyFriction);
-	BodyMaterial->Restitution = float(dh::port::kBodyBounce);
-	BodyMaterial->bOverrideFrictionCombineMode = true;
-	BodyMaterial->FrictionCombineMode = EFrictionCombineMode::Min;
-	BodyMaterial->bOverrideRestitutionCombineMode = true;
-	BodyMaterial->RestitutionCombineMode = EFrictionCombineMode::Max;
-	Lower->SetPhysMaterialOverride(BodyMaterial);
-	Cabin->SetPhysMaterialOverride(BodyMaterial);
-
-	Lower->SetNotifyRigidBodyCollision(true);
-	Cabin->SetNotifyRigidBodyCollision(true);
-	Lower->BodyInstance.SleepFamily = ESleepFamily::Custom;
-	Lower->BodyInstance.CustomSleepThresholdMultiplier = 0.0f;
-	Lower->SetSimulatePhysics(true);
-	Lower->SetUseCCD(true);
-	// Air and rolling drag are in the simulation already.
-	Lower->SetLinearDamping(0.0f);
-	Lower->SetAngularDamping(0.0f);
-	Lower->SetPhysicsMaxAngularVelocityInRadians(50.0f);
-	Lower->BodyInstance.SetInertiaConditioningEnabled(false);
-	SetMassProperties();
+	DHBody::Start(this, {Lower, Cabin}, Spec);
 	Heading = GetActorForwardVector();
 	Handle = Lower->BodyInstance.GetBodyInstanceAsyncPhysicsTickHandle();
 	PlaceWheels();
 }
 
-void ADHCar::SetMassProperties()
+dh::port::BodyState ADHCar::Read()
 {
-	Lower->SetMassOverrideInKg(NAME_None, Spec.mass, true);
+	return DHBody::Read(Handle);
+}
 
-	// Unreal wants the inertia along the axes where it has no cross terms:
-	// tip x and z (ahead and up) to where the one there is goes away.
-	const double Roll = Spec.inertia_zz;
-	const double Yaw = Spec.inertia_yy;
-	const double Cross = -Spec.inertia_yz;
-	const double Tip = 0.5 * FMath::Atan2(2.0 * Cross, Roll - Yaw);
-	const double C = FMath::Cos(Tip);
-	const double S = FMath::Sin(Tip);
-	const FVector Inertia(Roll * C * C + 2.0 * Cross * C * S + Yaw * S * S, Spec.inertia_xx,
-		Roll * S * S - 2.0 * Cross * C * S + Yaw * C * C);
-	const FQuat Axes(FRotationMatrix::MakeFromXY(FVector(C, 0.0, S), FVector::RightVector));
-	const FTransform Center(Axes, DHConvert::Position(Spec.center_of_mass));
-
-	FPhysicsCommand::ExecuteWrite(Lower->BodyInstance.GetPhysicsActorHandle(), [&](const FPhysicsActorHandle& Actor) {
-		FPhysicsInterface::SetMass_AssumesLocked(Actor, float(Spec.mass));
-		FPhysicsInterface::SetComLocalPose_AssumesLocked(Actor, Center);
-		FPhysicsInterface::SetMassSpaceInertiaTensor_AssumesLocked(Actor, Inertia * 10000.0);
-	});
+void ADHCar::Place(const dh::port::Pose& To, double HoldSeconds)
+{
+	DHBody::Place(Handle, To);
+	HoldSteps = FMath::RoundToInt64(HoldSeconds * StepsPerSecond);
+	Chassis.reset();
+	Aids = {};
+	Foot = {};
+	Racer.was_reset();
+	Hunter.was_reset();
+	if (HoldSteps > 0)
+	{
+		Clock = {};
+	}
+	if (Who == EDHDriver::Truck)
+	{
+		if (HoldSteps > 0)
+		{
+			Tower = dh::port::TruckDriver(Oval, Field->Seed);  // somebody else's turn
+		}
+		Tower.was_reset();
+	}
 }
 
 /** Physics thread: stands the car on its wheels where there's room. */
 void ADHCar::PutBackOnTrack(const dh::port::TrackCoords& At)
 {
-	dh::port::Pose Pose = Oval.pose_at(At.along, dh::port::clearest_lane(Oval, At.along, Others));
+	double Along = At.along;
+	if (Field && Field->Trailer)
+	{
+		dh::port::RigState Rig;
+		Rig.truck = Field->Truck->Read();
+		Along = dh::port::clear_of_rig(Oval, Along, Rig);
+	}
+	dh::port::Pose Pose = Oval.pose_at(Along, dh::port::clearest_lane(Oval, Along, Others));
 	Pose.origin += Pose.up * RideHeight;
-	const FTransform To = DHConvert::Transform(Pose);
-	Handle->SetX(To.GetLocation());
-	Handle->SetR(To.GetRotation());
-	Handle->SetV(FVector::ZeroVector);
-	Handle->SetW(FVector::ZeroVector);
-	Chassis.reset();
-	Aids = {};
-	Foot = {};
-	Racer.was_reset();
+	Place(Pose, 0.0);
+}
+
+/**
+ * The oval is known exactly, and so is the trailer: no need to ask Unreal
+ * what's under a wheel.
+ */
+int32 ADHCar::FindGround(const dh::port::BodyState& State, std::array<dh::port::WheelHit, dh::vehicle::kWheelCount>& Hits)
+{
+	int32 OnTrailer = 0;
+	const bool bTrailer = Field && Field->Trailer && Who != EDHDriver::Truck;
+	const dh::port::TrailerState Trailer = bTrailer ? Field->Trailer->Now() : dh::port::TrailerState();
+	for (int32 i = 0; i < dh::vehicle::kWheelCount; ++i)
+	{
+		const Vec3 Mount = State.pose.to_world(Chassis.mount(i));
+		const dh::port::GroundPlane Plane = dh::port::ground_under(Oval, Mount);
+		Hits[i] = Chassis.land(i, State.pose, Plane.point, Plane.normal);
+		Hits[i].ground = Ground.sample(Mount.x, Mount.z);
+		if (bTrailer)
+		{
+			const dh::port::WheelHit Up = dh::port::land_on_trailer(Chassis, i, State.pose, Trailer);
+			if (Up.hit && (!Hits[i].hit || Up.compression > Hits[i].compression))
+			{
+				Hits[i] = Up;
+				++OnTrailer;
+			}
+		}
+	}
+	return OnTrailer;
+}
+
+bool ADHCar::Drive(const dh::port::BodyState& State, bool bAboard, double DeltaTime, dh::vehicle::DriverInput& Raw)
+{
+	if (Who == EDHDriver::TestDriver)
+	{
+		Raw = Driver.update(Oval, Chassis, State);
+	}
+	else if (Who == EDHDriver::Truck || (Who == EDHDriver::Racer && Field->Trailer))
+	{
+		dh::port::RigState Rig;
+		Rig.truck = Field->Truck->Read();
+		Rig.truck_speed = Field->Truck->GroundSpeed();
+		Rig.trailer = Field->Trailer->Now();
+		if (Who == EDHDriver::Truck)
+		{
+			Raw = Tower.update(Oval, Chassis, Rig, DeltaTime);
+			return true;
+		}
+		dh::port::HillCue Cue;
+		{
+			FScopeLock Hold(&Field->Lock);
+			Cue.lapped = Field->Round.lapped(FieldIndex);
+			Cue.threat_car = Field->Round.threat_to(FieldIndex);
+			Cue.threat = Cue.threat_car >= 0 ? Field->Round.hold(Cue.threat_car) : 0.0;
+		}
+		Raw = Hunter.update(Oval, Chassis, State, Others, Rig, bAboard, Cue, DeltaTime);
+		return Hunter.direct();
+	}
+	else if (Who == EDHDriver::Racer)
+	{
+		Raw = Racer.update(Oval, Chassis, State, Others, DeltaTime);
+	}
+	return false;
 }
 
 void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 {
-	if (!Handle.IsValid())
+	if (!Handle.IsValid() || (Field && Field->Trailer && !Field->Truck->CanRead()))
 	{
 		return;
 	}
-	const FVector Location = Handle->X();
-	const FQuat Turn = Handle->R();
-	dh::port::BodyState State;
-	State.pose = DHConvert::Pose(Location, Turn);
-	State.center_of_mass = DHConvert::Position(Location + Turn.RotateVector(Handle->CenterOfMass()));
-	State.linear_velocity = DHConvert::Position(FVector(Handle->V()));
-	State.angular_velocity = DHConvert::Spin(FVector(Handle->W()));
-
-	if (Field)
+	const dh::port::BodyState State = Read();
+	const bool bInField = Field && Who != EDHDriver::Truck;
+	if (bInField)
 	{
 		FScopeLock Hold(&Field->Lock);
 		Others = Field->Cars;
-		Field->Cars[FieldIndex] = {State.pose, State.linear_velocity};
 		Others.erase(Others.begin() + FieldIndex);
 	}
 	const dh::port::TrackCoords At = Oval.coords(State.pose.origin);
@@ -299,7 +356,8 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		Chassis.sim().set_modifiers(Handling);
 		bRuns = bAlive;
 	}
-	if (bWantsReset.exchange(false) || (Who == EDHDriver::Racer && bRuns && Racer.stuck()))
+	const bool bStuck = Who == EDHDriver::Racer && bRuns && (Field && Field->Trailer ? Hunter.stuck() : Racer.stuck());
+	if (bWantsReset.exchange(false) || bStuck)
 	{
 		PutBackOnTrack(At);
 		FScopeLock Hold(&Lock);
@@ -307,29 +365,35 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		return;
 	}
 
-	// The oval is known exactly, so no need to ask Unreal what's under a wheel
-	// until there's something else to stand on.
 	std::array<dh::port::WheelHit, dh::vehicle::kWheelCount> Hits;
-	for (int32 i = 0; i < dh::vehicle::kWheelCount; ++i)
-	{
-		const Vec3 Mount = State.pose.to_world(Chassis.mount(i));
-		const dh::port::GroundPlane Plane = dh::port::ground_under(Oval, Mount);
-		Hits[i] = Chassis.land(i, State.pose, Plane.point, Plane.normal);
-		Hits[i].ground = Ground.sample(Mount.x, Mount.z);
-	}
+	const int32 OnTrailer = FindGround(State, Hits);
 	const dh::port::ChassisForces Push = Chassis.step(DeltaTime, State, Hits);
-	Vec3 Force = Push.drag;
-	Vec3 Torque;
-	for (const dh::port::WheelForce& Wheel : Push.wheels)
+	DHBody::Push(Handle, State, Push);
+	bool bAboard = false;
+	double ToRamp = 0.0;
+	if (bInField && Field->Trailer)
 	{
-		if (Wheel.active)
+		for (int32 i = 0; i < dh::vehicle::kWheelCount; ++i)
 		{
-			Force += Wheel.force;
-			Torque += (Wheel.point - State.center_of_mass).cross(Wheel.force);
+			if (Push.wheels[i].active && Hits[i].blocks_reverse)
+			{
+				Field->Trailer->Push(-Push.wheels[i].force, Push.wheels[i].point);
+			}
+		}
+		const dh::port::Pose Deck = Field->Trailer->Now().body.pose;
+		bAboard = dh::port::carries(Deck, State.pose.origin, OnTrailer);
+		const double Lap = Oval.lap_length();
+		ToRamp = FMath::Fmod(Oval.coords(Deck.to_world({0.0, 0.0, dh::port::trailer::kTail})).along - At.along + Lap, Lap);
+		if (ToRamp > Lap - 40.0)  // beside the rig, or just ahead of it
+		{
+			ToRamp -= Lap;
 		}
 	}
-	Handle->AddForce(DHConvert::Force(Force));
-	Handle->AddTorque(DHConvert::Torque(Torque));
+	if (bInField)
+	{
+		FScopeLock Hold(&Field->Lock);
+		Field->Cars[FieldIndex] = {State.pose, State.linear_velocity, FieldIndex, bRuns, bAboard};
+	}
 
 	const bool bHeld = HoldSteps > 0;
 	if (bHeld)
@@ -355,6 +419,9 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 			? FMath::RadiansToDegrees(FMath::Atan2(State.linear_velocity.dot(State.pose.right), Chassis.ground_speed())) : 0.0;
 		Shared.Lean = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(State.pose.right.y, -1.0, 1.0)));
 		++Shared.Steps;
+		Shared.bAboard = bAboard;
+		Shared.Boardings += bAboard && !bWasAboard ? 1 : 0;
+		Shared.ToRamp = ToRamp;
 		SharedTrace.pose = State.pose;
 		SharedTrace.velocity = State.linear_velocity;
 		SharedTrace.speed = Chassis.ground_speed();
@@ -362,31 +429,19 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		{
 			const dh::vehicle::WheelOutput& Wheel = Chassis.sim().wheels()[i];
 			SharedTrace.wheels[i] = {Hits[i].hit, Hits[i].point, Hits[i].ground.surface, Wheel.slip_ratio, Wheel.slip_angle};
-		}
-		for (int32 i = 0; i < dh::vehicle::kWheelCount; ++i)
-		{
-			const Vec3 Up{0.0, 1.0, 0.0};
-			const double Steer = -Chassis.sim().wheels()[i].steer_angle;
-			dh::port::Pose Wheel;
-			Wheel.origin = Chassis.wheel_center(i);
-			Wheel.right = Wheel.right.rotated(Up, Steer);
-			Wheel.back = Wheel.back.rotated(Up, Steer).rotated(Wheel.right, Chassis.spin_angle(i));
-			Wheel.up = Wheel.up.rotated(Wheel.right, Chassis.spin_angle(i));
-			WheelPoses[i] = DHConvert::Transform(Wheel);
+			WheelPoses[i] = DHBody::Wheel(Chassis, i, bWheelsFaceOut);
 		}
 	}
+	bWasAboard = bAboard;
+	bool bDirect = false;
 	if (bHeld)
 	{
 		Raw = {};
 		Raw.handbrake = true;
 	}
-	else if (Who == EDHDriver::TestDriver)
+	else
 	{
-		Raw = Driver.update(Oval, Chassis, State);
-	}
-	else if (Who == EDHDriver::Racer)
-	{
-		Raw = Racer.update(Oval, Chassis, State, Others, DeltaTime);
+		bDirect = Drive(State, bAboard, DeltaTime, Raw);
 	}
 	if (bRunAmok && !bHeld)
 	{
@@ -404,14 +459,29 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		const double Beat = FMath::Fmod(Driven, 3.0);
 		Raw.handbrake = Beat > 1.2 && Beat < 2.3;
 	}
+	if (bDirect && bRuns)
+	{
+		Chassis.set_input(Raw);
+		return;
+	}
 	Raw.throttle = Foot.update(Raw.throttle, Chassis, DeltaTime);
 	Chassis.set_input(Aids.update(Chassis, State, Raw, DeltaTime));
 }
 
 FDHCarStatus ADHCar::Status() const
 {
-	FScopeLock Hold(&Lock);
-	return Shared;
+	FDHCarStatus Now;
+	{
+		FScopeLock Hold(&Lock);
+		Now = Shared;
+	}
+	if (Field && Field->Trailer && Who != EDHDriver::Truck)
+	{
+		FScopeLock Hold(&Field->Lock);
+		Now.Hold = Field->Round.hold(FieldIndex);
+		Now.bLapped = Field->Round.lapped(FieldIndex);
+	}
+	return Now;
 }
 
 void ADHCar::Tick(float DeltaSeconds)
@@ -461,9 +531,7 @@ void ADHCar::PlaceWheels()
 	}
 	for (int32 i = 0; i < Wheels.Num(); ++i)
 	{
-		// Left ones are first and third; such a wheel is made for the right.
-		const bool bTurned = bWheelsFaceOut && i % 2 == 0;
-		Wheels[i]->SetRelativeLocationAndRotation(Now[i].GetLocation(), Now[i].GetRotation() * (bTurned ? MeshTurn.Inverse() : MeshTurn));
+		Wheels[i]->SetRelativeLocationAndRotation(Now[i].GetLocation(), Now[i].GetRotation());
 	}
 }
 

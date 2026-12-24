@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "DHTrailer.h"
+
+#include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "PhysicsEngine/PhysicsConstraintComponent.h"
+
+#include "DHBody.h"
+#include "DHCar.h"
+#include "DHConvert.h"
+#include "DHTrack.h"
+
+using dh::port::Vec3;
+namespace trailer = dh::port::trailer;
+
+namespace
+{
+	constexpr double WheelMeshRadius = 0.38;  // m, the truck's
+	constexpr double DropOnReset = 0.15;      // m
+	// Never so filthy that nobody can tell the deck from the track.
+	constexpr double MostLow = 0.45;
+	constexpr double MostFront = 0.3;
+	// The wedge under the ramp lies this deep: wheels never touch it, but a
+	// car can't drive through the ramp from the side.
+	constexpr double WedgeDepth = 0.12;
+	constexpr double WedgeThick = 0.12;
+	const double RampSlope = FMath::Atan2(trailer::kRampDrop, trailer::kRampLength);
+
+	FQuat RampTurn(double Raise) { return FQuat(FVector::RightVector, -(RampSlope - Raise)); }
+	const Vec3 Hinge{0.0, trailer::kDeckTop, trailer::kDeckLength * 0.5};
+}
+
+ADHTrailer::ADHTrailer()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PostPhysics;
+	bAsyncPhysicsTickEnabled = true;
+
+	const auto Box = [this](const TCHAR* Name, const dh::port::ColliderBox& Shape) {
+		UBoxComponent* Component = CreateDefaultSubobject<UBoxComponent>(Name);
+		DHBody::Shape(Component, Shape);
+		Component->SetCollisionProfileName(TEXT("PhysicsActor"));
+		Component->SetRelativeLocation(DHConvert::Position(Shape.center));
+		return Component;
+	};
+	Deck = Box(TEXT("Deck"), trailer::kDeckBox);
+	RootComponent = Deck;
+	Tongue = Box(TEXT("Tongue"), trailer::kTongueBox);
+	Tongue->SetupAttachment(Deck);
+	const double Long = FMath::Sqrt(FMath::Square(trailer::kRampDrop) + FMath::Square(trailer::kRampLength));
+	RampWedge = Box(TEXT("RampWedge"), {{}, {trailer::kRampWidth - 0.1, WedgeThick, Long}});
+	RampWedge->SetupAttachment(Deck);
+	RampWedge->SetRelativeRotation(RampTurn(0.0));
+	RampWedge->SetRelativeLocation(DHConvert::Position(Hinge) + RampTurn(0.0).RotateVector(FVector(-Long * 0.5, 0.0, -WedgeDepth - WedgeThick * 0.5) * 100.0));
+	// The real one gives way to the ground.
+	RampWedge->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Ignore);
+
+	const auto Part = [this](const TCHAR* Name) {
+		UStaticMeshComponent* Component = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Component->SetupAttachment(Deck);
+		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component->SetRelativeRotation(DHBody::MeshTurn);
+		return Component;
+	};
+	Bed = Part(TEXT("Bed"));
+	Ramp = Part(TEXT("Ramp"));
+	for (int32 i = 0; i < dh::vehicle::kWheelCount; ++i)
+	{
+		Wheels.Add(Part(*FString::Printf(TEXT("Wheel%d"), i)));
+	}
+	Hitch = CreateDefaultSubobject<UPhysicsConstraintComponent>(TEXT("Hitch"));
+	Hitch->SetupAttachment(Deck);
+	Hitch->SetRelativeLocation(DHConvert::Position(trailer::kHitch));
+}
+
+void ADHTrailer::Setup(const ADHTrack* Track, const TSharedRef<FDHField>& Race)
+{
+	Oval = Track->Shape();
+	Ground = Oval.ground();
+	Field = Race;
+	const dh::port::CarSetup Spec = dh::port::trailer_setup();
+	Chassis = dh::port::Chassis(Spec.params);
+	Chassis.mount_height = Spec.mount_height;
+	Chassis.axle_offset = Spec.axle_offset;
+	Bed->SetStaticMesh(DHBody::Mesh(TEXT("Trailer")));
+	Ramp->SetStaticMesh(DHBody::Mesh(TEXT("Trailer_Ramp")));
+	for (UStaticMeshComponent* Wheel : Wheels)
+	{
+		Wheel->SetStaticMesh(DHBody::Mesh(TEXT("Truck_Wheel")));
+		Wheel->SetRelativeScale3D(FVector(Spec.params.wheel_radius / WheelMeshRadius));
+	}
+}
+
+void ADHTrailer::BeginPlay()
+{
+	Super::BeginPlay();
+	DHBody::Start(this, {Deck, Tongue, RampWedge}, dh::port::trailer_setup());
+	Handle = Deck->BodyInstance.GetBodyInstanceAsyncPhysicsTickHandle();
+}
+
+void ADHTrailer::Couple(ADHCar* To)
+{
+	Truck = To;
+	Hitch->SetDisableCollision(true);
+	Hitch->SetLinearXLimit(LCM_Locked, 0.0f);
+	Hitch->SetLinearYLimit(LCM_Locked, 0.0f);
+	Hitch->SetLinearZLimit(LCM_Locked, 0.0f);
+	Hitch->SetAngularSwing1Limit(ACM_Free, 0.0f);
+	Hitch->SetAngularSwing2Limit(ACM_Free, 0.0f);
+	Hitch->SetAngularTwistLimit(ACM_Free, 0.0f);
+	Hitch->SetConstrainedComponents(CastChecked<UPrimitiveComponent>(To->GetRootComponent()), NAME_None, Deck, NAME_None);
+}
+
+dh::port::TrailerState ADHTrailer::Now()
+{
+	return {DHBody::Read(Handle), Raise};
+}
+
+void ADHTrailer::Push(const Vec3& Force, const Vec3& At)
+{
+	DHBody::Push(Handle, DHBody::Read(Handle), Force, At);
+}
+
+/** Everyone to the grid, and the rig a little ahead of the line. */
+void ADHTrailer::StartRound()
+{
+	const dh::port::RigPoses At = dh::port::rig_poses(Oval, dh::port::kTruckStart, 0.0, DropOnReset * 0.3);
+	Raise = dh::port::ramp_raise_wanted(Oval, At.trailer);
+	Chassis.reset();
+	DHBody::Place(Handle, At.trailer);
+	Truck->Place(At.truck, FDHField::Countdown);
+	const int32 Count = Field->Actors.Num();
+	std::vector<dh::port::SeenCar> Cars(Count);
+	for (int32 i = 0; i < Count; ++i)
+	{
+		Cars[i].pose = Field->Start(Oval, i);
+		Cars[i].id = i;
+		Field->Actors[i]->Place(Cars[i].pose, FDHField::Countdown);
+	}
+	dh::port::RigState Rig;
+	Rig.truck.pose = At.truck;
+	Rig.trailer.body.pose = At.trailer;
+	FScopeLock Hold(&Field->Lock);
+	Field->Cars = Cars;
+	Field->Round.start(Oval, Rig, Cars);
+	Field->Rounds++;
+}
+
+/** The rig folded up or got stuck: straight again where it is, whoever's on it with it. */
+void ADHTrailer::Straighten(const dh::port::RigState& Rig)
+{
+	const dh::port::RigPoses At = dh::port::rig_poses(Oval, Oval.coords(Rig.truck.pose.origin).along, 0.0, DropOnReset);
+	std::vector<dh::port::SeenCar> Cars;
+	{
+		FScopeLock Hold(&Field->Lock);
+		Cars = Field->Cars;
+	}
+	const dh::port::Pose& From = Rig.trailer.body.pose;
+	for (std::size_t i = 0; i < Cars.size(); ++i)
+	{
+		if (Cars[i].aboard)
+		{
+			const dh::port::Pose& Was = Cars[i].pose;
+			dh::port::Pose To;
+			To.origin = At.trailer.to_world(From.to_local(Was.origin));
+			To.right = At.trailer.turn(From.to_local_direction(Was.right));
+			To.up = At.trailer.turn(From.to_local_direction(Was.up));
+			To.back = At.trailer.turn(From.to_local_direction(Was.back));
+			Field->Actors[int32(i)]->Place(To, 0.0);
+		}
+	}
+	Raise = dh::port::ramp_raise_wanted(Oval, At.trailer);
+	Chassis.reset();
+	DHBody::Place(Handle, At.trailer);
+	Truck->Place(At.truck, 0.0);
+	++RigResets;
+}
+
+void ADHTrailer::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
+{
+	if (!Handle.IsValid() || !Truck || !Truck->CanRead())
+	{
+		return;
+	}
+	if (Field->bNewRound.exchange(false))
+	{
+		StartRound();
+		return;
+	}
+	dh::port::RigState Rig;
+	Rig.truck = Truck->Read();
+	Rig.truck_speed = Truck->GroundSpeed();
+	Rig.trailer = Now();
+	if (Truck->WantsRigReset())
+	{
+		Straighten(Rig);
+		return;
+	}
+	const dh::port::BodyState& State = Rig.trailer.body;
+	Gap = FMath::Max(Gap.load(), (Rig.truck.pose.to_world(dh::port::kTruckHitch) - State.pose.to_world(trailer::kHitch)).length());
+
+	std::array<dh::port::WheelHit, dh::vehicle::kWheelCount> Hits;
+	for (int32 i = 0; i < dh::vehicle::kWheelCount; ++i)
+	{
+		const Vec3 Mount = State.pose.to_world(Chassis.mount(i));
+		const dh::port::GroundPlane Plane = dh::port::ground_under(Oval, Mount);
+		Hits[i] = Chassis.land(i, State.pose, Plane.point, Plane.normal);
+		Hits[i].ground = Ground.sample(Mount.x, Mount.z);
+	}
+	DHBody::Push(Handle, State, Chassis.step(DeltaTime, State, Hits));
+	Raise = dh::port::move_ramp(Raise, dh::port::ramp_raise_wanted(Oval, State.pose), DeltaTime);
+	{
+		FScopeLock Hold(&Field->Lock);
+		Field->Round.update(Oval, Rig, Field->Cars);
+	}
+
+	FScopeLock Hold(&Lock);
+	SharedRaise = Raise;
+	SharedTrace.pose = State.pose;
+	SharedTrace.velocity = State.linear_velocity;
+	SharedTrace.speed = Chassis.ground_speed();
+	for (int32 i = 0; i < dh::vehicle::kWheelCount; ++i)
+	{
+		const dh::vehicle::WheelOutput& Wheel = Chassis.sim().wheels()[i];
+		SharedTrace.wheels[i] = {Hits[i].hit, Hits[i].point, Hits[i].ground.surface, Wheel.slip_ratio, Wheel.slip_angle};
+		WheelPoses[i] = DHBody::Wheel(Chassis, i, true);
+	}
+}
+
+void ADHTrailer::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	FScopeLock Hold(&Lock);
+	for (int32 i = 0; i < Wheels.Num(); ++i)
+	{
+		Wheels[i]->SetRelativeLocationAndRotation(WheelPoses[i].GetLocation(), WheelPoses[i].GetRotation());
+	}
+	Ramp->SetRelativeLocationAndRotation(DHConvert::Position(Hinge), RampTurn(SharedRaise) * DHBody::MeshTurn);
+}
+
+dh::port::SprayCar ADHTrailer::Trace() const
+{
+	FScopeLock Hold(&Lock);
+	return SharedTrace;
+}
+
+void ADHTrailer::AddGrime(const dh::port::Grime& More, bool bSnow)
+{
+	Grime.low = FMath::Min(Grime.low + More.low, MostLow);
+	Grime.front = FMath::Min(Grime.front + More.front, MostFront);
+	if (FMath::Abs(Grime.low - GrimeShown.low) + FMath::Abs(Grime.front - GrimeShown.front) < 0.01)
+	{
+		return;
+	}
+	GrimeShown = Grime;
+	const FLinearColor Dirt(float(Grime.low), float(Grime.front), 0.0f, bSnow ? 1.0f : 0.0f);
+	DHBody::Dirty(Bed, Dirt);
+	DHBody::Dirty(Ramp, Dirt);
+	for (UStaticMeshComponent* Wheel : Wheels)
+	{
+		DHBody::Dirty(Wheel, Dirt);
+	}
+}

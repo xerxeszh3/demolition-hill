@@ -98,7 +98,7 @@ Pose Wreck::Piece::pose() const {
 }
 
 Wreck::Wreck(const CarSetup& car, BodyStyle style, std::uint32_t seed) : fragility_(car.fragility) {
-    for (const PieceSpec& spec : pieces_of(style)) {
+    for (const PieceSpec& spec : car.indestructible ? std::vector<PieceSpec>() : pieces_of(style)) {
         Piece piece;
         piece.spec = spec;
         const std::uint32_t own = seed * 31u + static_cast<std::uint32_t>(pieces_.size()) * 977u;

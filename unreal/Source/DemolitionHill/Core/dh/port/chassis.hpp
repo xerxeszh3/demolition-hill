@@ -77,6 +77,7 @@ public:
     Vec3 wheel_center(int wheel) const;
 
     double mount_height = -0.1;  // m from the body's origin
+    double axle_offset = 0.0;    // m the wheels sit further back
 
 private:
     vehicle::VehicleParams params_;

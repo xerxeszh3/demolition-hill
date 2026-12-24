@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "CoreMinimal.h"
+#include "PhysicsEngine/BodyInstance.h"
+
+#include "dh/port/car_specs.hpp"
+#include "dh/port/chassis.hpp"
+
+class UBoxComponent;
+class UMeshComponent;
+class UStaticMesh;
+
+/** What everything on wheels needs of Unreal: the cars, the truck and its trailer. */
+namespace DHBody
+{
+	/** How glTF import turns the game's axes: x stays x, and ahead is -y. */
+	inline const FQuat MeshTurn(FVector::UpVector, UE_DOUBLE_HALF_PI);
+
+	UStaticMesh* Mesh(const FString& Name, bool bNeeded = true);
+	void Shape(UBoxComponent* Box, const dh::port::ColliderBox& As);
+
+	/** Lets the first box, with the others welded to it, move and collide. In BeginPlay. */
+	void Start(UObject* Owner, const TArray<UBoxComponent*>& Boxes, const dh::port::CarSetup& Spec);
+
+	/** Wheel i in the body's space, ready for its mesh. bFacesOut: made for the right side only. */
+	FTransform Wheel(const dh::port::Chassis& Chassis, int32 i, bool bFacesOut);
+	void Dirty(UMeshComponent* Mesh, const FLinearColor& Dirt);
+
+	// Physics thread.
+	dh::port::BodyState Read(FBodyInstanceAsyncPhysicsTickHandle& Handle);
+	void Push(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::BodyState& State, const dh::port::Vec3& Force, const dh::port::Vec3& At);
+	void Push(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::BodyState& State, const dh::port::ChassisForces& Forces);
+	/** Puts it there, standing still. */
+	void Place(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::Pose& To);
+}

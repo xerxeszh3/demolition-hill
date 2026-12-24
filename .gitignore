@@ -16,6 +16,7 @@ game/.godot/
 .idea/
 *.swp
 .DS_Store
+__pycache__/
 
 # Secrets / local env
 .env

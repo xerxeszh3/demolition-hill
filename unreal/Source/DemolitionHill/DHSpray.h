@@ -12,6 +12,7 @@
 
 class ADHCar;
 class ADHTrack;
+class ADHTrailer;
 class UInstancedStaticMeshComponent;
 
 /**
@@ -26,7 +27,7 @@ class ADHSpray : public AActor
 public:
 	ADHSpray();
 
-	void Follow(ADHTrack* InTrack, const TArray<TObjectPtr<ADHCar>>& InCars);
+	void Follow(ADHTrack* InTrack, const TArray<TObjectPtr<ADHCar>>& InCars, ADHTrailer* InTrailer);
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
@@ -39,6 +40,9 @@ private:
 	TObjectPtr<ADHTrack> Track;
 	UPROPERTY()
 	TArray<TObjectPtr<ADHCar>> Cars;
+	/** Comes after them in Seen, if there is one. */
+	UPROPERTY()
+	TObjectPtr<ADHTrailer> Trailer;
 	UPROPERTY()
 	TObjectPtr<UInstancedStaticMeshComponent> Clods;
 	UPROPERTY()

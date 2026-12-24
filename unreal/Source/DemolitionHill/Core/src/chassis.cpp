@@ -15,7 +15,7 @@ constexpr double kEdgeLean = 0.0005;
 Vec3 Chassis::mount(int wheel) const {
     const bool left = wheel == vehicle::kFrontLeft || wheel == vehicle::kRearLeft;
     const bool front = wheel < vehicle::kRearLeft;
-    return {params_.track_width * (left ? -0.5 : 0.5), mount_height, params_.wheelbase * (front ? -0.5 : 0.5)};
+    return {params_.track_width * (left ? -0.5 : 0.5), mount_height, params_.wheelbase * (front ? -0.5 : 0.5) + axle_offset};
 }
 
 Vec3 Chassis::wheel_center(int wheel) const {

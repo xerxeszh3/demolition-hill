@@ -6,7 +6,10 @@
 
 #include "DHHud.generated.h"
 
-/** Speed, gear and lap time in the corner; in a race the place and the countdown too. */
+class ADHCar;
+class ADHGameMode;
+
+/** Speed, gear and lap time in the corner; who holds the hill, or the place in a race. */
 UCLASS()
 class ADHHud : public AHUD
 {
@@ -14,4 +17,9 @@ class ADHHud : public AHUD
 
 public:
 	virtual void DrawHUD() override;
+
+private:
+	/** Across the middle, Down of the way down the screen. */
+	void Announce(const FString& Text, const FLinearColor& Color, float Down, float Scale);
+	void DrawHill(const ADHCar& Car, const ADHGameMode& Mode);
 };

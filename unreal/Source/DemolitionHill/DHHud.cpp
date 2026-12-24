@@ -8,11 +8,88 @@
 #include "DHCar.h"
 #include "DHGameMode.h"
 
+namespace
+{
+	const FLinearColor Amber(1.0f, 0.75f, 0.2f);
+	const FLinearColor Alarm(1.0f, 0.35f, 0.15f);
+}
+
+void ADHHud::Announce(const FString& Text, const FLinearColor& Color, float Down, float Scale)
+{
+	float Wide = 0.0f, High = 0.0f;
+	GetTextSize(Text, Wide, High, GEngine->GetLargeFont(), Scale);
+	DrawText(Text, Color, (Canvas->ClipX - Wide) * 0.5f, Canvas->ClipY * Down, GEngine->GetLargeFont(), Scale);
+}
+
+/** Who's on the trailer and for how long, and what to do about it. */
+void ADHHud::DrawHill(const ADHCar& Car, const ADHGameMode& Mode)
+{
+	const FDHCarStatus Mine = Car.Status();
+	struct FHolder
+	{
+		const ADHCar* Car;
+		double Hold;
+	};
+	TArray<FHolder> Holders;
+	for (const ADHCar* Each : Mode.Everyone())
+	{
+		const double Hold = Each->Status().Hold;
+		if (Hold > 0.0)
+		{
+			Holders.Add({Each, Hold});
+		}
+	}
+	Holders.Sort([](const FHolder& A, const FHolder& B) { return A.Hold > B.Hold; });
+	const bool bOver = Mode.RoundOver();
+	const float Wide = Canvas->ClipX * 0.22f;
+	const float Left = Canvas->ClipX - Wide - 40.0f;
+	float Top = 40.0f;
+	for (const FHolder& Holder : Holders)
+	{
+		const FLinearColor Color = Holder.Car == &Car ? Amber : FLinearColor(0.85f, 0.85f, 0.85f);
+		DrawText(FString::Printf(TEXT("%s  %.0f%%"), *Holder.Car->Title, Holder.Hold * 100.0), Color, Left, Top, GEngine->GetLargeFont(), 1.4f);
+		DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.5f), Left, Top + 30.0f, Wide, 12.0f);
+		DrawRect(Color, Left + 2.0f, Top + 32.0f, (Wide - 4.0f) * float(FMath::Min(Holder.Hold, 1.0)), 8.0f);
+		Top += 58.0f;
+	}
+	if (bOver)
+	{
+		const ADHCar* First = Mode.Winner();
+		const ADHCar* Next = Mode.Second();
+		Announce(!First ? FString(TEXT("Nobody's left")) : First == &Car ? FString(TEXT("You win!")) : First->Title + TEXT(" wins"), Amber, 0.24f, 5.0f);
+		if (Next)
+		{
+			Announce(Next == &Car ? FString(TEXT("You came second")) : Next->Title + TEXT(" came second"), FLinearColor::White, 0.35f, 2.0f);
+		}
+		Announce(TEXT("Enter for another round"), FLinearColor::White, 0.41f, 2.0f);
+		return;
+	}
+	if (Mine.Engine <= 0.0)
+	{
+		Announce(TEXT("Engine's dead: Enter for another round"), Alarm, 0.3f, 2.5f);
+	}
+	else if (Mode.RestartArmed() > 0.0f)
+	{
+		Announce(TEXT("Enter again to start over"), FLinearColor::White, 0.3f, 2.0f);
+	}
+	if (Mine.HeldFor > 0.0)
+	{
+		Announce(TEXT("Catch the trailer, drive up the ramp and stay on for a lap"), FLinearColor::White, 0.2f, 2.0f);
+		return;
+	}
+	const FString Task = Mine.bLapped ? FString(TEXT("A lap down: pass the truck"))
+		: Mine.bAboard ? FString(TEXT("Hold on!"))
+		: Mine.ToRamp < 0.0 ? FString::Printf(TEXT("Ramp %.0f m behind you"), -Mine.ToRamp)
+		: FString::Printf(TEXT("Trailer %.0f m ahead"), Mine.ToRamp);
+	DrawText(Task, Mine.bLapped ? Alarm : Mine.bAboard ? Amber : FLinearColor::White, 40.0f, 40.0f, GEngine->GetLargeFont(), 2.2f);
+}
+
 void ADHHud::DrawHUD()
 {
 	Super::DrawHUD();
 	const ADHCar* Car = Cast<ADHCar>(GetOwningPawn());
-	if (!Car || !Canvas)
+	const ADHGameMode* Mode = GetWorld()->GetAuthGameMode<ADHGameMode>();
+	if (!Car || !Canvas || !Mode)
 	{
 		return;
 	}
@@ -27,27 +104,30 @@ void ADHHud::DrawHUD()
 	{
 		Text += FString::Printf(TEXT("   engine %.0f%%"), Now.Engine * 100.0);
 	}
-	if (Now.Engine <= 0.0)
-	{
-		const FString Dead(TEXT("Engine's dead: R for a repaired car"));
-		float Wide = 0.0f, High = 0.0f;
-		GetTextSize(Dead, Wide, High, GEngine->GetLargeFont(), 2.5f);
-		DrawText(Dead, FLinearColor(1.0f, 0.35f, 0.15f), (Canvas->ClipX - Wide) * 0.5f, Canvas->ClipY * 0.3f, GEngine->GetLargeFont(), 2.5f);
-	}
 	DrawText(Text, FLinearColor::White, 40.0f, Canvas->ClipY - 110.0f, GEngine->GetLargeFont(), 1.6f);
 
-	const ADHGameMode* Race = GetWorld()->GetAuthGameMode<ADHGameMode>();
-	if (!Race || Race->CarCount() < 2)
+	if (Mode->OnTheHill())
 	{
-		return;
+		DrawHill(*Car, *Mode);
 	}
-	DrawText(FString::Printf(TEXT("%d / %d"), Race->PlaceOf(Car), Race->CarCount()), FLinearColor::White, 40.0f, 40.0f, GEngine->GetLargeFont(), 3.0f);
-	const FString Call = Now.HeldFor > 0.0 ? FString::FromInt(FMath::CeilToInt(Now.HeldFor))
-		: Now.Laps == 0 && Now.CurrentLap < 1.0 ? FString(TEXT("GO")) : FString();
-	if (!Call.IsEmpty())
+	else
 	{
-		float Wide = 0.0f, High = 0.0f;
-		GetTextSize(Call, Wide, High, GEngine->GetLargeFont(), 7.0f);
-		DrawText(Call, FLinearColor(1.0f, 0.75f, 0.2f), (Canvas->ClipX - Wide) * 0.5f, Canvas->ClipY * 0.28f, GEngine->GetLargeFont(), 7.0f);
+		if (Now.Engine <= 0.0)
+		{
+			Announce(TEXT("Engine's dead: R for a repaired car"), Alarm, 0.3f, 2.5f);
+		}
+		if (Mode->CarCount() < 2)
+		{
+			return;
+		}
+		DrawText(FString::Printf(TEXT("%d / %d"), Mode->PlaceOf(Car), Mode->CarCount()), FLinearColor::White, 40.0f, 40.0f, GEngine->GetLargeFont(), 3.0f);
+	}
+	if (Now.HeldFor > 0.0)
+	{
+		Announce(FString::FromInt(FMath::CeilToInt(Now.HeldFor)), Amber, 0.28f, 7.0f);
+	}
+	else if (Now.Laps == 0 && Now.CurrentLap < 1.0)
+	{
+		Announce(TEXT("GO"), Amber, 0.28f, 7.0f);
 	}
 }

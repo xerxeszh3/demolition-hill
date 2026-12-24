@@ -81,8 +81,8 @@ void Traffic::look(const OvalTrack& track, const BodyState& me, double speed, co
     }
 }
 
-double Traffic::pick_lane(double preferred) {
-    if (near_.empty()) {
+double Traffic::pick_lane(double preferred, double keep_off) {
+    if (near_.empty() && std::isnan(keep_off)) {
         return lane_ = preferred;
     }
     if (lane_left_ > 0.0) {
@@ -94,6 +94,7 @@ double Traffic::pick_lane(double preferred) {
     double best = std::numeric_limits<double>::infinity();
     const auto consider = [&](double lane) {
         double cost = std::abs(lane - preferred) * 0.35 + std::abs(lane - my_lateral_) * 0.25 + std::abs(lane - before) * 0.25;
+        cost += std::isnan(keep_off) ? 0.0 : std::max(4.5 - std::abs(lane - keep_off), 0.0) * 6.0;
         for (const Near& other : near_) {
             if (std::abs(other.gap) < kCarLength + 1.0) {
                 // Alongside: its lane is taken, and so is everything past it.
@@ -191,7 +192,7 @@ vehicle::DriverInput RaceDriver::update(const OvalTrack& track, const Chassis& c
     traffic_.look(track, body, speed, others, dt);
     vehicle::DriverInput out;
     if (!unstick(track, body, here, speed, dt, out)) {
-        const double lane = traffic_.pick_lane(favourite_lane);
+        const double lane = traffic_.pick_lane(favourite_lane, keep_off);
         line_ += std::clamp(lane - line_, -kLaneChange * dt, kLaneChange * dt);
         const double ahead = std::max(speed, 0.0);
         const double look = here.along + kLookNear + kLookPerSpeed * ahead;
@@ -200,7 +201,7 @@ vehicle::DriverInput RaceDriver::update(const OvalTrack& track, const Chassis& c
         if (track.distance_to_turn(here.along) <= 0.0) {
             desired -= std::max(here.lateral - line_ - kWideSlack, 0.0) * kWideLift;
         }
-        desired = traffic_.limit_speed(desired);
+        desired = traffic_.limit_speed(std::min(desired, top_speed));
         const double spare = desired - ahead;
         const double wide = track.distance_to_turn(here.along) <= 0.0 ? kChordCut : 0.0;
         const double hold = std::clamp(bearing(body.pose, track.point_at(look, here.lateral + wide)) * kSteerGain, -1.0, 1.0);

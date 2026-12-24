@@ -12,16 +12,18 @@
 #include "dh/port/car_specs.hpp"
 #include "dh/port/chassis.hpp"
 #include "dh/port/driving_aids.hpp"
+#include "dh/port/hill.hpp"
 #include "dh/port/line_driver.hpp"
 #include "dh/port/race_driver.hpp"
 #include "dh/port/spray.hpp"
 
 #include "DHCar.generated.h"
 
+class ADHCar;
 class ADHTrack;
+class ADHTrailer;
 class UBoxComponent;
 class UCameraComponent;
-class UPhysicalMaterial;
 class UDHBodywork;
 class UStaticMeshComponent;
 
@@ -42,13 +44,38 @@ struct FDHCarStatus
 	double Sideways = 0.0;  // degrees between heading and travel
 	double Lean = 0.0;      // degrees
 	int64 Steps = 0;
+	// Only with the trailer about:
+	bool bAboard = false;
+	int32 Boardings = 0;
+	double Hold = 0.0;   // 0..1 of the lap it takes to win
+	bool bLapped = false;
+	double ToRamp = 0.0;  // m up the road, negative when it's just behind
 };
 
-/** Where every car is, for the drivers to look at. Written and read on the physics thread. */
+/**
+ * What the cars of a race share: where everyone is, for the drivers to look
+ * at, and the round when there's a trailer to ride. Written and read on the
+ * physics thread, where the cars, the truck and the trailer take turns.
+ */
 struct FDHField
 {
-	FCriticalSection Lock;
+	static constexpr double Countdown = 3.0;  // s on the grid
+
+	FCriticalSection Lock;  // of Cars, Round and Rounds, which the game reads as well
 	std::vector<dh::port::SeenCar> Cars;
+	dh::port::HillRound Round;
+	int32 Rounds = 0;
+
+	// Set before play begins.
+	TArray<ADHCar*> Actors;
+	ADHCar* Truck = nullptr;
+	ADHTrailer* Trailer = nullptr;  // null in a plain race
+
+	std::atomic<uint32> Seed{1};  // of the next round's truck driver
+	std::atomic<bool> bNewRound{true};
+
+	/** Where car Index lines up. The player is at the back, with everybody to pass. */
+	dh::port::Pose Start(const dh::port::OvalTrack& Oval, int32 Index) const;
 };
 
 /** Who's at the wheel. */
@@ -57,6 +84,7 @@ enum class EDHDriver : uint8
 	Player,
 	TestDriver,  // alone round the groove, for measuring
 	Racer,
+	Truck,  // tows the trailer
 };
 
 /**
@@ -73,10 +101,16 @@ public:
 
 	/** Before BeginPlay. Style as in dh::port::BodyStyle. */
 	void Setup(const ADHTrack* Track, int32 Style, EDHDriver Who);
+	/** The same for the tow truck, which nothing can break. */
+	void SetupTruck(const ADHTrack* Track);
 	/** Before BeginPlay: joins a race as car Index, held on the grid for HoldSeconds. */
 	void Join(const TSharedRef<FDHField>& Race, int32 Index, double HoldSeconds);
 	/** How a Racer drives: share of the sensible corner speed, and its favourite line. */
 	void SetTemper(double Pace, double Lane);
+	/** The same with a trailer about: 0..1 how early and hard it goes after riders, the side it prefers, its line. */
+	void SetHunter(double Aggression, double Side, double Lane);
+	/** What to call it. */
+	FString Title;
 	void Paint(const FLinearColor& Color);
 	/** Where it and its wheels are, for the dirt they throw up. */
 	dh::port::SprayCar Trace() const;
@@ -92,8 +126,9 @@ public:
 	void Wear(float DeltaSeconds, const dh::port::SprayCar& Now, dh::port::Spray& Spray);
 	virtual void DispatchPhysicsCollisionHit(const FRigidBodyCollisionInfo& MyInfo, const FRigidBodyCollisionInfo& OtherInfo, const FCollisionImpactData& Impact) override;
 
-	/** Back on the track; a car that's done for is fixed on the way. */
+	/** Back on the track; a car that's done for is fixed on the way, but not in a round on the hill. */
 	void PutBack();
+	void Repair();
 	/** A hit out of nowhere, head on or from behind (N s). For tests. */
 	void Knock(bool bNose, double Impulse);
 	/** Straight on at full throttle, whatever's there. For tests. */
@@ -101,11 +136,23 @@ public:
 	/** Pulls the handbrake now and then, to see it slide. For tests. */
 	bool bShowOff = false;
 
+	// Physics thread.
+	bool CanRead() const { return Handle.IsValid(); }
+	dh::port::BodyState Read();
+	double GroundSpeed() const { return Chassis.ground_speed(); }
+	bool WantsRigReset() const { return Tower.needs_reset(); }
+	/** Stands it there, and holds it for a while. */
+	void Place(const dh::port::Pose& To, double HoldSeconds);
+
 	/** Seconds of a camera parked beside the car, for pictures. 0 = chase. */
 	bool bSideCamera = false;
 
 private:
-	void SetMassProperties();
+	void Setup(const ADHTrack* Track, const dh::port::CarSetup& What, EDHDriver Driving);
+	/** Which wheels stand on the trailer. */
+	int32 FindGround(const dh::port::BodyState& State, std::array<dh::port::WheelHit, dh::vehicle::kWheelCount>& Hits);
+	/** False once the pedals are for the driving aids to sort out. */
+	bool Drive(const dh::port::BodyState& State, bool bAboard, double DeltaTime, dh::vehicle::DriverInput& Raw);
 	void PutBackOnTrack(const dh::port::TrackCoords& At);
 	void ReadControls();
 	void PlaceWheels();
@@ -121,8 +168,6 @@ private:
 	TArray<TObjectPtr<UStaticMeshComponent>> Wheels;
 	UPROPERTY()
 	TObjectPtr<UCameraComponent> Camera;
-	UPROPERTY()
-	TObjectPtr<UPhysicalMaterial> BodyMaterial;
 	int32 Style_ = 0;
 	FLinearColor Color_ = FLinearColor::White;
 	bool bPainted = false;
@@ -135,7 +180,7 @@ private:
 	bool bResetKeyDown = false;
 	EDHDriver Who = EDHDriver::Player;
 	TSharedPtr<FDHField> Field;
-	int32 FieldIndex = 0;
+	int32 FieldIndex = 0;  // none for the truck
 	int64 HoldSteps = 0;
 
 	// Physics thread only once play has begun.
@@ -147,6 +192,9 @@ private:
 	dh::port::KeyboardThrottle Foot;
 	dh::port::LineDriver Driver;
 	dh::port::RaceDriver Racer;
+	dh::port::HillDriver Hunter;
+	dh::port::TruckDriver Tower;
+	bool bWasAboard = false;
 	std::vector<dh::port::SeenCar> Others;
 	dh::port::LapClock Clock;
 

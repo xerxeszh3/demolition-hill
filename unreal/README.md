@@ -7,14 +7,15 @@ measured against.
 
 | Folder | What it is | State |
 | --- | --- | --- |
-| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, and what tyres throw up and leave behind, in plain C++, on top of `native/core` | Matches the Godot game (see below) |
-| `Source/DemolitionHill/DH*` | The Unreal side: cars, track, the county fair round it, flying dirt and tyre tracks, light, camera, self-test | You against seven others, at night or by day |
+| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, the truck and trailer with the hill's rules and bots, and what tyres throw up and leave behind, in plain C++, on top of `native/core` | Matches the Godot game (see below) |
+| `Source/DemolitionHill/DH*` | The Unreal side: cars, the truck and its trailer, track, the county fair round it, flying dirt and tyre tracks, light, camera, self-test | King of the hill against seven others, at night or by day |
 | `Art` | The cars and their textures (from `Scripts/fit_car.py`), the driver, a wheel and noise from the Godot game, and a lump of mud | |
-| `Scripts/fit_car.py` | Turns a downloaded car model into one of ours: size, wheels, panels that come off. All six cars are ([ASSETS.md](../ASSETS.md)) | Works |
+| `Scripts/fit_car.py` | Turns a downloaded car model into one of ours: size, wheels, panels that come off. All six cars and the truck (a van, until there's a pickup) are ([ASSETS.md](../ASSETS.md)) | Works |
+| `Scripts/fit_trailer.py` | The same for the trailer and its ramp | Works |
 | `Scripts/import_art.py` | Makes Unreal materials and meshes out of `Art` and `game/assets` | Works |
 | `Tests` | Recordings of the Godot game and the test that holds `Core` against them | Runs without either engine |
 
-Still to come: the truck and its trailer (the hill itself), sound, menus and playing over the network.
+Still to come: sound, menus and playing over the network.
 
 ## Building and running
 
@@ -27,18 +28,23 @@ UE\Engine\Binaries\Win64\UnrealEditor.exe C:\full\path\unreal\DemolitionHill.upr
 ```
 
 W, S, A, D or the arrow keys drive, space is the handbrake and R puts you back on the track; a gamepad works too.
+Get up the ramp onto the trailer and stay there for one lap of the truck to win. Enter (Start on a gamepad) begins
+another round; in the middle of one, press it twice.
 Alt+F4 quits. Add any of these:
 
 | Option | What it does |
 | --- | --- |
 | `-car=0..5` | Sedan, coupe, wagon, hatch, van, muscle |
 | `-paving=0..2` | Clay, asphalt, snow |
-| `-bots=0..15` | How many others race (7 without it) |
+| `-bots=0..15` | How many others there are (7 without it) |
+| `-race` | A plain race, without the truck |
 | `-day` | Late afternoon in place of night |
 | `-slide` | Your car pulls the handbrake every three seconds, to look at skid marks and smoke |
 | `-crash` | With `-test`: your car drives into the wall, is hit until it falls apart, and is repaired |
 | `-drive` | Your car drives itself |
-| `-test=2` | It drives itself for two laps, leaves a report and pictures in `Saved/Test` and quits; alone unless `-bots` says so |
+| `-test=2` | It drives itself for two rounds, or two laps of a `-race` (alone unless `-bots` says so), leaves a report and pictures in `Saved/Test` and quits |
+| `-name=X` | With `-test`: leaves them in `Saved/Test/X` |
+| `-seed=N` | With `-test`: other bots |
 
 ## Checking it against the Godot game
 
@@ -51,7 +57,8 @@ cmake --build build/port-tests && ctest --test-dir build/port-tests --output-on-
 ```
 
 It also sends eight cars round together on every surface and checks that they pass, keep off the walls and get
-home, and that wheels throw up mud that lands and dirties the car behind.
+home, and that wheels throw up mud that lands and dirties the car behind. `Tests/test_hill.cpp` parks and tows the
+trailer and has bots play whole rounds on every surface.
 
 The cars may differ by at most 0.25 m/s, 2 degrees and 1.5 m. Measured: 0.09 m/s, 0.6 degrees and 0.82 m. The test
 stands a plain rigid body in for the engine, so it says nothing about Unreal's own physics.

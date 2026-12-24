@@ -12,6 +12,7 @@
 #include "DHCar.h"
 #include "DHConvert.h"
 #include "DHTrack.h"
+#include "DHTrailer.h"
 #include "DemolitionHill.h"
 
 using dh::port::Muck;
@@ -89,12 +90,13 @@ UInstancedStaticMeshComponent* ADHSpray::AddCopies(const TCHAR* Mesh, const TCHA
 	return Copies;
 }
 
-void ADHSpray::Follow(ADHTrack* InTrack, const TArray<TObjectPtr<ADHCar>>& InCars)
+void ADHSpray::Follow(ADHTrack* InTrack, const TArray<TObjectPtr<ADHCar>>& InCars, ADHTrailer* InTrailer)
 {
 	Track = InTrack;
 	Cars = InCars;
-	Seen.resize(Cars.Num());
-	LastMarks.SetNum(Cars.Num() * dh::vehicle::kWheelCount);
+	Trailer = InTrailer;
+	Seen.resize(Cars.Num() + (Trailer ? 1 : 0));
+	LastMarks.SetNum(int32(Seen.size()) * dh::vehicle::kWheelCount);
 	Clods = AddCopies(TEXT("/Game/Art/Cars/Clod.Clod"), TEXT("/Game/Art/Materials/M_Props.M_Props"), ClodFloats);
 	Puffs = AddCopies(TEXT("/Engine/BasicShapes/Plane.Plane"), TEXT("/Game/Art/Materials/M_Puff.M_Puff"), PuffFloats);
 	Clods->SetHasPerInstancePrevTransforms(true);  // they blur as they fly
@@ -106,6 +108,10 @@ void ADHSpray::Follow(ADHTrack* InTrack, const TArray<TObjectPtr<ADHCar>>& InCar
 	for (ADHCar* Car : Cars)
 	{
 		AddTickPrerequisiteActor(Car);
+	}
+	if (Trailer)
+	{
+		AddTickPrerequisiteActor(Trailer);
 	}
 }
 
@@ -120,6 +126,10 @@ void ADHSpray::Tick(float DeltaSeconds)
 	{
 		Seen[i] = Cars[i]->Trace();
 	}
+	if (Trailer)
+	{
+		Seen.back() = Trailer->Trace();
+	}
 	for (int32 i = 0; i < Cars.Num(); ++i)
 	{
 		Cars[i]->Wear(DeltaSeconds, Seen[i], Spray);
@@ -131,6 +141,10 @@ void ADHSpray::Tick(float DeltaSeconds)
 	{
 		Cars[i]->AddGrime(Spray.take_grime(i), bSnow);
 	}
+	if (Trailer)
+	{
+		Trailer->AddGrime(Spray.take_grime(Seen.size() - 1), bSnow);
+	}
 	DrawClods();
 	DrawPuffs();
 }
@@ -138,13 +152,14 @@ void ADHSpray::Tick(float DeltaSeconds)
 void ADHSpray::MarkTrack()
 {
 	const dh::port::OvalTrack& Oval = Track->Shape();
-	for (int32 i = 0; i < Cars.Num(); ++i)
+	for (int32 i = 0; i < int32(Seen.size()); ++i)
 	{
 		for (int32 w = 0; w < dh::vehicle::kWheelCount; ++w)
 		{
 			const dh::port::WheelTrace& Wheel = Seen[i].wheels[w];
 			FLastMark& Last = LastMarks[i * dh::vehicle::kWheelCount + w];
-			if (!Wheel.down)
+			const bool bOnTrailer = Wheel.surface == int32(dh::vehicle::Surface::Steel) || Wheel.surface == int32(dh::vehicle::Surface::Wood);
+			if (!Wheel.down || bOnTrailer)
 			{
 				Last.bDown = false;
 				continue;

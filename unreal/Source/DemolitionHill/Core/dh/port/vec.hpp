@@ -44,6 +44,7 @@ struct Pose {
 
     Vec3 to_world(const Vec3& local) const { return origin + turn(local); }
     Vec3 turn(const Vec3& local) const { return right * local.x + up * local.y + back * local.z; }
+    Vec3 to_local(const Vec3& world) const { return to_local_direction(world - origin); }
     Vec3 to_local_direction(const Vec3& world) const { return {right.dot(world), up.dot(world), back.dot(world)}; }
 };
 
