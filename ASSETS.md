@@ -28,12 +28,18 @@ ground layers and 1K for the rest. Large binaries are stored with Git LFS.
 
 | Path | Author | Source | License |
 | --- | --- | --- | --- |
-| `unreal/Art/Coupe.glb`, `unreal/Art/doutrive/` | Daniel Zhabotinsky | ["Doutrive '78 - Low poly model"](https://sketchfab.com/3d-models/doutrive-78-low-poly-model-30700a84311c4bea9ef722f0773ce92a) | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `unreal/Art/Sedan.glb` | Daniel Zhabotinsky | ["Chapman '73 - Low poly model"](https://sketchfab.com/3d-models/chapman-73-low-poly-model-f30b644b59b54e809355009dce463d47) | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `unreal/Art/Coupe.glb` | Daniel Zhabotinsky | ["Doutrive '78 - Low poly model"](https://sketchfab.com/3d-models/doutrive-78-low-poly-model-30700a84311c4bea9ef722f0773ce92a) | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `unreal/Art/Wagon.glb` | Daniel Zhabotinsky | ["Fairheaven SW '84 - Low poly model"](https://sketchfab.com/3d-models/fairheaven-sw-84-low-poly-model-aa0becb6e854422596cac6b21bf79787) | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `unreal/Art/Hatch.glb` | Daniel Zhabotinsky | ["Tiara GT '83 Tuned - Low poly model"](https://sketchfab.com/3d-models/tiara-gt-83-tuned-low-poly-model-59a0eaaa2af144b2956957e7032d0221) | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `unreal/Art/Van.glb` | Daniel Zhabotinsky | ["Shvan 92 Custom - Low poly model"](https://sketchfab.com/3d-models/shvan-92-custom-low-poly-model-46ebb084bed64843b8311d87fb0459d4) | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `unreal/Art/Muscle.glb` | Daniel Zhabotinsky | ["Phoenix 455 '71 - Low poly model"](https://sketchfab.com/3d-models/phoenix-455-71-low-poly-model-955edc733c6d44fabc0ad7c246a15896) | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `unreal/Art/zhabotinsky/` | Daniel Zhabotinsky | The textures of the six models above | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 Changed from the original by `unreal/Scripts/fit_car.py`: resized to the
 game's wheelbase, wheel arches opened up, bigger wheels, window glass left
 out, panels cut apart along their gaps, large triangles split, textures
-recompressed, and our own driver put in the seat. The makes on its badges are
+recompressed, and our own driver put in the seat. The makes on their badges are
 the author's inventions.
 
 ## Sounds

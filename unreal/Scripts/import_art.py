@@ -527,7 +527,11 @@ def pictured(noise, folder):
         return car_part(name, noise, unreal.LinearColor(1, 1, 1), "TEX(BaseR, UV).g" if orm else "0.3", "TEX(BaseR, UV).b" if orm else more.pop("metal"), dust,
                         base="TEX(BaseC, UV).rgb" + (" * lerp(0.4, 1.0, TEX(BaseR, UV).r)" if orm else ""), scars=scars, pictures=pictures, **more)
     return {
+        # A longer name before the one it starts with.
+        "FrameLight": part("M_CarFrameLight", "frame_light", "0.6"),
+        "FrameDark": part("M_CarFrameDark", "frame_dark", "0.6"),
         "Frame": part("M_CarFrame", "frame", "0.6"),
+        "SeatsDark": part("M_CarSeatsDark", "seats_dark", "0.5", scars=0.0),
         "Seats": part("M_CarSeats", "seats", "0.5", scars=0.0),
         "Wheel": part("M_CarWheel", "wheel", "0.6", scars=0.0),
         "Plate": part("M_CarPlate", "plate", "0.6", orm=False, metal="0.0", cut_out=True),
@@ -657,7 +661,7 @@ def main():
     puff(noise)
 
     color = unreal.LinearColor
-    slots = dict(pictured(noise, "doutrive"), **{
+    slots = dict(pictured(noise, "zhabotinsky"), **{
         "Paint": car_part("M_CarPaint", noise, color(0.42, 0.045, 0.03), "0.38", "0.25", "1.0", coat=True),
         "Primer": car_part("M_CarPrimer", noise, color(0.9, 0.9, 0.9), "0.75", "0.0", "1.0"),
         "Rust": car_part("M_CarRust", noise, color(0.2, 0.075, 0.03), "0.9", "0.0", "0.6"),

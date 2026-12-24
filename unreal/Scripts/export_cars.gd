@@ -11,12 +11,12 @@
 #
 #   godot --headless --path game --script ../unreal/Scripts/export_cars.gd -- "$PWD/unreal/Art"
 #
-# Add a name (Sedan, Van...) at the end for just that one; the wheel comes with
-# the sedan.
+# Add a name (Sedan, Van...) at the end for that one; without a name it skips the
+# ones in FITTED, now all of them. The wheel comes with the sedan.
 extends SceneTree
 
 const NAMES := ["Sedan", "Coupe", "Wagon", "Hatch", "Van", "Muscle"]
-const FITTED := ["Coupe"]  # come from fit_car.py; name one to have the Godot car instead
+const FITTED := NAMES  # come from fit_car.py; name one to have the Godot car instead
 const SLOTS := ["Paint", "Primer", "Rust", "Chrome", "Trim", "Lamps", "Cab", "Tyre", "Rim"]
 const PIECES := ["Inside", "FrontBumper", "RearBumper", "HoodPanel", "TrunkPanel", "WingFL", "WingFR", "WingRL", "WingRR", "MirrorL", "Exhaust"]
 const PIECE_TABLES := "res://../unreal/Source/DemolitionHill/Core/src/car_pieces"
