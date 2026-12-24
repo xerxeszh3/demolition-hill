@@ -416,8 +416,37 @@ void UDHBodywork::BreakOff(FDHPart& Part, const dh::port::SprayCar& Trace)
 	}
 }
 
+bool UDHBodywork::CatchUp(uint8 Repairs)
+{
+	const int8 Behind = int8(Repairs - RepairsDone);
+	if (Behind > 0)
+	{
+		Repair();
+		RepairsDone = Repairs;
+	}
+	return Behind >= 0;
+}
+
+void UDHBodywork::Tell(const dh::port::KnockNews& Knock)
+{
+	if (CatchUp(Knock.repairs))
+	{
+		Wreck.tell(Knock.impact);
+		Wreck.tell(Knock.health);
+	}
+}
+
+void UDHBodywork::Tell(uint8 Repairs, const dh::port::Health& Health)
+{
+	if (CatchUp(Repairs))
+	{
+		Wreck.tell(Health);
+	}
+}
+
 void UDHBodywork::Repair()
 {
+	++RepairsDone;
 	Wreck.repair();
 	for (FDHPart& Part : Parts)
 	{

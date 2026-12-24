@@ -17,6 +17,7 @@ struct FDHMenuRow
 	TFunction<void(int32)> Step;  // one to the left (-1) or right (+1)
 	TFunction<double()> Level;    // 0..1, for a slider...
 	TFunction<void(double)> SetLevel;
+	TFunction<void(const FString&)> Type;  // or a row to type in; Value says what's there
 	TFunction<void()> Go;
 };
 
@@ -50,6 +51,7 @@ public:
 
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	virtual FReply OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+	virtual FReply OnKeyChar(const FGeometry& Geometry, const FCharacterEvent& Event) override;
 	virtual FReply OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
 	virtual FReply OnMouseWheel(const FGeometry& Geometry, const FPointerEvent& Event) override;
 	virtual void Tick(const FGeometry& Geometry, const double Now, const float DeltaSeconds) override;

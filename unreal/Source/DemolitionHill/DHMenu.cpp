@@ -3,6 +3,7 @@
 
 #include "Brushes/SlateColorBrush.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
@@ -51,7 +52,7 @@ public:
 			]
 			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center).Padding(18.0f, 0.0f, 0.0f, 0.0f)
 			[
-				SNew(STextBlock).Text(FText::FromString(Row.Name)).Font(Font(TEXT("Bold"), Row.Step || Row.Level ? 17.0f : 19.0f))
+				SNew(STextBlock).Text(FText::FromString(Row.Name)).Font(Font(TEXT("Bold"), Row.Step || Row.Level || Row.Type ? 17.0f : 19.0f))
 				.ColorAndOpacity_Lambda([Lit] { return FSlateColor(Lit() ? Amber : Bright); })
 			];
 		if (Row.Level)
@@ -77,6 +78,20 @@ public:
 				[
 					SNew(STextBlock).Font(Font(TEXT("Regular"), 15.0f)).ColorAndOpacity(FSlateColor(Bright))
 					.Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("%.0f%%"), Mine().Level() * 100.0)); })
+				]
+			];
+		}
+		else if (Row.Type)
+		{
+			Parts->AddSlot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(SBox).WidthOverride(330.0f).HeightOverride(32.0f)
+				[
+					SNew(SBorder).BorderImage(White()).BorderBackgroundColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.08f)).Padding(FMargin(10.0f, 0.0f)).VAlign(VAlign_Center)
+					[
+						SNew(STextBlock).Font(Font(TEXT("Regular"), 17.0f)).ColorAndOpacity(FSlateColor(Bright))
+						.Text_Lambda([this, Lit] { return FText::FromString(Mine().Value() + (Lit() && FMath::Frac(FPlatformTime::Seconds()) < 0.5 ? TEXT("|") : TEXT(""))); })
+					]
 				]
 			];
 		}
@@ -190,7 +205,7 @@ void SDHMenu::Construct(const FArguments& Args)
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(2.0f, 0.0f, 0.0f, 30.0f)
 					[
-						SAssignNew(Under, STextBlock).Font(Font(TEXT("Regular"), 15.0f)).ColorAndOpacity(FSlateColor(Bright))
+						SAssignNew(Under, STextBlock).AutoWrapText(true).Font(Font(TEXT("Regular"), 15.0f)).ColorAndOpacity(FSlateColor(Bright))
 					]
 					+ SVerticalBox::Slot().FillHeight(1.0f)
 					[
@@ -311,6 +326,29 @@ FReply SDHMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 	const FKey Key = Event.GetKey();
 	const auto Is = [&Key](std::initializer_list<FKey> Any) { return std::find(Any.begin(), Any.end(), Key) != Any.end(); };
 	const int32 Count = Page.Rows.Num();
+	if (Page.Rows.IsValidIndex(Selected) && Page.Rows[Selected].Type)
+	{
+		const FDHMenuRow It = Page.Rows[Selected];
+		const bool bPaste = Event.IsControlDown() && Key == EKeys::V;
+		if (bPaste)
+		{
+			FString Text;
+			FPlatformApplicationMisc::ClipboardPaste(Text);
+			It.Type(It.Value() + Text.TrimStartAndEnd());
+		}
+		else if (Key == EKeys::BackSpace)
+		{
+			It.Type(It.Value().LeftChop(1));
+		}
+		if (bPaste || Key == EKeys::BackSpace)
+		{
+			return FReply::Handled();
+		}
+		if (!Is({EKeys::Up, EKeys::Down, EKeys::Enter, EKeys::Escape}) && !Key.IsGamepadKey())
+		{
+			return FReply::Unhandled();  // it comes again, as a letter
+		}
+	}
 	const bool bDown = Is({EKeys::Down, EKeys::S, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_LeftStick_Down});
 	const bool bUp = Is({EKeys::Up, EKeys::W, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_LeftStick_Up});
 	const bool bNext = Is({EKeys::Right, EKeys::D, EKeys::Gamepad_DPad_Right, EKeys::Gamepad_LeftStick_Right});
@@ -353,6 +391,18 @@ FReply SDHMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 	{
 		return FReply::Unhandled();
 	}
+	return FReply::Handled();
+}
+
+FReply SDHMenu::OnKeyChar(const FGeometry& Geometry, const FCharacterEvent& Event)
+{
+	const TCHAR Letter = Event.GetCharacter();
+	if (!Page.Rows.IsValidIndex(Selected) || !Page.Rows[Selected].Type || Letter < 32 || Letter == 127)
+	{
+		return FReply::Unhandled();
+	}
+	const FDHMenuRow It = Page.Rows[Selected];
+	It.Type(It.Value() + Letter);
 	return FReply::Handled();
 }
 

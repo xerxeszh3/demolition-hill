@@ -16,6 +16,7 @@
 #include "dh/port/line_driver.hpp"
 #include "dh/port/race.hpp"
 #include "dh/port/race_driver.hpp"
+#include "dh/port/snapshot.hpp"
 #include "dh/port/sound.hpp"
 #include "dh/port/spray.hpp"
 
@@ -41,6 +42,7 @@ struct FDHCarStatus
 	double CurrentLap = 0.0;
 	double Progress = 0.0;  // m since the line, all laps together
 	double HeldFor = 0.0;   // s until the start
+	bool bWaiting = false;  // for others to get here, before that
 	int32 Resets = 0;       // times it had to be put back on the track
 	double Engine = 1.0;  // health, 0 = dead
 	double Lateral = 0.0;   // m off the centreline
@@ -63,6 +65,8 @@ struct FDHCarStatus
 struct FDHField
 {
 	static constexpr double Countdown = 3.0;  // s on the grid
+	static constexpr double StepsPerSecond = dh::port::kTicksPerSecond;
+	static constexpr int64 Never = MAX_int64;
 
 	FCriticalSection Lock;  // of Cars, Round, Race and Rounds, which the game reads as well
 	std::vector<dh::port::SeenCar> Cars;
@@ -75,9 +79,49 @@ struct FDHField
 	ADHCar* Truck = nullptr;
 	ADHTrailer* Trailer = nullptr;  // null in a plain race
 	int32 Laps = 0;                 // of a plain race; 0 goes on for ever
+	int32 Humans = 1;               // the first so many cars; they line up at the back
+	int32 Me = 0;                   // the player at this PC
+	bool bShared = false;           // others see this round from their own PCs...
+	bool bGuest = false;            // ... or this is one of those, and the host has the say
+	dh::port::GuestView View;       // then; on the physics thread
 
 	std::atomic<uint32> Seed{1};  // of the next round's truck driver
 	std::atomic<bool> bNewRound{true};
+	std::atomic<bool> bWaiting{false};  // somebody's still loading: nobody's let go
+	std::atomic<int64> Tick{0};         // physics steps; a guest's is the host's
+	std::atomic<int64> Go{0};           // the one they're let go at
+
+	/** Physics thread, by whatever moves before it does anything else in a step. */
+	void Begin(double SimTime);
+	bool Held() const { return Tick < Go; }
+	/** Truck and trailer come after the cars. */
+	int32 TruckBody() const { return Actors.Num(); }
+	/** Physics thread: for the others to see. */
+	void Report(int32 Body, const dh::port::BodyState& State, const dh::vehicle::DriverInput& Input, uint8 Resets);
+	/** Physics thread: true if it goes where the host has it. */
+	bool Follows(int32 Body, dh::port::BodyNow& At) const;
+
+	/** Everything at the start of one step. */
+	struct FShot
+	{
+		int64 Tick = 0;
+		int64 Go = 0;
+		std::vector<dh::port::BodyNow> Bodies;
+		std::vector<uint8> Resets;
+	};
+	/** Game thread: the latest, if there's one that hasn't been taken. */
+	bool TakeShot(FShot& Out);
+	/** Game thread, a guest's: what came in when. */
+	void Hear(dh::port::Snapshot&& Shot, double When, double RoundTrip);
+	struct FAim
+	{
+		dh::port::GuestView::Errors Own, Others;
+		int32 Jumps = 0;
+		double Lifted = 0.0;
+		bool bRiding = false;
+	};
+	/** How well a guest's picture fits the host's. */
+	FAim Aim() const;
 
 	/** Where car Index lines up. The player is at the back, with everybody to pass. */
 	dh::port::Pose Start(const dh::port::OvalTrack& Oval, int32 Index) const;
@@ -85,6 +129,21 @@ struct FDHField
 	std::vector<dh::port::SeenCar> LineUp(const dh::port::OvalTrack& Oval);
 	/** The same, for a race. */
 	void StartRace(const dh::port::OvalTrack& Oval);
+
+private:
+	double LastTime = -1.0;  // of the simulation
+	FShot Taking;
+	mutable FCriticalSection Post;  // of what follows
+	FShot Shot;
+	bool bShot = false;
+	struct FHeard
+	{
+		dh::port::Snapshot Shot;
+		double When;
+		double RoundTrip;
+	};
+	TArray<FHeard> Heard;
+	FAim Aimed;
 };
 
 /** Who's at the wheel. */
@@ -94,6 +153,7 @@ enum class EDHDriver : uint8
 	TestDriver,  // alone round the groove, for measuring
 	Racer,
 	Truck,  // tows the trailer
+	Remote,  // somebody at another PC
 };
 
 /**
@@ -112,8 +172,8 @@ public:
 	void Setup(const ADHTrack* Track, int32 Style, EDHDriver Who);
 	/** The same for the tow truck, which nothing can break. */
 	void SetupTruck(const ADHTrack* Track);
-	/** Before BeginPlay: joins a race as car Index, held on the grid for HoldSeconds. */
-	void Join(const TSharedRef<FDHField>& Race, int32 Index, double HoldSeconds);
+	/** Before BeginPlay: joins a race as car Index, held on the grid to begin with. */
+	void Join(const TSharedRef<FDHField>& Race, int32 Index);
 	/** How a Racer drives: share of the sensible corner speed, and its favourite line. */
 	void SetTemper(double Pace, double Lane);
 	/** The same with a trailer about: 0..1 how early and hard it goes after riders, the side it prefers, its line. */
@@ -134,6 +194,16 @@ public:
 	virtual void AsyncPhysicsTickActor(float DeltaTime, float SimTime) override;
 
 	const UDHBodywork& Bodywork() const { return *Body; }
+	// Playing over the network.
+	/** What a player elsewhere does with it. */
+	void Steer(const dh::vehicle::DriverInput& Input);
+	/** What's done with it here, before any driving aids. */
+	dh::vehicle::DriverInput Steering() const;
+	/** A guest's: how often it wanted to be put back on the track. */
+	uint8 ResetsWanted() const { return Wanted; }
+	/** Knocks since last asked, for the guests. */
+	void TakeNews(std::vector<dh::port::KnockNews>& Into, int32 Index);
+	UDHBodywork& Outside() { return *Body; }
 	/** Once a frame, after Trace: knocks, dents and what flies off them. */
 	void Wear(float DeltaSeconds, const dh::port::SprayCar& Now, dh::port::Spray& Spray);
 	virtual void DispatchPhysicsCollisionHit(const FRigidBodyCollisionInfo& MyInfo, const FRigidBodyCollisionInfo& OtherInfo, const FCollisionImpactData& Impact) override;
@@ -153,8 +223,10 @@ public:
 	dh::port::BodyState Read();
 	double GroundSpeed() const { return Chassis.ground_speed(); }
 	bool WantsRigReset() const { return Tower.needs_reset(); }
-	/** Stands it there, and holds it for a while. */
-	void Place(const dh::port::Pose& To, double HoldSeconds);
+	/** Stands it there. */
+	void Place(const dh::port::Pose& To, bool bNewRound = false);
+	/** A guest's own car, put right. */
+	void Correct(const dh::port::GuestView::Fix& Fix);
 
 	/** Seconds of a camera parked beside the car, for pictures. 0 = chase. */
 	bool bSideCamera = false;
@@ -187,6 +259,8 @@ private:
 	bool bPainted = false;
 	bool bWheelsFaceOut = false;
 	std::vector<dh::port::Impact> Knocks;  // since the last TakeNoise
+	std::vector<dh::port::KnockNews> News;  // since the last TakeNews
+	std::atomic<uint8> Wanted{0};
 	int32 PiecesOff = 0;
 	bool bDragging = false;
 	dh::port::Grime Grime;
@@ -198,7 +272,7 @@ private:
 	EDHDriver Who = EDHDriver::Player;
 	TSharedPtr<FDHField> Field;
 	int32 FieldIndex = 0;  // none for the truck
-	int64 HoldSteps = 0;
+	int32 BodyIndex = 0;
 
 	// Physics thread only once play has begun.
 	dh::port::OvalTrack Oval;
@@ -214,11 +288,14 @@ private:
 	bool bWasAboard = false;
 	std::vector<dh::port::SeenCar> Others;
 	dh::port::LapClock Clock;
+	uint8 Placed = 0;  // counts up
+	dh::vehicle::DriverInput Applied;
 
 	// Handed between the threads.
 	std::atomic<bool> bWantsReset{false};
 	mutable FCriticalSection Lock;
 	dh::vehicle::DriverInput Controls;
+	dh::vehicle::DriverInput Asked;
 	double Driven = 0.0;  // s
 	FDHCarStatus Shared;
 	dh::port::SprayCar SharedTrace;

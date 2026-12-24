@@ -6,6 +6,10 @@
 #include "Misc/Parse.h"
 
 #include "dh/port/car_specs.hpp"
+#include "dh/port/session.hpp"
+
+#include "DHNet.h"
+#include "DemolitionHill.h"
 
 void FDHChoices::Clamp()
 {
@@ -14,6 +18,8 @@ void FDHChoices::Clamp()
 	Paving = FMath::Clamp(Paving, 0, 2);
 	Bots = FMath::Clamp(Bots, 0, MostBots);
 	Laps = FMath::Clamp(Laps, 1, MostLaps);
+	Name = UTF8_TO_TCHAR(dh::port::clean_name(TCHAR_TO_UTF8(*Name)).c_str());
+	Address = Address.Left(24);
 }
 
 TConstArrayView<FDHChoices::FPaint> FDHChoices::Paints()
@@ -42,7 +48,9 @@ UDHUserSettings* UDHUserSettings::Get()
 bool UDHUserSettings::Testing()
 {
 	int32 Laps = 0;
-	return FParse::Value(FCommandLine::Get(), TEXT("-test="), Laps) || FParse::Param(FCommandLine::Get(), TEXT("menutest"));
+	FString Which;
+	const TCHAR* Line = FCommandLine::Get();
+	return FParse::Value(Line, TEXT("-test="), Laps) || FParse::Param(Line, TEXT("menutest")) || FParse::Value(Line, TEXT("-menutest="), Which);
 }
 
 void UDHUserSettings::ToDefaults()
@@ -133,12 +141,39 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	FParse::Value(Line, TEXT("-laps="), Choices.Laps);
 	FParse::Value(Line, TEXT("-bots="), Choices.Bots);
+	FParse::Value(Line, TEXT("-player="), Choices.Name);
 	Choices.Clamp();
 	for (const TCHAR* Straight : {TEXT("play"), TEXT("drive"), TEXT("race"), TEXT("slide"), TEXT("crash")})
 	{
 		bInMenu &= !FParse::Param(Line, Straight);
 	}
 	bInMenu &= Laps <= 0;
+	Net = MakeShared<FDHNet>();
+	const dh::port::Look Look{Choices.Car, Choices.Paint};
+	FString Where;
+	if (FParse::Param(Line, TEXT("host")))
+	{
+		bInMenu = true;
+		if (!Net->StartHosting(Choices.Name, Look))
+		{
+			UE_LOG(LogDemolitionHill, Error, TEXT("Can't host: port %d is taken"), int32(dh::port::kNetPort));
+		}
+	}
+	else if (FParse::Value(Line, TEXT("-join="), Where))
+	{
+		bInMenu = true;
+		const dh::port::Address To = dh::port::read_address(TCHAR_TO_UTF8(*Where));
+		if (To == 0 || !Net->Join(To, Choices.Name, Look))
+		{
+			UE_LOG(LogDemolitionHill, Error, TEXT("Can't join %s"), *Where);
+		}
+	}
+}
+
+void UDHSession::Deinitialize()
+{
+	Net.Reset();  // says goodbye
+	Super::Deinitialize();
 }
 
 void UDHSession::Remember() const

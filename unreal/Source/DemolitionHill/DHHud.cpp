@@ -4,6 +4,8 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Camera/PlayerCameraManager.h"
+#include "GameFramework/PlayerController.h"
 
 #include "DHCar.h"
 #include "DHGameMode.h"
@@ -81,12 +83,13 @@ void ADHHud::DrawHill(const ADHCar& Car, const ADHGameMode& Mode)
 		{
 			Announce(Next == &Car ? FString(TEXT("You came second")) : Next->Title + TEXT(" came second"), FLinearColor::White, 0.35f, 2.0f);
 		}
-		Announce(TEXT("Enter for another round"), FLinearColor::White, 0.41f, 2.0f);
+		Announce(Mode.IsGuest() ? TEXT("The host starts the next round") : TEXT("Enter for another round"), FLinearColor::White, 0.41f, 2.0f);
+		Announce(Mode.Score(), Amber, 0.47f, 2.0f);
 		return;
 	}
 	if (Mine.Engine <= 0.0)
 	{
-		Announce(TEXT("Engine's dead: Enter for another round"), Alarm, 0.3f, 2.5f);
+		Announce(Mode.Online() ? TEXT("Engine's dead: you're out until the next round") : TEXT("Engine's dead: Enter for another round"), Alarm, 0.3f, 2.5f);
 	}
 	else if (Mode.RestartArmed() > 0.0f)
 	{
@@ -164,7 +167,9 @@ void ADHHud::DrawRace(const ADHCar& Car, const ADHGameMode& Mode)
 			: Me.home ? TEXT("You came ") + Nth(Place) : FString(All.front().home ? TEXT("Race over") : TEXT("Nobody's left"));
 		Announce(How, Amber, 0.1f, 5.0f);
 		DrawResults(All, Car, Mode);
-		Announce(TEXT("Enter for another race, Esc for the menu"), FLinearColor::White, 0.93f, 1.8f);
+		Announce(!Mode.Online() ? FString(TEXT("Enter for another race, Esc for the menu"))
+			: !Mode.RoundOver() ? FString(TEXT("Some are still on their way"))
+			: (Mode.IsGuest() ? TEXT("The host starts the next race    ") : TEXT("Enter for another race    ")) + Mode.Score(), FLinearColor::White, 0.93f, 1.8f);
 		return;
 	}
 	if (!bAlone)
@@ -173,7 +178,7 @@ void ADHHud::DrawRace(const ADHCar& Car, const ADHGameMode& Mode)
 	}
 	if (Mine.Engine <= 0.0)
 	{
-		Announce(TEXT("Engine's dead: R for a repaired car, Enter for another race"), Alarm, 0.3f, 2.5f);
+		Announce(Mode.Online() ? TEXT("Engine's dead: R for a repaired car") : TEXT("Engine's dead: R for a repaired car, Enter for another race"), Alarm, 0.3f, 2.5f);
 	}
 	else if (Mode.RestartArmed() > 0.0f)
 	{
@@ -186,6 +191,41 @@ void ADHHud::DrawRace(const ADHCar& Car, const ADHGameMode& Mode)
 	else if (Mode.Laps() > 1 && Mine.Laps == Mode.Laps() - 1 && Mine.CurrentLap < 3.0)
 	{
 		Announce(TEXT("Last lap!"), Amber, 0.24f, 4.0f);
+	}
+}
+
+/** Whose car is whose, and how good the line is. */
+void ADHHud::DrawOthers(const ADHCar& Car, const ADHGameMode& Mode)
+{
+	const float One = Unit();
+	UFont* Font = GEngine->GetLargeFont();
+	const FVector Eye = GetOwningPlayerController()->PlayerCameraManager->GetCameraLocation();
+	for (int32 i = 0; i < Mode.Everyone().Num(); ++i)
+	{
+		const ADHCar* Each = Mode.Everyone()[i];
+		const FVector Over = Each->GetActorLocation() + FVector(0.0, 0.0, 210.0);
+		const double Away = FVector::Dist(Eye, Over) * 0.01;
+		if (Each == &Car || !Mode.IsPlayer(i) || Away > 120.0)
+		{
+			continue;
+		}
+		const FVector At = Project(Over);
+		if (At.Z <= 0.0)
+		{
+			continue;  // behind us
+		}
+		const float Scale = float(FMath::Clamp(20.0 / Away, 0.75, 1.5)) * One;
+		float Wide = 0.0f, High = 0.0f;
+		GetTextSize(Each->Title, Wide, High, Font, Scale);
+		DrawText(Each->Title, FLinearColor(0.0f, 0.0f, 0.0f, 0.8f), float(At.X) - Wide * 0.5f + 1.5f * One, float(At.Y) - High + 1.5f * One, Font, Scale);
+		DrawText(Each->Title, Amber, float(At.X) - Wide * 0.5f, float(At.Y) - High, Font, Scale);
+	}
+	const FString Line = Mode.Line();
+	if (!Line.IsEmpty())
+	{
+		float Wide = 0.0f, High = 0.0f;
+		GetTextSize(Line, Wide, High, Font, 1.2f * One);
+		DrawText(Line, Line.EndsWith(TEXT("ms")) ? FLinearColor(0.6f, 0.6f, 0.6f) : Alarm, Canvas->ClipX - Wide - 40.0f * One, Canvas->ClipY - 70.0f * One, Font, 1.2f * One);
 	}
 }
 
@@ -223,6 +263,10 @@ void ADHHud::DrawHUD()
 	}
 	DrawText(Text, FLinearColor::White, 40.0f * Unit(), Canvas->ClipY - 110.0f * Unit(), GEngine->GetLargeFont(), 1.6f * Unit());
 
+	if (Mode->Online())
+	{
+		DrawOthers(*Car, *Mode);
+	}
 	if (Mode->OnTheHill())
 	{
 		DrawHill(*Car, *Mode);
@@ -235,7 +279,11 @@ void ADHHud::DrawHUD()
 	{
 		Announce(TEXT("Engine's dead: R for a repaired car"), Alarm, 0.3f, 2.5f);
 	}
-	if (Now.HeldFor > 0.0)
+	if (Now.bWaiting)
+	{
+		Announce(Mode->Waiting(), Amber, 0.28f, 3.0f);
+	}
+	else if (Now.HeldFor > 0.0)
 	{
 		Announce(FString::FromInt(FMath::CeilToInt(Now.HeldFor)), Amber, 0.28f, 7.0f);
 	}

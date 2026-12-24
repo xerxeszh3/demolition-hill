@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // -menutest: goes through the menus by keyboard, looks at what comes of it
-// and takes pictures.
+// and takes pictures. -menutest=host and -menutest=guest, started together, do
+// that to each other: finding a game, joining, leaving in the middle of a
+// round, coming back, the lobby after a round and the host going away.
 #include "DHGameMode.h"
 
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformMisc.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
 
 #include "DHCar.h"
 #include "DHMenu.h"
+#include "DHNet.h"
 #include "DHSettings.h"
 #include "DHSound.h"
 #include "DemolitionHill.h"
@@ -20,30 +25,30 @@ namespace
 {
 	// wait: seconds; key: pressed for a frame; shot: a picture; is: must be so;
 	// click: a row, and how far along it, by mouse;
-	// mark: remembers where the truck is, for moved.
+	// until: like is, once it is so; mark: remembers where the truck is, for moved.
 	const TCHAR* const Script[] = {
 		TEXT("wait 7"), TEXT("is page DEMO HILL"), TEXT("is row 0"), TEXT("is menu 1"), TEXT("shot 01-main"),
-		TEXT("click 1 0.96"), TEXT("is row 1"), TEXT("is car 1"), TEXT("click 1 0.5"), TEXT("is car 0"), TEXT("click 7 0.1"), TEXT("is page SETTINGS"),
-		TEXT("click 4 0.656"), TEXT("is row 4"), TEXT("is crowd 50"), TEXT("click 4 0.05"), TEXT("is crowd 50"), TEXT("click 10 0.1"), TEXT("is page DEMO HILL"), TEXT("is row 7"),
+		TEXT("click 2 0.96"), TEXT("is row 2"), TEXT("is car 1"), TEXT("click 2 0.5"), TEXT("is car 0"), TEXT("click 8 0.1"), TEXT("is page SETTINGS"),
+		TEXT("click 4 0.656"), TEXT("is row 4"), TEXT("is crowd 50"), TEXT("click 4 0.05"), TEXT("is crowd 50"), TEXT("click 10 0.1"), TEXT("is page DEMO HILL"), TEXT("is row 8"),
 		TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 0"),
-		TEXT("key Up"), TEXT("is row 9"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 1"),
+		TEXT("key Up"), TEXT("is row 10"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 1"), TEXT("key Down"), TEXT("is row 2"),
 		TEXT("key Right"), TEXT("key Right"), TEXT("is car 2"), TEXT("wait 1.5"), TEXT("shot 02-wagon"),
 		TEXT("key Down"), TEXT("key Left"), TEXT("is paint 10"), TEXT("key Right"), TEXT("key Right"), TEXT("key Right"), TEXT("is paint 2"), TEXT("wait 1"), TEXT("shot 03-paint"),
-		TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is paving 1"), TEXT("is row 3"), TEXT("is car 2"), TEXT("shot 04-asphalt"),
-		TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is day 1"), TEXT("is row 4"), TEXT("shot 05-day"),
+		TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is paving 1"), TEXT("is row 4"), TEXT("is car 2"), TEXT("shot 04-asphalt"),
+		TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is day 1"), TEXT("is row 5"), TEXT("shot 05-day"),
 		TEXT("key Up"), TEXT("key Right"), TEXT("wait 0.2"), TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is paving 2"), TEXT("is day 0"), TEXT("shot 06-snow"),
-		TEXT("key Down"), TEXT("key Right"), TEXT("is race 1"), TEXT("is row 5"), TEXT("wait 0.3"),
-		TEXT("key Down"), TEXT("is row 6"), TEXT("key Right"), TEXT("is laps 10"), TEXT("key Left"), TEXT("key Left"), TEXT("is laps 3"), TEXT("shot 06-laps"), TEXT("click 6 0.96"), TEXT("is laps 5"),
-		TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Escape"), TEXT("is row 8"), TEXT("click 5 0.96"), TEXT("is race 0"), TEXT("is row 5"),
+		TEXT("key Down"), TEXT("key Right"), TEXT("is race 1"), TEXT("is row 6"), TEXT("wait 0.3"),
+		TEXT("key Down"), TEXT("is row 7"), TEXT("key Right"), TEXT("is laps 10"), TEXT("key Left"), TEXT("key Left"), TEXT("is laps 3"), TEXT("shot 06-laps"), TEXT("click 7 0.96"), TEXT("is laps 5"),
+		TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Escape"), TEXT("is row 9"), TEXT("click 6 0.96"), TEXT("is race 0"), TEXT("is row 6"),
 		TEXT("key Down"), TEXT("key Left"), TEXT("is bots 6"),
 		TEXT("key Down"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Left"), TEXT("is volume 75"), TEXT("wait 0.5"), TEXT("shot 07-settings"),
 		TEXT("key Up"), TEXT("is row 10"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 5"), TEXT("is quality 3"),
 		TEXT("key Left"), TEXT("key Left"), TEXT("key Left"), TEXT("key Left"), TEXT("is quality 0"), TEXT("wait 4"), TEXT("shot 08-low"),
 		TEXT("key Right"), TEXT("wait 3"), TEXT("shot 09-medium"), TEXT("key Right"), TEXT("wait 3"), TEXT("shot 10-high"), TEXT("key Right"), TEXT("is quality 3"),
 		TEXT("key Down"), TEXT("key Right"), TEXT("is resolution 50"), TEXT("key Left"), TEXT("is resolution 0"),
-		TEXT("key Escape"), TEXT("is page DEMO HILL"), TEXT("is row 7"),
+		TEXT("key Escape"), TEXT("is page DEMO HILL"), TEXT("is row 8"),
 		TEXT("key Down"), TEXT("key Enter"), TEXT("is page CREDITS"), TEXT("wait 1"), TEXT("shot 11-credits"), TEXT("key PageDown"), TEXT("key PageDown"), TEXT("wait 0.5"), TEXT("shot 12-credits"),
-		TEXT("key Gamepad_FaceButton_Right"), TEXT("is page DEMO HILL"), TEXT("is row 8"),
+		TEXT("key Gamepad_FaceButton_Right"), TEXT("is page DEMO HILL"), TEXT("is row 9"),
 		TEXT("key Gamepad_DPad_Down"), TEXT("key Gamepad_DPad_Down"), TEXT("is row 0"), TEXT("key Gamepad_FaceButton_Bottom"),
 		TEXT("wait 10"), TEXT("is menu 0"), TEXT("is paused 0"), TEXT("is page -"), TEXT("is cars 7"), TEXT("shot 13-playing"),
 		TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page PAUSED"), TEXT("is paused 1"), TEXT("mark"), TEXT("wait 3"), TEXT("is moved 0"), TEXT("shot 14-paused"),
@@ -52,14 +57,51 @@ namespace
 		TEXT("wait 4"), TEXT("is held 0"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Escape"), TEXT("is page PAUSED"), TEXT("is row 2"),
 		TEXT("key Down"), TEXT("key Enter"), TEXT("wait 8"), TEXT("is menu 1"), TEXT("is page DEMO HILL"), TEXT("is car 2"), TEXT("is volume 75"), TEXT("is paused 0"), TEXT("shot 15-back"),
 		// a race: started, started over by two presses of Enter, and left
-		TEXT("is row 0"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 5"), TEXT("key Right"), TEXT("is race 1"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("is row 0"), TEXT("key Enter"),
+		TEXT("is row 0"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 6"), TEXT("key Right"), TEXT("is race 1"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("is row 0"), TEXT("key Enter"),
 		TEXT("wait 10"), TEXT("is menu 0"), TEXT("is held 0"), TEXT("is cars 7"), TEXT("is places 7"), TEXT("shot 16-race"),
 		TEXT("key Enter"), TEXT("wait 0.4"), TEXT("is held 0"), TEXT("shot 17-again"), TEXT("key Enter"), TEXT("wait 0.5"), TEXT("is held 1"),
 		TEXT("wait 4"), TEXT("is held 0"), TEXT("key Gamepad_Special_Left"), TEXT("wait 0.3"), TEXT("is page PAUSED"), TEXT("shot 18-paused"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"),
 		TEXT("wait 8"), TEXT("is menu 1"), TEXT("is race 1"),
+		// hosting, with nobody else there
+		TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is row 0"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"),
+		TEXT("type Wes D"), TEXT("is name Wes D"), TEXT("is row 0"), TEXT("key Down"), TEXT("key Down"), TEXT("type 12.34x"), TEXT("is address 12.34"), TEXT("shot 19-together"),
+		TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is online 0"), TEXT("wait 0.3"), TEXT("shot 20-no-address"), TEXT("type .1.1"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("is online 1"), TEXT("wait 0.3"), TEXT("shot 21-joining"),
+		TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is online 0"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("wait 0.5"), TEXT("is people 1"), TEXT("shot 22-lobby"),
+		TEXT("key Down"), TEXT("key Right"), TEXT("is car 3"), TEXT("key Down"), TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is page LOBBY"), TEXT("is people 1"), TEXT("is paving 0"), TEXT("is row 3"),
+		TEXT("key Escape"), TEXT("is page LOBBY"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Enter"),
+		TEXT("wait 12"), TEXT("is menu 0"), TEXT("is cars 7"), TEXT("is held 0"), TEXT("shot 23-hosting"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page MENU"), TEXT("is paused 0"), TEXT("shot 24-menu"),
+		TEXT("key Escape"), TEXT("is page -"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 0.5"), TEXT("is page -"), TEXT("is held 1"), TEXT("wait 4"), TEXT("is held 0"),
+		TEXT("key Escape"), TEXT("wait 0.3"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 8"), TEXT("is menu 1"), TEXT("is page LOBBY"), TEXT("is people 1"), TEXT("is row 0"),
+		TEXT("key Up"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is online 0"), TEXT("key Escape"), TEXT("is page DEMO HILL"), TEXT("is row 1"),
 	};
+	const TCHAR* const HostScript[] = {
+		TEXT("wait 7"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("until people 2"), TEXT("wait 1"), TEXT("is row 0"), TEXT("shot 1-lobby"), TEXT("key Enter"),
+		TEXT("wait 1"), TEXT("until menu 0"), TEXT("until held 0"), TEXT("is cars 9"),
+		// the guest leaves, and comes back while we play
+		TEXT("until people 1"), TEXT("wait 1"), TEXT("is menu 0"), TEXT("is cars 9"), TEXT("until people 2"), TEXT("wait 4"), TEXT("is menu 0"),
+		TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page MENU"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 1"), TEXT("until held 1"), TEXT("until held 0"), TEXT("is cars 9"), TEXT("wait 4"), TEXT("shot 2-together"),
+		TEXT("key Escape"), TEXT("wait 0.3"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 1"), TEXT("until menu 1"), TEXT("until page LOBBY"), TEXT("is people 2"), TEXT("wait 7"), TEXT("is people 2"),
+		TEXT("key Up"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is online 0"),
+	};
+	const TCHAR* const GuestScript[] = {
+		TEXT("wait 7"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("until found 1"), TEXT("wait 0.3"), TEXT("is row 0"), TEXT("key Up"), TEXT("is row 5"), TEXT("key Up"), TEXT("is row 4"), TEXT("shot 1-found"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("until in 1"), TEXT("wait 0.5"), TEXT("is playing 0"), TEXT("shot 2-lobby"),
+		TEXT("until menu 0"), TEXT("wait 1"), TEXT("until held 0"), TEXT("is cars 9"), TEXT("wait 4"), TEXT("shot 3-playing"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page MENU"), TEXT("is paused 0"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"),
+		TEXT("wait 1"), TEXT("until menu 1"), TEXT("until page DEMO HILL"), TEXT("wait 3"), TEXT("is online 0"),
+		TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("until found 1"), TEXT("wait 0.3"), TEXT("key Up"), TEXT("key Up"), TEXT("key Enter"), TEXT("until in 1"), TEXT("wait 0.5"), TEXT("is playing 1"), TEXT("is menu 1"), TEXT("shot 4-waiting"),
+		TEXT("until menu 0"), TEXT("wait 1"), TEXT("until held 0"), TEXT("is cars 9"), TEXT("wait 2"), TEXT("shot 5-again"),
+		TEXT("until menu 1"), TEXT("until page LOBBY"), TEXT("is in 1"), TEXT("wait 1"), TEXT("is playing 0"), TEXT("shot 6-back"),
+		TEXT("until online 0"), TEXT("wait 0.5"), TEXT("is page TOGETHER"), TEXT("shot 7-host-left"),
+	};
+	constexpr double MostPatience = 90.0;  // s
+	TArrayView<const TCHAR* const> Chosen()
+	{
+		FString Which;
+		FParse::Value(FCommandLine::Get(), TEXT("-menutest="), Which);
+		return Which == TEXT("host") ? TArrayView<const TCHAR* const>(HostScript) : Which == TEXT("guest") ? TArrayView<const TCHAR* const>(GuestScript) : TArrayView<const TCHAR* const>(Script);
+	}
 	FKey Held;
 	double Until = 0.0;
+	double PatientTill = 0.0;
 	FVector Marked = FVector::ZeroVector;
 	int32 Wrong = 0;
 }
@@ -73,8 +115,21 @@ FString ADHGameMode::TestValue(const FString& Of) const
 	{
 		return Menu ? Menu->Title() : FString(TEXT("-"));
 	}
+	if (Of == TEXT("name"))
+	{
+		return It.Name;
+	}
+	if (Of == TEXT("address"))
+	{
+		return It.Address;
+	}
 	const int32 Value = Of == TEXT("row") ? (Menu ? Menu->Row() : -1)
 		: Of == TEXT("menu") ? Session->bInMenu
+		: Of == TEXT("online") ? Net().Online()
+		: Of == TEXT("people") ? (Net().Hosting() ? int32(Net().Hosting()->players().size()) : 0)
+		: Of == TEXT("found") ? Net().Found().Num()
+		: Of == TEXT("in") ? Net().Visiting() && Net().Visiting()->in()
+		: Of == TEXT("playing") ? Net().Visiting() && Net().Visiting()->playing()
 		: Of == TEXT("car") ? It.Car
 		: Of == TEXT("paint") ? It.Paint
 		: Of == TEXT("paving") ? It.Paving
@@ -110,19 +165,20 @@ void ADHGameMode::RunMenuTest()
 	{
 		return;
 	}
-	if (Session->TestStep >= UE_ARRAY_COUNT(Script))
+	const TArrayView<const TCHAR* const> Steps = Chosen();
+	if (Session->TestStep >= Steps.Num())
 	{
-		if (Session->TestStep == UE_ARRAY_COUNT(Script))
+		if (Session->TestStep == Steps.Num())
 		{
 			++Session->TestStep;
-			const FString Report = FString::Printf(TEXT("%s: %d steps, %d wrong\n"), Wrong ? TEXT("FAILED") : TEXT("passed"), int32(UE_ARRAY_COUNT(Script)), Wrong) + Session->TestReport;
+			const FString Report = FString::Printf(TEXT("%s: %d steps, %d wrong\n"), Wrong ? TEXT("FAILED") : TEXT("passed"), Steps.Num(), Wrong) + Session->TestReport;
 			UE_LOG(LogDemolitionHill, Display, TEXT("menu test\n%s"), *Report);
 			FFileHelper::SaveStringToFile(Report, *(TestFolder / TEXT("report.txt")));
 			FPlatformMisc::RequestExit(false);
 		}
 		return;
 	}
-	const FString Line = Script[Session->TestStep++];
+	const FString Line = Steps[Session->TestStep++];
 	FString What, Rest;
 	if (!Line.Split(TEXT(" "), &What, &Rest))
 	{
@@ -136,6 +192,13 @@ void ADHGameMode::RunMenuTest()
 	{
 		Held = FKey(*Rest);
 		FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(Held, FModifierKeysState(), 0, false, 0, 0));
+	}
+	else if (What == TEXT("type"))
+	{
+		for (const TCHAR Letter : Rest)
+		{
+			FSlateApplication::Get().ProcessKeyCharEvent(FCharacterEvent(Letter, FModifierKeysState(), 0, false));
+		}
 	}
 	else if (What == TEXT("click") && Menu)
 	{
@@ -158,6 +221,27 @@ void ADHGameMode::RunMenuTest()
 	else if (What == TEXT("mark"))
 	{
 		Marked = Truck ? Truck->GetActorLocation() : FVector::ZeroVector;
+	}
+	else if (What == TEXT("until"))
+	{
+		FString Name, Wanted;
+		Rest.Split(TEXT(" "), &Name, &Wanted);
+		PatientTill = PatientTill > 0.0 ? PatientTill : Now + MostPatience;
+		const FString Is = TestValue(Name);
+		if (Is == Wanted)
+		{
+			PatientTill = 0.0;
+		}
+		else if (Now < PatientTill)
+		{
+			--Session->TestStep;  // look again
+		}
+		else
+		{
+			PatientTill = 0.0;
+			++Wrong;
+			Session->TestReport += FString::Printf(TEXT("step %d: %s was never %s; it is %s\n"), Session->TestStep, *Name, *Wanted, *Is);
+		}
 	}
 	else if (What == TEXT("is"))
 	{

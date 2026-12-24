@@ -7,7 +7,7 @@ measured against.
 
 | Folder | What it is | State |
 | --- | --- | --- |
-| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, a race's rules, the truck and trailer with the hill's rules and bots, what tyres throw up and leave behind, and everything you hear, in plain C++, on top of `native/core` | Matches the Godot game (see below) |
+| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, a race's rules, the truck and trailer with the hill's rules and bots, what tyres throw up and leave behind, everything you hear, and what goes over the network, in plain C++, on top of `native/core` | Matches the Godot game (see below) |
 | `Source/DemolitionHill/DH*` | The Unreal side: cars, the truck and its trailer, track, the county fair round it, flying dirt and tyre tracks, light, camera, menus, sound output, self-test | King of the hill against seven others, at night or by day |
 | `Art` | The cars and their textures (from `Scripts/fit_car.py`), the driver, a wheel and noise from the Godot game, and a lump of mud | |
 | `Scripts/fit_car.py` | Turns a downloaded car model into one of ours: size, wheels, panels that come off. All six cars and the truck are ([ASSETS.md](../ASSETS.md)) | Works |
@@ -15,7 +15,21 @@ measured against.
 | `Scripts/import_art.py` | Makes Unreal materials and meshes out of `Art` and `game/assets`, and brings the recordings over | Works |
 | `Tests` | Recordings of the Godot game and the test that holds `Core` against them | Runs without either engine |
 
-Still to come: playing over the network.
+## Playing together
+
+*Play together* in the menu: one of you hosts, the others join, up to 16 cars with the bots. The lobby shows the
+host's addresses. Games on the same network appear by themselves; over the internet, share a VPN such as Tailscale
+or forward UDP port 27015 to the host, and type the address. Everybody needs the same version.
+
+The round runs on the host's PC. Guests send what they do with the wheel and pedals and get everybody's place 30 times
+a second; their own car drives at once and is put right gently (`Core/src/snapshot.cpp`). Damage, holds, laps and
+winners are the host's. Nobody's menu stops the round, whoever comes in the middle of one is in the next, and the
+first two get 2 points and 1. When the host leaves, the game is over.
+
+`DHNet` is the socket, `DHOnline` the round, `Core/src/session.cpp` who's there, `Core/src/link.cpp` what has to
+arrive. Measured with two copies on one PC, on a line of 90 ms each way with up to 40 ms of jitter and 3 % lost: your
+own car is 0.05 to 0.3 m from where the host has it, depending on the round, the others about 0.1 m on average. When somebody is stopped dead by
+a crash you see it a quarter of a second late, and up to 3 m off.
 
 ## Sound
 
@@ -58,6 +72,13 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-seed=N` | With `-test`: other bots |
 | `-record=N` | With `-test`: also leaves the first N seconds of sound there |
 | `-menutest` | Goes through every menu by itself, with keys, gamepad and mouse, and leaves a report and pictures |
+| `-player=X` | Your name |
+| `-host` | Straight to the lobby of a game of your own. With `-test` it starts by itself |
+| `-seats=N` | With `-host -test`: once N are there (2 without it) |
+| `-join=ADDRESS` | Joins that game. With `-test` it drives itself and reports how well it kept up |
+| `-netlag=MS`, `-netjitter=MS`, `-netloss=PERCENT` | A bad line, each way |
+| `-netlocal` | Nobody outside this PC can join; so it is in tests |
+| `-menutest=host`, `-menutest=guest` | Started together: find, join and leave each other through the menus |
 
 ## Checking it against the Godot game
 
@@ -72,7 +93,8 @@ cmake --build build/port-tests && ctest --test-dir build/port-tests --output-on-
 It also sends eight cars round together on every surface and checks that they pass, keep off the walls and get
 home, that the right one wins, and that wheels throw up mud that lands and dirties the car behind. `Tests/test_hill.cpp` parks and tows the
 trailer and has bots play whole rounds on every surface. `Tests/test_sound.cpp` checks what is heard when and how
-loud it comes out; `sound_tests out.wav` also writes half a minute to listen to.
+loud it comes out; `sound_tests out.wav` also writes half a minute to listen to. `Tests/test_net.cpp` has a host and
+guests play over lines with lag, jitter and loss, and feeds them garbage.
 
 The cars may differ by at most 0.25 m/s, 2 degrees and 1.5 m. Measured: 0.09 m/s, 0.6 degrees and 0.82 m. The test
 stands a plain rigid body in for the engine, so it says nothing about Unreal's own physics.

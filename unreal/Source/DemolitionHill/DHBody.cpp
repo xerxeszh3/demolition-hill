@@ -132,6 +132,15 @@ void DHBody::Push(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::B
 	}
 }
 
+void DHBody::Put(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::BodyState& State)
+{
+	const FTransform At = DHConvert::Transform(State.pose);
+	Handle->SetX(At.GetLocation());
+	Handle->SetR(At.GetRotation());
+	Handle->SetV(DHConvert::Position(State.linear_velocity));
+	Handle->SetW(DHConvert::Spin(State.angular_velocity));
+}
+
 void DHBody::Place(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::Pose& To)
 {
 	const FTransform At = DHConvert::Transform(To);

@@ -11,6 +11,7 @@
 #include "UnrealEngine.h"
 
 #include "DHMenu.h"
+#include "DHNet.h"
 #include "DHSettings.h"
 #include "DHShowroom.h"
 #include "DHSound.h"
@@ -32,6 +33,15 @@ namespace
 		Row.Note = Note;
 		Row.Value = MoveTemp(Value);
 		Row.Step = MoveTemp(Step);
+		return Row;
+	}
+	FDHMenuRow Typing(const TCHAR* Name, const TCHAR* Note, TFunction<FString()> Value, TFunction<void(const FString&)> Type)
+	{
+		FDHMenuRow Row;
+		Row.Name = Name;
+		Row.Note = Note;
+		Row.Value = MoveTemp(Value);
+		Row.Type = MoveTemp(Type);
 		return Row;
 	}
 	FDHMenuRow Action(const TCHAR* Name, const FString& Note, TFunction<void()> Go)
@@ -77,21 +87,28 @@ FDHMenuPage ADHGameMode::MainPage()
 	FDHMenuPage Page;
 	Page.Title = TEXT("DEMO HILL");
 	Page.Under = TEXT("King of the hill demolition derby");
+	Page.Rows.Add(Action(TEXT("Start"), Controls, [this] {
+		Session->bInMenu = false;
+		Session->MenuRow = 0;
+		LoadAgain(TEXT("Loading..."));
+	}));
+	Page.Rows.Add(Action(TEXT("Play together"), TEXT("With friends, each at their own PC: on the same network, or on the same VPN."), [this] { Menu->Show(TogetherPage()); }));
+	AddCarRows(Page);
+	AddPlanRows(Page, [this] { return MainPage(); });
+	Page.Rows.Add(Action(TEXT("Settings"), TEXT("Sound and picture."), [this, Row = Page.Rows.Num()] { Menu->Show(SettingsPage([this, Row] { Menu->Show(MainPage(), Row); })); }));
+	Page.Rows.Add(Action(TEXT("Credits"), TEXT("Whose cars, trailer and noises these are."), [this] { Menu->Show(CreditsPage()); }));
+	Page.Rows.Add(Action(TEXT("Quit"), FString(), [] { FPlatformMisc::RequestExit(false); }));
+	return Page;
+}
+
+void ADHGameMode::AddCarRows(FDHMenuPage& Page)
+{
 	FDHChoices& It = Session->Choices;
 	const auto Changed = [this] {
 		Session->Remember();
 		const FDHChoices& Now = Session->Choices;
 		Showroom->Show(Now.Car, FDHChoices::Paints()[Now.Paint].Color);
 	};
-	const auto Reload = [this] {
-		Session->Remember();
-		ReloadAt = FPlatformTime::Seconds() + ReloadAfter;
-	};
-	Page.Rows.Add(Action(TEXT("Start"), Controls, [this] {
-		Session->bInMenu = false;
-		Session->MenuRow = 0;
-		LoadAgain(TEXT("Loading..."));
-	}));
 	Page.Rows.Add(Choice(TEXT("Car"), TEXT("Heavy ones win the shoving, light ones get there first."), [&It] {
 		const dh::port::CarSetup Spec = dh::port::car_setup(static_cast<dh::port::BodyStyle>(It.Car));
 		return FString::Printf(TEXT("%s, %.0f kg"), UTF8_TO_TCHAR(Spec.name), Spec.mass);
@@ -103,6 +120,15 @@ FDHMenuPage ADHGameMode::MainPage()
 		It.Paint = Around(It.Paint, By, FDHChoices::Paints().Num());
 		Changed();
 	}));
+}
+
+void ADHGameMode::AddPlanRows(FDHMenuPage& Page, TFunction<FDHMenuPage()> Again)
+{
+	FDHChoices& It = Session->Choices;
+	const auto Reload = [this] {
+		Session->Remember();
+		ReloadAt = FPlatformTime::Seconds() + ReloadAfter;
+	};
 	Page.Rows.Add(Choice(TEXT("Track"), TEXT("Clay slides, asphalt grips, snow does neither for long."), [&It] {
 		const TCHAR* Names[] = {TEXT("Clay"), TEXT("Asphalt"), TEXT("Snow")};
 		return FString(Names[It.Paving]);
@@ -114,10 +140,10 @@ FDHMenuPage ADHGameMode::MainPage()
 		It.bDay = !It.bDay;
 		Reload();
 	}));
-	Page.Rows.Add(Choice(TEXT("Game"), TEXT("King of the hill: catch the trailer, drive up its ramp and stay there for a lap. Race: be the first to have gone round often enough."), [&It] { return FString(It.bRace ? TEXT("Race") : TEXT("King of the hill")); }, [this, &It](int32) {
+	Page.Rows.Add(Choice(TEXT("Game"), TEXT("King of the hill: catch the trailer, drive up its ramp and stay there for a lap. Race: be the first to have gone round often enough."), [&It] { return FString(It.bRace ? TEXT("Race") : TEXT("King of the hill")); }, [this, &It, Again](int32) {
 		It.bRace = !It.bRace;
 		Session->Remember();
-		Menu->Show(MainPage(), Menu->Row());  // with the laps or without
+		Menu->Show(Again(), Menu->Row());  // with the laps or without
 	}));
 	if (It.bRace)
 	{
@@ -136,10 +162,169 @@ FDHMenuPage ADHGameMode::MainPage()
 		It.Bots = Around(It.Bots, By, FDHChoices::MostBots + 1);
 		Session->Remember();
 	}));
-	Page.Rows.Add(Action(TEXT("Settings"), TEXT("Sound and picture."), [this, Row = Page.Rows.Num()] { Menu->Show(SettingsPage([this, Row] { Menu->Show(MainPage(), Row); })); }));
-	Page.Rows.Add(Action(TEXT("Credits"), TEXT("Whose cars, trailer and noises these are."), [this] { Menu->Show(CreditsPage()); }));
-	Page.Rows.Add(Action(TEXT("Quit"), FString(), [] { FPlatformMisc::RequestExit(false); }));
+}
+
+FDHMenuPage ADHGameMode::TogetherPage()
+{
+	FDHMenuPage Page;
+	Page.Title = TEXT("TOGETHER");
+	Page.Under = Net().Trouble.IsEmpty() ? FString(TEXT("One of you hosts, the others join")) : Net().Trouble;
+	FDHChoices& It = Session->Choices;
+	const auto Join = [this](const FString& Where) {
+		Net().Trouble.Reset();
+		Session->Choices.Clamp();
+		Session->Remember();
+		const dh::port::Address To = dh::port::read_address(TCHAR_TO_UTF8(*Where));
+		if (To == 0)
+		{
+			Net().Trouble = TEXT("That's not an address. It should look like 192.168.1.20");
+			Menu->Show(TogetherPage(), Menu->Row());
+		}
+		else if (Net().Join(To, Session->Choices.Name, MyLook()))
+		{
+			Menu->Show(LobbyPage());
+		}
+	};
+	Page.Rows.Add(Typing(TEXT("Your name"), TEXT("What the others see above your car."), [&It] { return It.Name; }, [&It](const FString& New) { It.Name = New.Left(dh::port::kMostNameLetters); }));
+	Page.Rows.Add(Action(TEXT("Host a game"), TEXT("The round runs on your PC. Windows may ask whether others may reach the game: say yes for the kind of network you're on."), [this] {
+		Net().Trouble.Reset();
+		Session->Choices.Clamp();
+		Session->Remember();
+		if (Net().StartHosting(Session->Choices.Name, MyLook()))
+		{
+			Menu->Show(LobbyPage());
+		}
+		else
+		{
+			Net().Trouble = FString::Printf(TEXT("Port %d is taken. Is another game being hosted on this PC?"), int32(dh::port::kNetPort));
+			Menu->Show(TogetherPage(), Menu->Row());
+		}
+	}));
+	Page.Rows.Add(Typing(TEXT("Address"), TEXT("The host's, which its lobby shows. Ctrl+V pastes it."), [&It] { return It.Address; }, [&It](const FString& New) {
+		It.Address.Reset();
+		for (const TCHAR Letter : New.Left(21))
+		{
+			if (FChar::IsDigit(Letter) || Letter == TEXT('.') || Letter == TEXT(':'))
+			{
+				It.Address += Letter;
+			}
+		}
+	}));
+	Page.Rows.Last().Go = [this, Join] { Join(Session->Choices.Address); };
+	Page.Rows.Add(Action(TEXT("Join"), TEXT("Goes to that address."), Page.Rows.Last().Go));
+	for (const FDHNet::FFound& Each : Net().Found())
+	{
+		const dh::port::Found& Game = Each.Game;
+		const FString Where = dh::port::write_address(Game.at).c_str();
+		const FString Name = UTF8_TO_TCHAR(Game.name.c_str());
+		const FString Note = !Game.same_version() ? FString::Printf(TEXT("They have version %s and you have %s. Update to play together."), UTF8_TO_TCHAR(Game.version.c_str()), UTF8_TO_TCHAR(dh::port::kNetVersion))
+			: FString::Printf(TEXT("%s. %d %s there%s."), *Where, Game.players, Game.players == 1 ? TEXT("is") : TEXT("are"), Game.playing ? TEXT(", in the middle of a round") : TEXT(""));
+		Page.Rows.Add(Action(*(TEXT("Join ") + Name), Note, [Join, Where] { Join(Where); }));
+	}
+	Page.Back = [this] {
+		Net().Trouble.Reset();
+		Session->Choices.Clamp();
+		Session->Remember();
+		Menu->Show(MainPage(), 1);
+	};
+	Page.Rows.Add(Action(TEXT("Back"), FString(), Page.Back));
 	return Page;
+}
+
+FDHMenuPage ADHGameMode::LobbyPage()
+{
+	FDHMenuPage Page;
+	Page.Title = TEXT("LOBBY");
+	const dh::port::HostSession* Host = Net().Hosting();
+	const dh::port::GuestSession* Guest = Net().Visiting();
+	Page.Back = [this] { LeaveTogether(); };
+	if (Guest && !Guest->in())
+	{
+		Page.Under = FString(TEXT("Joining ")) + dh::port::write_address(Guest->host()).c_str() + TEXT("...");
+		Page.Rows.Add(Action(TEXT("Give up"), FString(), Page.Back));
+		return Page;
+	}
+	if (!Host && !Guest)
+	{
+		return TogetherPage();
+	}
+	const std::vector<dh::port::Player>& All = Host ? Host->players() : Guest->players();
+	Page.Under = Host ? TEXT("You're the host: start when everybody's here") : Guest->playing() ? TEXT("They're in the middle of a round: you're in the next one") : TEXT("The host starts the round");
+	Page.Text.Add(FString::Printf(TEXT("#Here (%d)"), int32(All.size())));
+	for (const dh::port::Player& Each : All)
+	{
+		const dh::port::CarSetup Its = dh::port::car_setup(static_cast<dh::port::BodyStyle>(Each.look.style));
+		Page.Text.Add(FString::Printf(TEXT("%s%s  -  %s, %d %s"), UTF8_TO_TCHAR(Each.name.c_str()), Each.id == 0 ? TEXT(" (host)") : TEXT(""), UTF8_TO_TCHAR(Its.name), Each.points, Each.points == 1 ? TEXT("point") : TEXT("points")));
+	}
+	if (Host)
+	{
+		Page.Text.Add(TEXT("#Your friends join at"));
+		const TArray<FString> Addresses = Net().Addresses();
+		Page.Text.Add(Addresses.IsEmpty() ? FString(TEXT("This PC isn't on a network")) : FString::Join(Addresses, TEXT("   or   ")));
+		Page.Rows.Add(Action(TEXT("Start"), Controls, [this] { StartTogether(); }));
+	}
+	else
+	{
+		const dh::port::Plan& Plan = Guest->plan();
+		const TCHAR* Pavings[] = {TEXT("clay"), TEXT("asphalt"), TEXT("snow")};
+		Page.Text.Add(TEXT("#Next round"));
+		Page.Text.Add(FString::Printf(TEXT("%s on %s, %s, %d bots"), Plan.hill ? TEXT("King of the hill") : *FString::Printf(TEXT("Race over %d laps"), Plan.laps), Pavings[Plan.paving], Plan.day ? TEXT("late afternoon") : TEXT("at night"), Plan.bots));
+	}
+	AddCarRows(Page);
+	if (Host)
+	{
+		AddPlanRows(Page, [this] { return LobbyPage(); });
+	}
+	Page.Rows.Add(Action(TEXT("Settings"), TEXT("Sound and picture."), [this, Row = Page.Rows.Num()] { Menu->Show(SettingsPage([this, Row] { Menu->Show(LobbyPage(), Row); })); }));
+	Page.Rows.Add(Action(TEXT("Leave"), Host ? TEXT("Ends the game for everybody.") : TEXT(""), Page.Back));
+	// Not by accident, with others about.
+	Page.Back = nullptr;
+	return Page;
+}
+
+void ADHGameMode::RunLobby()
+{
+	if (!Menu || FramesToLoad > 0)
+	{
+		return;
+	}
+	FString Now;
+	const bool bLobby = Menu->Title() == TEXT("LOBBY");
+	const bool bTogether = Menu->Title() == TEXT("TOGETHER");
+	if (dh::port::HostSession* Host = Net().Hosting())
+	{
+		Host->set_look(MyLook());
+		Host->set_plan(MyPlan());
+	}
+	if (dh::port::GuestSession* Guest = Net().Visiting())
+	{
+		Guest->set_look(MyLook());
+	}
+	if (bTogether)
+	{
+		Net().Seek();
+	}
+	if (!bLobby && !bTogether)
+	{
+		LobbyShown.Reset();
+		RowsShown = 0;
+		return;
+	}
+	const FDHMenuPage Page = bLobby ? LobbyPage() : TogetherPage();
+	Now = Page.Title + Page.Under + FString::Join(Page.Text, TEXT("|"));
+	for (const FDHMenuRow& Row : Page.Rows)
+	{
+		Now += Row.Name + (Row.Type ? TEXT("") : *Row.Note);
+	}
+	if (Now != LobbyShown)
+	{
+		// Games found come and go above the last row.
+		const bool bOnLast = bTogether && Menu->Row() == RowsShown - 1;
+		const int32 Row = bOnLast ? Page.Rows.Num() - 1 : Menu->Row();
+		LobbyShown = Now;
+		RowsShown = bTogether ? Page.Rows.Num() : 0;
+		Menu->Show(Page, Row);
+	}
 }
 
 FDHMenuPage ADHGameMode::SettingsPage(TFunction<void()> Back)
@@ -241,10 +426,25 @@ FDHMenuPage ADHGameMode::CreditsPage()
 FDHMenuPage ADHGameMode::PausePage()
 {
 	FDHMenuPage Page;
-	Page.Title = TEXT("PAUSED");
+	Page.Title = Online() ? TEXT("MENU") : TEXT("PAUSED");
 	Page.Under = OnTheHill() ? FString(TEXT("Catch the trailer, drive up the ramp, stay on for a lap")) : Laps() == 1 ? FString(TEXT("A race over one lap")) : FString::Printf(TEXT("A race over %d laps"), Laps());
 	Page.Back = [this] { Resume(); };
 	Page.Rows.Add(Action(TEXT("Carry on"), Controls, Page.Back));
+	if (Online())
+	{
+		Page.Under = TEXT("The others don't stop for this");
+		if (!IsGuest())
+		{
+			Page.Rows.Add(Action(TEXT("Start over"), TEXT("Everybody back on the grid, all cars repaired, and whoever's waiting in the lobby joins in."), [this] {
+				Resume();
+				NewRound();
+			}));
+			Page.Rows.Add(Action(TEXT("Back to the lobby"), TEXT("Takes everybody along."), [this] { BackToLobby(); }));
+		}
+		Page.Rows.Add(Action(TEXT("Settings"), TEXT("Sound and picture."), [this, Row = Page.Rows.Num()] { Menu->Show(SettingsPage([this, Row] { Menu->Show(PausePage(), Row); })); }));
+		Page.Rows.Add(Action(TEXT("Leave"), IsGuest() ? TEXT("The others play on without you.") : TEXT("Ends the game for everybody."), [this] { LeaveTogether(); }));
+		return Page;
+	}
 	Page.Rows.Add(Action(TEXT("Start over"), TEXT("Everybody back on the grid, all cars repaired."), [this] {
 		if (OnTheHill() || Laps() > 0)
 		{
@@ -283,6 +483,7 @@ void ADHGameMode::OpenMenu(const FDHMenuPage& Page, int32 Row)
 	Mode.SetWidgetToFocus(Menu);
 	Player->SetInputMode(Mode);
 	Player->SetShowMouseCursor(true);
+	Player->FlushPressedKeys();  // nobody's foot stays on the pedal
 }
 
 void ADHGameMode::CloseMenu()
@@ -299,7 +500,7 @@ void ADHGameMode::CloseMenu()
 
 void ADHGameMode::Pause()
 {
-	UGameplayStatics::SetGamePaused(this, true);
+	UGameplayStatics::SetGamePaused(this, !Online());
 	OpenMenu(PausePage());
 }
 
@@ -317,7 +518,16 @@ void ADHGameMode::Resume()
 /** In a moment, so that the message gets to be seen. */
 void ADHGameMode::LoadAgain(const TCHAR* Message)
 {
-	Menu->Wait(Message);
+	if (!Menu)
+	{
+		FDHMenuPage Page;
+		Page.Title = TEXT("DEMO HILL");
+		OpenMenu(Page);
+	}
+	if (Menu)
+	{
+		Menu->Wait(Message);
+	}
 	ReloadAt = 0.0;
 	FramesToLoad = 3;
 }
@@ -339,5 +549,6 @@ void ADHGameMode::RunMenu()
 void ADHGameMode::EndPlay(const EEndPlayReason::Type Reason)
 {
 	CloseMenu();
+	Contacts.Stop();
 	Super::EndPlay(Reason);
 }

@@ -30,6 +30,10 @@ struct FDHChoices
 	bool bRace = false;  // no trailer
 	UPROPERTY()
 	int32 Laps = 5;  // of a race
+	UPROPERTY()
+	FString Name = TEXT("Driver");  // what others see
+	UPROPERTY()
+	FString Address;  // of the game last joined
 
 	void Clamp();
 
@@ -82,6 +86,8 @@ private:
 	void ToDefaults();
 };
 
+class FDHNet;
+
 /** What lasts from one level to the next: whether we're in the menu, and what's to be played. */
 UCLASS()
 class UDHSession : public UGameInstanceSubsystem
@@ -90,15 +96,18 @@ class UDHSession : public UGameInstanceSubsystem
 
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
 
 	/** The player's, until the command line says otherwise. */
 	FDHChoices Choices;
 	bool bInMenu = true;
 	int32 MenuRow = 0;  // to come back to
+	TSharedPtr<FDHNet> Net;  // who else is playing; always there
 	/** Keeps what was chosen for next time. */
 	void Remember() const;
 
 	// How far -menutest is.
 	int32 TestStep = 0;
 	FString TestReport;
+	bool bCleaned = false;  // the folder its files go to
 };

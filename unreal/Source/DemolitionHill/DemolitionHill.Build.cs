@@ -11,7 +11,7 @@ public class DemolitionHill : ModuleRules
 		bUseUnity = false;
 
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "AudioMixer", "SignalProcessing" });
-		PrivateDependencyModuleNames.AddRange(new string[] { "Chaos", "PhysicsCore", "ProceduralMeshComponent", "RHI", "RenderCore", "Slate", "SlateCore", "VorbisAudioDecoder" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "ApplicationCore", "Chaos", "PhysicsCore", "ProceduralMeshComponent", "RHI", "RenderCore", "Sockets", "Slate", "SlateCore", "VorbisAudioDecoder" });
 		PrivateIncludePathModuleNames.Add("TargetPlatform");  // IAudioFormat.h
 		PrivateIncludePaths.AddRange(new string[] {
 			Path.Combine(ModuleDirectory, "Core"),

@@ -7,6 +7,10 @@
 #include <vector>
 
 #include "dh/port/race.hpp"
+#include "dh/port/session.hpp"
+#include "dh/port/snapshot.hpp"
+
+#include "DHContacts.h"
 
 #include "DHGameMode.generated.h"
 
@@ -15,6 +19,7 @@ class ADHShowroom;
 class ADHSound;
 class ADHTrack;
 class ADHTrailer;
+class FDHNet;
 class SDHMenu;
 class UDHSession;
 struct FDHField;
@@ -35,6 +40,10 @@ struct FPostProcessSettings;
  * With the trailer it's N rounds among bots), -seed=N (other bots, for tests),
  * -name=X (its files go to Saved/Test/X), -record=N (with it: the first N
  * seconds of sound), -menutest (goes through the menus by itself).
+ *
+ * With others (DHOnline.cpp): -host (straight to the lobby), -join=ADDRESS,
+ * -player=NAME; with -test the host starts once -seats=N have come (2 without
+ * it) and a guest writes down how well it kept up. DHNet.h has the bad lines.
  */
 UCLASS()
 class ADHGameMode : public AGameModeBase
@@ -66,6 +75,19 @@ public:
 	/** Null when nobody won. */
 	const ADHCar* Winner() const;
 	const ADHCar* Second() const;
+	/** Others take part from their own PCs... */
+	bool Online() const;
+	/** ... and one of them has the say. */
+	bool IsGuest() const;
+	/** Whoever isn't here yet, before the start; empty after it. */
+	FString Waiting() const;
+	/** A guest's: how long it takes to the host and back, or that it's silent. */
+	FString Line() const;
+	/** Somebody's, not a bot's; only with others. */
+	bool IsPlayer(int32 Index) const;
+	/** The points so far, with others. */
+	FString Score() const;
+
 	/** Seconds left to press Enter again and start over in the middle of a round. */
 	float RestartArmed() const { return RestartFor; }
 
@@ -74,11 +96,34 @@ private:
 	void SpawnRig(const ADHTrack* Track);
 	void NewRound();
 
+	// DHOnline.cpp
+	FDHNet& Net() const;
+	dh::port::Look MyLook() const;
+	dh::port::Plan MyPlan() const;
+	void StartTogether();
+	void BackToLobby();
+	void LeaveTogether();
+	void SetUpOnline();
+	void RunOnline();
+	void RunHost();
+	void RunGuest();
+	void RunOnlineTestMenu();
+	void RunGuestTest();
+	void FinishGuestTest();
+
 	// DHMenuPages.cpp
 	FDHMenuPage MainPage();
 	FDHMenuPage SettingsPage(TFunction<void()> Back);
 	FDHMenuPage CreditsPage();
 	FDHMenuPage PausePage();
+	FDHMenuPage TogetherPage();
+	FDHMenuPage LobbyPage();
+	/** The car and its paint, for any page that has them. */
+	void AddCarRows(FDHMenuPage& Page);
+	/** What's to be played. */
+	void AddPlanRows(FDHMenuPage& Page, TFunction<FDHMenuPage()> Again);
+	/** Keeps the lobby up to date, and the list of games. */
+	void RunLobby();
 	void OpenMenu(const FDHMenuPage& Page, int32 Row = 0);
 	void CloseMenu();
 	void Pause();
@@ -127,6 +172,34 @@ private:
 	float ShowOver = 0.0f;  // s since the bots' round ended
 	float ShowFor = 0.0f;   // s since it began
 	bool bMenuTest = false;
+
+	// With others.
+	struct FRemote
+	{
+		uint16 Number = 0;
+		double HeardAt = 0.0;
+		uint8 Resets = 0;
+		double ResetAt = 0.0;
+	};
+	TArray<FRemote> Remotes;  // the host's, one for each car
+	TArray<FString> Awaited;
+	double WaitedFrom = 0.0;
+	bool Placings = false;  // the points for this round are given
+	int32 Shots = 0;
+	std::vector<dh::port::Vec3> Centers;  // a guest's from here on
+	dh::port::RoundTrip Trip;
+	bool bSaidReady = false;
+	bool bHeard = false;
+	uint32 LastTick = 0;
+	double HeardAt = 0.0;
+	double SteeredAt = 0.0;
+	uint16 InputNumber = 0;
+	bool bWasOver = false;
+	int32 RidingFrames = 0;
+	FDHContacts Contacts;
+	int64 TestGo = 0;  // when the first round of a test began
+	FString LobbyShown;  // what the page was made from
+	int32 RowsShown = 0;
 
 	int32 TestLaps = 0;
 	bool bAimed = false;

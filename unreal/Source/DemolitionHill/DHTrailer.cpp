@@ -102,9 +102,10 @@ void ADHTrailer::Couple(ADHCar* To)
 {
 	Truck = To;
 	Hitch->SetDisableCollision(true);
-	Hitch->SetLinearXLimit(LCM_Locked, 0.0f);
-	Hitch->SetLinearYLimit(LCM_Locked, 0.0f);
-	Hitch->SetLinearZLimit(LCM_Locked, 0.0f);
+	const ELinearConstraintMotion Pulls = Field->bGuest ? LCM_Free : LCM_Locked;
+	Hitch->SetLinearXLimit(Pulls, 0.0f);
+	Hitch->SetLinearYLimit(Pulls, 0.0f);
+	Hitch->SetLinearZLimit(Pulls, 0.0f);
 	Hitch->SetAngularSwing1Limit(ACM_Free, 0.0f);
 	Hitch->SetAngularSwing2Limit(ACM_Free, 0.0f);
 	Hitch->SetAngularTwistLimit(ACM_Free, 0.0f);
@@ -128,7 +129,7 @@ void ADHTrailer::StartRound()
 	Raise = dh::port::ramp_raise_wanted(Oval, At.trailer);
 	Chassis.reset();
 	DHBody::Place(Handle, At.trailer);
-	Truck->Place(At.truck, FDHField::Countdown);
+	Truck->Place(At.truck, true);
 	const std::vector<dh::port::SeenCar> Cars = Field->LineUp(Oval);
 	dh::port::RigState Rig;
 	Rig.truck.pose = At.truck;
@@ -159,13 +160,13 @@ void ADHTrailer::Straighten(const dh::port::RigState& Rig)
 			To.right = At.trailer.turn(From.to_local_direction(Was.right));
 			To.up = At.trailer.turn(From.to_local_direction(Was.up));
 			To.back = At.trailer.turn(From.to_local_direction(Was.back));
-			Field->Actors[int32(i)]->Place(To, 0.0);
+			Field->Actors[int32(i)]->Place(To);
 		}
 	}
 	Raise = dh::port::ramp_raise_wanted(Oval, At.trailer);
 	Chassis.reset();
 	DHBody::Place(Handle, At.trailer);
-	Truck->Place(At.truck, 0.0);
+	Truck->Place(At.truck);
 	++RigResets;
 }
 
@@ -175,6 +176,7 @@ void ADHTrailer::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	{
 		return;
 	}
+	Field->Begin(SimTime);
 	if (Field->bNewRound.exchange(false))
 	{
 		StartRound();
@@ -184,10 +186,21 @@ void ADHTrailer::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	Rig.truck = Truck->Read();
 	Rig.truck_speed = Truck->GroundSpeed();
 	Rig.trailer = Now();
-	if (Truck->WantsRigReset())
+	dh::port::BodyNow Told;
+	const bool bFollows = Field->Follows(Field->TruckBody() + 1, Told);
+	if (bFollows)
 	{
-		Straighten(Rig);
-		return;
+		Rig.trailer.body = Told.state;
+		DHBody::Put(Handle, Told.state);
+	}
+	else if (!Field->bGuest)
+	{
+		Field->Report(Field->TruckBody() + 1, Rig.trailer.body, {}, 0);
+		if (Truck->WantsRigReset())
+		{
+			Straighten(Rig);
+			return;
+		}
 	}
 	const dh::port::BodyState& State = Rig.trailer.body;
 	Gap = FMath::Max(Gap.load(), (Rig.truck.pose.to_world(dh::port::kTruckHitch) - State.pose.to_world(trailer::kHitch)).length());
@@ -200,8 +213,13 @@ void ADHTrailer::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		Hits[i] = Chassis.land(i, State.pose, Plane.point, Plane.normal);
 		Hits[i].ground = Ground.sample(Mount.x, Mount.z);
 	}
-	DHBody::Push(Handle, State, Chassis.step(DeltaTime, State, Hits));
+	const dh::port::ChassisForces Forces = Chassis.step(DeltaTime, State, Hits);
+	if (!bFollows)
+	{
+		DHBody::Push(Handle, State, Forces);
+	}
 	Raise = dh::port::move_ramp(Raise, dh::port::ramp_raise_wanted(Oval, State.pose), DeltaTime);
+	if (!Field->bGuest)
 	{
 		FScopeLock Hold(&Field->Lock);
 		Field->Round.update(Oval, Rig, Field->Cars);

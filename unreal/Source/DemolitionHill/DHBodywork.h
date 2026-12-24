@@ -9,6 +9,7 @@
 #include "GameFramework/Actor.h"
 #include "Tasks/Task.h"
 
+#include "dh/port/snapshot.hpp"
 #include "dh/port/spray.hpp"
 #include "dh/port/wreck.hpp"
 
@@ -91,6 +92,13 @@ public:
 	void Step(float DeltaSeconds, const dh::port::SprayCar& Trace, dh::port::Spray* Spray);
 	void Repair();
 
+	/** In somebody else's game: the host says what hurts it. After Build. */
+	void Follow() { Wreck.follow(); }
+	void Tell(const dh::port::KnockNews& Knock);
+	void Tell(uint8 Repairs, const dh::port::Health& Health);
+	/** Counts up each time it's made whole. */
+	uint8 Repairs() const { return RepairsDone; }
+
 	const dh::port::Wreck& State() const { return Wreck; }
 	int32 PiecesLost() const { return Lost; }
 	int32 Hits() const { return Knocks; }
@@ -111,6 +119,9 @@ private:
 
 	dh::port::Wreck Wreck;
 	FRandomStream Dice;
+	/** Whether this is about the car as it is now, mending it first if need be. */
+	bool CatchUp(uint8 Repairs);
+	uint8 RepairsDone = 0;
 	int32 Lost = 0;
 	int32 Knocks = 0;
 	double Hardest = 0.0;

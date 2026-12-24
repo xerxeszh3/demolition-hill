@@ -30,6 +30,7 @@
 #include "DHFair.h"
 #include "DHHud.h"
 #include "DHMenu.h"
+#include "DHNet.h"
 #include "DHSettings.h"
 #include "DHShowroom.h"
 #include "DHSound.h"
@@ -65,19 +66,31 @@ void ADHGameMode::StartPlay()
 	Super::StartPlay();
 	const TCHAR* Line = FCommandLine::Get();
 	Session = GetGameInstance()->GetSubsystem<UDHSession>();
-	const FDHChoices& Chosen = Session->Choices;
+	const bool bOnline = Online();
+	FDHChoices Chosen = Session->Choices;
+	if (bOnline)
+	{
+		const dh::port::RoundConfig& Round = *Net().Round;
+		Chosen.Paving = Round.plan.paving;
+		Chosen.bDay = Round.plan.day;
+		Chosen.bRace = !Round.plan.hill;
+		Chosen.Laps = Round.plan.laps;
+		Chosen.Bots = int32(Round.cars.size()) - 1;
+	}
 	const int32 Paving = Chosen.Paving;
 	const bool bShow = Session->bInMenu;
 	FParse::Value(Line, TEXT("-test="), TestLaps);
-	bMenuTest = FParse::Param(Line, TEXT("menutest"));
+	FString Which;
+	bMenuTest = FParse::Param(Line, TEXT("menutest")) || FParse::Value(Line, TEXT("-menutest="), Which);
 	if (TestLaps > 0 || bMenuTest)
 	{
 		// Nothing of an earlier test may pass for this one's.
 		FString Name;
 		FParse::Value(Line, TEXT("-name="), Name);
 		TestFolder = FPaths::ProjectSavedDir() / TEXT("Test") / FPaths::MakeValidFileName(Name);
-		if (Session->TestStep == 0)  // the menus load the level again and again
+		if (!Session->bCleaned)  // the menus load the level again and again
 		{
+			Session->bCleaned = true;
 			IFileManager::Get().DeleteDirectory(*TestFolder, false, true);
 		}
 	}
@@ -102,7 +115,7 @@ void ADHGameMode::StartPlay()
 	const int32 Bots = bShow ? 7 : Chosen.Bots;
 	const bool bSelf = bShow || TestLaps > 0 || FParse::Param(Line, TEXT("drive"));
 	const bool bRace = !bHill && !bShowOff && !bRunAmok;
-	const bool bRacing = Bots > 0 || bHill;
+	const bool bRacing = Bots > 0 || bHill || bOnline;
 	SpawnCars(Track, Chosen.Car, Bots, !bSelf ? EDHDriver::Player : bRacing ? EDHDriver::Racer : EDHDriver::TestDriver, bHill, bRace ? Chosen.Laps : 0);
 	Car->bShowOff = bShowOff;
 	Car->bRunAmok = bRunAmok;
@@ -110,6 +123,10 @@ void ADHGameMode::StartPlay()
 	if (Truck)
 	{
 		Dirty.Add(Truck);
+	}
+	if (Field && Field->bGuest)
+	{
+		Contacts.Start(World, Car, TArray<const ADHCar*>(Dirty));
 	}
 	World->SpawnActor<ADHSpray>()->Follow(Track, Dirty, Trailer);
 	Sound = World->SpawnActor<ADHSound>();
@@ -122,7 +139,15 @@ void ADHGameMode::StartPlay()
 		Showroom->Open(bNight);
 		Showroom->Show(Chosen.Car, FDHChoices::Paints()[Chosen.Paint].Color);
 		Player->SetViewTarget(Showroom);
-		OpenMenu(MainPage(), Session->MenuRow);
+		if (Net().Online() || !Net().Trouble.IsEmpty())
+		{
+			const int32 Row = Session->MenuRow;
+			OpenMenu(Net().Online() ? LobbyPage() : TogetherPage(), Row);
+		}
+		else
+		{
+			OpenMenu(MainPage(), Session->MenuRow);
+		}
 	}
 	else if (Player)
 	{
@@ -141,7 +166,7 @@ void ADHGameMode::SpawnRig(const ADHTrack* Track)
 	Field->Truck = Truck;
 	Field->Trailer = Trailer;
 	Truck->SetupTruck(Track);
-	Truck->Join(Field.ToSharedRef(), INDEX_NONE, FDHField::Countdown);
+	Truck->Join(Field.ToSharedRef(), INDEX_NONE);
 	Trailer->Setup(Track, Field.ToSharedRef());
 	Truck->FinishSpawning(TruckAt);
 	Trailer->FinishSpawning(TrailerAt);
@@ -155,6 +180,16 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 	Field = MakeShared<FDHField>();
 	Field->Laps = RaceLaps;
 	Field->Actors.Init(nullptr, Count);
+	const std::vector<dh::port::RoundCar>* Given = Online() ? &Net().Round->cars : nullptr;
+	if (Given)
+	{
+		SetUpOnline();
+		if (Field->bGuest && !bHill)
+		{
+			Field->Race.start(Count, RaceLaps, Track->Shape().lap_length());
+		}
+	}
+	const int32 Me = Field->Me;
 	if (bHill)
 	{
 		SpawnRig(Track);
@@ -183,12 +218,20 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 	for (int32 i = 0; i < Count; ++i)
 	{
 		ADHCar* New = GetWorld()->SpawnActorDeferred<ADHCar>(ADHCar::StaticClass(), Places[i], nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-		const bool bBot = i > 0 || Session->bInMenu;
-		New->Setup(Track, bBot ? Dice.RandRange(0, int32(dh::port::BodyStyle::Count) - 1) : Style, bBot ? EDHDriver::Racer : Driving);
+		const bool bBot = i != Me || Session->bInMenu;
+		if (Given)
+		{
+			const bool bElsewhere = !Field->bGuest && (*Given)[i].player > 0;
+			New->Setup(Track, (*Given)[i].style, !bBot ? Driving : bElsewhere ? EDHDriver::Remote : EDHDriver::Racer);
+		}
+		else
+		{
+			New->Setup(Track, bBot ? Dice.RandRange(0, int32(dh::port::BodyStyle::Count) - 1) : Style, bBot ? EDHDriver::Racer : Driving);
+		}
 		Field->Actors[i] = New;
 		if (bTogether)
 		{
-			New->Join(Field.ToSharedRef(), i, FDHField::Countdown);
+			New->Join(Field.ToSharedRef(), i);
 		}
 		// Somebody who hardly bothers with riders, somebody who's after nothing else, and all between.
 		New->SetHunter(Dice.FRandRange(0.2f, 1.0f), Dice.FRand() < 0.5f ? 1.0 : -1.0, Dice.FRandRange(-5.0f, 3.0f));
@@ -203,15 +246,30 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 			// Hues a golden angle apart, so no two look alike.
 			New->Paint(FLinearColor(FMath::Fmod(FirstHue + i * 137.5, 360.0), Dice.FRandRange(0.5f, 0.9f), Dice.FRandRange(0.08f, 0.45f)).HSVToLinearRGB());
 		}
+		if (Given)
+		{
+			const dh::port::RoundCar& It = (*Given)[i];
+			New->Title = bBot ? FString(UTF8_TO_TCHAR(It.name.c_str())) : FString(TEXT("You"));
+			New->Paint(FLinearColor(float(It.color[0]), float(It.color[1]), float(It.color[2])));
+		}
 		New->FinishSpawning(Places[i]);
 		Cars.Add(New);
 	}
-	Car = Cars[0];
+	Car = Cars[Me];
 }
 
 /** Everybody whole again and back on the grid, with somebody else driving the truck. */
 void ADHGameMode::NewRound()
 {
+	if (Online())
+	{
+		Placings = false;
+		if (Net().Hosting()->lineup_changed())
+		{
+			StartTogether();  // from the beginning, with everyone who's here now
+			return;
+		}
+	}
 	for (ADHCar* Each : Cars)
 	{
 		Each->Repair();
@@ -371,6 +429,7 @@ void ADHGameMode::LightDay(bool bSnow)
 void ADHGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	RunOnline();
 	RunMenu();
 	if (bMenuTest)
 	{
@@ -385,22 +444,27 @@ void ADHGameMode::Tick(float DeltaSeconds)
 	if (Session->bInMenu)
 	{
 		RunShow(DeltaSeconds);
+		RunLobby();
+		if (TestLaps > 0)
+		{
+			RunOnlineTestMenu();
+		}
 		return;
 	}
 	const bool bStart = Player && Player->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right);
 	bool bHome = false;
 	{
 		FScopeLock Hold(&Field->Lock);
-		bHome = Field->Race.home(0);
+		bHome = Field->Race.home(Field->Me);
 	}
-	const bool bAgain = RoundOver() || bHome || Car->Status().Engine <= 0.0;
+	const bool bAgain = RoundOver() || (!Online() && (bHome || Car->Status().Engine <= 0.0));
 	if (TestLaps == 0 && !MenuIsUp() && Player
 		&& (Player->WasInputKeyJustPressed(EKeys::Escape) || Player->WasInputKeyJustPressed(EKeys::Gamepad_Special_Left) || (bStart && !bAgain)))
 	{
 		Pause();
 		return;
 	}
-	if ((Trailer || Laps() > 0) && Player && (Player->WasInputKeyJustPressed(EKeys::Enter) || bStart))
+	if ((Trailer || Laps() > 0) && Player && !MenuIsUp() && !(Online() && IsGuest()) && FramesToLoad == 0 && (Player->WasInputKeyJustPressed(EKeys::Enter) || bStart))
 	{
 		if (bAgain || RestartFor > 0.0f)
 		{
@@ -423,7 +487,11 @@ void ADHGameMode::Tick(float DeltaSeconds)
 				SlowFrames.Emplace(DeltaSeconds * 1000.0f, Elapsed);
 			}
 		}
-		if (Trailer)
+		if (Online() && IsGuest())
+		{
+			RunGuestTest();
+		}
+		else if (Trailer)
 		{
 			RunHillTest();
 		}

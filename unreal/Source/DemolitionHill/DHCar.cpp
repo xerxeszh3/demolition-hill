@@ -29,13 +29,12 @@ namespace
 	constexpr double CameraFovPerSpeed = 0.4;
 
 	constexpr double RideHeight = 0.72;  // m from the ground to the body's origin
-	constexpr double StepsPerSecond = 120.0;
 }
 
 dh::port::Pose FDHField::Start(const dh::port::OvalTrack& Oval, int32 Index) const
 {
 	const int32 Count = Actors.Num();
-	const int32 Slot = Index == 0 ? Count - 1 : Index - 1;
+	const int32 Slot = Index < Humans ? Count - 1 - Index : Index - Humans;
 	const dh::port::TrackCoords At = Trailer ? dh::port::hill_slot(Oval, Slot, Count) : dh::port::grid_slot(Slot, Count);
 	dh::port::Pose Pose = Oval.pose_at(At.along, At.lateral);
 	Pose.origin += Pose.up * RideHeight;
@@ -49,8 +48,9 @@ std::vector<dh::port::SeenCar> FDHField::LineUp(const dh::port::OvalTrack& Oval)
 	{
 		All[i].pose = Start(Oval, i);
 		All[i].id = i;
-		Actors[i]->Place(All[i].pose, Countdown);
+		Actors[i]->Place(All[i].pose, true);
 	}
+	Go = bWaiting ? Never : Tick + FMath::RoundToInt64(Countdown * StepsPerSecond);
 	return All;
 }
 
@@ -135,12 +135,13 @@ void ADHCar::Setup(const ADHTrack* Track, const dh::port::CarSetup& What, EDHDri
 	}
 }
 
-void ADHCar::Join(const TSharedRef<FDHField>& Race, int32 Index, double HoldSeconds)
+void ADHCar::Join(const TSharedRef<FDHField>& Race, int32 Index)
 {
 	Field = Race;
 	FieldIndex = Index;
-	HoldSteps = FMath::RoundToInt64(HoldSeconds * StepsPerSecond);
-	Shared.HeldFor = HoldSeconds;
+	BodyIndex = Index == INDEX_NONE ? Race->TruckBody() : Index;
+	Shared.HeldFor = FDHField::Countdown;
+	Shared.bWaiting = Race->bWaiting;
 }
 
 void ADHCar::SetTemper(double Pace, double Lane)
@@ -204,6 +205,11 @@ void ADHCar::DispatchPhysicsCollisionHit(const FRigidBodyCollisionInfo& MyInfo, 
 
 void ADHCar::PutBack()
 {
+	if (Field && Field->bGuest)
+	{
+		++Wanted;  // the host sees to it
+		return;
+	}
 	if (!Body->State().alive())
 	{
 		if (Field && Field->Trailer)
@@ -220,6 +226,28 @@ void ADHCar::Repair()
 	Body->Repair();
 }
 
+void ADHCar::Steer(const dh::vehicle::DriverInput& Input)
+{
+	FScopeLock Hold(&Lock);
+	Controls = Input;
+}
+
+dh::vehicle::DriverInput ADHCar::Steering() const
+{
+	FScopeLock Hold(&Lock);
+	return Asked;
+}
+
+void ADHCar::TakeNews(std::vector<dh::port::KnockNews>& Into, int32 Index)
+{
+	for (dh::port::KnockNews& Each : News)
+	{
+		Each.car = Index;
+		Into.push_back(Each);
+	}
+	News.clear();
+}
+
 void ADHCar::Knock(bool bNose, double Impulse)
 {
 	const FTransform At = Lower->GetComponentTransform();
@@ -232,6 +260,13 @@ void ADHCar::Wear(float DeltaSeconds, const dh::port::SprayCar& Now, dh::port::S
 	Body->Step(DeltaSeconds, Now, &Spray);
 	const dh::port::Wreck& State = Body->State();
 	Knocks.insert(Knocks.end(), State.impacts().begin(), State.impacts().end());
+	if (Field && Field->bShared && !Field->bGuest)
+	{
+		for (const dh::port::Impact& Impact : State.impacts())
+		{
+			News.push_back({0, Impact, Body->Repairs(), State.all_health()});
+		}
+	}
 	PiecesOff += int32(State.broken_off().size());
 	bDragging |= !State.dragging().empty();
 	FScopeLock Hold(&Lock);
@@ -246,6 +281,10 @@ void ADHCar::BeginPlay()
 {
 	Super::BeginPlay();
 	Body->Build(Spec, Style_, uint32(Style_ * 101 + FieldIndex * 13 + 7));
+	if (Field && Field->bGuest)
+	{
+		Body->Follow();
+	}
 	if (bPainted)
 	{
 		Body->Paint(Color_);
@@ -261,26 +300,35 @@ dh::port::BodyState ADHCar::Read()
 	return DHBody::Read(Handle);
 }
 
-void ADHCar::Place(const dh::port::Pose& To, double HoldSeconds)
+void ADHCar::Place(const dh::port::Pose& To, bool bNewRound)
 {
 	DHBody::Place(Handle, To);
-	HoldSteps = FMath::RoundToInt64(HoldSeconds * StepsPerSecond);
+	++Placed;
 	Chassis.reset();
 	Aids = {};
 	Foot = {};
 	Racer.was_reset();
 	Hunter.was_reset();
-	if (HoldSteps > 0)
-	{
-		Clock = {};
-	}
 	if (Who == EDHDriver::Truck)
 	{
-		if (HoldSteps > 0)
+		if (bNewRound)
 		{
 			Tower = dh::port::TruckDriver(Oval, Field->Seed);  // somebody else's turn
 		}
 		Tower.was_reset();
+	}
+}
+
+void ADHCar::Correct(const dh::port::GuestView::Fix& Fix)
+{
+	DHBody::Put(Handle, Fix.to);
+	if (Fix.jump)
+	{
+		Chassis.reset();
+		Aids = {};
+		Foot = {};
+		Racer.was_reset();
+		Hunter.was_reset();
 	}
 }
 
@@ -296,7 +344,7 @@ void ADHCar::PutBackOnTrack(const dh::port::TrackCoords& At)
 	}
 	dh::port::Pose Pose = Oval.pose_at(Along, dh::port::clearest_lane(Oval, Along, Others));
 	Pose.origin += Pose.up * RideHeight;
-	Place(Pose, 0.0);
+	Place(Pose);
 }
 
 /**
@@ -371,13 +419,29 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	{
 		return;
 	}
+	if (Field)
+	{
+		Field->Begin(SimTime);
+	}
 	const bool bInField = Field && Who != EDHDriver::Truck;
 	if (bInField && !Field->Trailer && FieldIndex == 0 && Field->bNewRound.exchange(false))
 	{
 		Field->StartRace(Oval);  // the trailer sees to it when there is one
 		return;
 	}
-	const dh::port::BodyState State = Read();
+	dh::port::BodyState State = Read();
+	dh::port::BodyNow Told;
+	const bool bFollows = Field && Field->Follows(BodyIndex, Told);
+	if (bFollows)
+	{
+		State = Told.state;
+		DHBody::Put(Handle, State);
+	}
+	else if (Field)
+	{
+		Field->Report(BodyIndex, State, Applied, Placed);
+	}
+	const bool bGuest = Field && Field->bGuest;
 	if (bInField)
 	{
 		FScopeLock Hold(&Field->Lock);
@@ -392,7 +456,13 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		bRuns = bAlive;
 	}
 	const bool bStuck = Who == EDHDriver::Racer && bRuns && (Field && Field->Trailer ? Hunter.stuck() : Racer.stuck());
-	if (bWantsReset.exchange(false) || bStuck)
+	if (bGuest && bStuck)
+	{
+		++Wanted;
+		Racer.was_reset();
+		Hunter.was_reset();
+	}
+	else if (bWantsReset.exchange(false) || bStuck)
 	{
 		PutBackOnTrack(At);
 		FScopeLock Hold(&Lock);
@@ -403,14 +473,17 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	std::array<dh::port::WheelHit, dh::vehicle::kWheelCount> Hits;
 	const int32 OnTrailer = FindGround(State, Hits);
 	const dh::port::ChassisForces Push = Chassis.step(DeltaTime, State, Hits);
-	DHBody::Push(Handle, State, Push);
+	if (!bFollows)
+	{
+		DHBody::Push(Handle, State, Push);
+	}
 	bool bAboard = false;
 	double ToRamp = 0.0;
 	if (bInField && Field->Trailer)
 	{
 		for (int32 i = 0; i < dh::vehicle::kWheelCount; ++i)
 		{
-			if (Push.wheels[i].active && Hits[i].blocks_reverse)
+			if (!bGuest && Push.wheels[i].active && Hits[i].blocks_reverse)
 			{
 				Field->Trailer->Push(-Push.wheels[i].force, Push.wheels[i].point);
 			}
@@ -430,17 +503,17 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		Field->Cars[FieldIndex] = {State.pose, State.linear_velocity, FieldIndex, bRuns, bAboard};
 	}
 
-	const bool bHeld = HoldSteps > 0;
+	const bool bHeld = Field && Field->Held();
 	if (bHeld)
 	{
-		--HoldSteps;
+		Clock = {};
 	}
 	Clock.update(At.along, Oval.lap_length(), bHeld ? 0.0 : DeltaTime);
-	if (bInField && !Field->Trailer)
+	if (bInField && !Field->Trailer && !bGuest)
 	{
 		// The player may have the car repaired and carry on.
 		FScopeLock Hold(&Field->Lock);
-		Field->Race.update(FieldIndex, Clock, bRuns || Who == EDHDriver::Player, bHeld ? 0.0 : DeltaTime);
+		Field->Race.update(FieldIndex, Clock, bRuns || Who == EDHDriver::Player || Who == EDHDriver::Remote, bHeld ? 0.0 : DeltaTime);
 	}
 
 	dh::vehicle::DriverInput Raw;
@@ -454,7 +527,8 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		Shared.LastLap = Clock.last_lap();
 		Shared.CurrentLap = Clock.current();
 		Shared.Progress = Clock.progress(Oval.lap_length());
-		Shared.HeldFor = HoldSteps / StepsPerSecond;
+		Shared.bWaiting = bHeld && Field->Go == FDHField::Never;
+		Shared.HeldFor = !bHeld ? 0.0 : Shared.bWaiting ? FDHField::Countdown : (Field->Go - Field->Tick) / FDHField::StepsPerSecond;
 		Shared.Lateral = At.lateral;
 		Shared.Sideways = Chassis.ground_speed() > 5.0
 			? FMath::RadiansToDegrees(FMath::Atan2(State.linear_velocity.dot(State.pose.right), Chassis.ground_speed())) : 0.0;
@@ -474,6 +548,11 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		}
 	}
 	bWasAboard = bAboard;
+	if (bFollows && BodyIndex != Field->Me)
+	{
+		Apply(Told.input);
+		return;
+	}
 	bool bDirect = false;
 	if (bHeld)
 	{
@@ -494,13 +573,17 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		Raw = {};  // rolls to a stop
 		Raw.brake = Chassis.ground_speed() > 0.5 ? 0.15 : 0.0;
 	}
+	{
+		FScopeLock Hold(&Lock);
+		Asked = Raw;
+	}
 	Driven += DeltaTime;
 	if (bShowOff && !bHeld)
 	{
 		const double Beat = FMath::Fmod(Driven, 3.0);
 		Raw.handbrake = Beat > 1.2 && Beat < 2.3;
 	}
-	if (bDirect && bRuns)
+	if (bDirect && bRuns && !bGuest)
 	{
 		Apply(Raw);
 		return;
@@ -512,6 +595,7 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 void ADHCar::Apply(const dh::vehicle::DriverInput& Input)
 {
 	Chassis.set_input(Input);
+	Applied = Input;
 	FScopeLock Hold(&Lock);
 	Shared.Throttle = Input.throttle;
 }

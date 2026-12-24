@@ -36,7 +36,7 @@ public:
 
 	/** Before BeginPlay. */
 	void Setup(const ADHTrack* Track, const TSharedRef<FDHField>& Race);
-	/** Once the truck stands in front of it. */
+	/** Once the truck stands in front of it. A guest's only keep out of each other's way: the host pulls. */
 	void Couple(ADHCar* To);
 
 	virtual void BeginPlay() override;
