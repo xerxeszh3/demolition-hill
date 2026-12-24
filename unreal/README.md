@@ -28,7 +28,7 @@ first two get 2 points and 1. When the host leaves, the game is over.
 
 `DHNet` is the socket, `DHOnline` the round, `Core/src/session.cpp` who's there, `Core/src/link.cpp` what has to
 arrive. Measured with two copies on one PC, on a line of 90 ms each way with up to 40 ms of jitter and 3 % lost: your
-own car is 0.05 to 0.3 m from where the host has it, depending on the round, the others about 0.1 m on average. When somebody is stopped dead by
+own car is 0.03 to 0.05 m from where the host has it on average, the others about 0.1 m. When somebody is stopped dead by
 a crash you see it a quarter of a second late, and up to 3 m off.
 
 ## Sound

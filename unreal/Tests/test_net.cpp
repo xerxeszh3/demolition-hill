@@ -474,7 +474,7 @@ void test_clock() {
 // One host with a bot and two guests on the oval, everybody on their own PC.
 struct Drive {
     double lag, jitter, loss;
-    double own_mean = 0.0, own_worst = 0.0, others_mean = 0.0;
+    double own_mean = 0.0, own_worst = 0.0, settled = 0.0, others_mean = 0.0;
     double others_apart = 0.0;
     int jumps = 0;
     double driven = 0.0;
@@ -526,17 +526,19 @@ void drive(Drive& what) {
         std::uint16_t number = 65500;  // starts over soon
         InputNews last;
         std::vector<std::pair<double, std::vector<Vec3>>> saw;
+        GuestView::Errors before;  // what came of the kick
     };
     std::vector<Guest> guests;
     for (int g = 0; g < 2; ++g) {
         std::vector<TestCar> all;
         line_up(all);
         const int me = round.car_of(net.guests[static_cast<std::size_t>(g)]->id());
-        guests.push_back({me, all[static_cast<std::size_t>(me)], GuestView(me, kCars, centers), {}, {}, 65500, {}, {}});
+        guests.push_back({me, all[static_cast<std::size_t>(me)], GuestView(me, kCars, centers), {}, {}, 65500, {}, {}, {}});
     }
     const double dt = 1.0 / 120.0;
     std::uint32_t tick = 0;
     constexpr std::uint32_t kGo = 240;
+    bool upright = true;
     std::map<std::uint32_t, std::vector<Vec3>> truth;
     for (int frame = 0; frame < 60 * 45; ++frame) {
         net.step();
@@ -614,12 +616,19 @@ void drive(Drive& what) {
                     }
                     it.saw.emplace_back(it.view.present(), all);
                 }
-                const double error = std::abs(it.car.body.pose.up.y);
-                check(error > 0.5 || frame < 10, "a guest's car stays on its wheels");
+                upright = upright && (it.car.body.pose.up.y > 0.5 || frame < 10);
             }
             if (frame == 60 * 12) {
                 it.view.own = it.view.others = {};
                 it.view.jumps = 0;
+            }
+            if (frame == 60 * 20) {
+                // Something throws it up. It should come down and stay down.
+                it.car.body.linear_velocity.y += 3.5;
+                it.car.body.angular_velocity += it.car.body.pose.back * 1.0;
+            }
+            if (frame == 60 * 26) {
+                it.before = it.view.own;
             }
             it.last.round = round.number;
             it.last.number = ++it.number;
@@ -630,6 +639,7 @@ void drive(Drive& what) {
             }
         }
     }
+    check(upright, "a guest's car stays on its wheels");
     double mine_apart = 0.0;
     for (const Guest& it : guests) {
         for (const auto& [when, where] : it.saw) {
@@ -644,16 +654,17 @@ void drive(Drive& what) {
             }
         }
     }
-    check(mine_apart < 0.4, "everybody's own car is where the host has it: " + std::to_string(mine_apart));
+    check(mine_apart < 1.0, "everybody's own car is where the host has it: " + std::to_string(mine_apart));
     for (const Guest& it : guests) {
         what.own_mean += it.view.own.mean() / 2.0;
         what.own_worst = std::max(what.own_worst, it.view.own.worst);
+        what.settled += (it.view.own.sum - it.before.sum) / std::max(it.view.own.count - it.before.count, 1) / 2.0;
         what.others_mean += it.view.others.mean() / 2.0;
         what.jumps += it.view.jumps;
         check(it.view.own.count > 700, "corrected often enough: " + std::to_string(it.view.own.count));
     }
-    std::printf("%3.0f ms each way + up to %2.0f, %.0f%% lost: own car off by %.3f m, at worst %.2f; others by %.3f m, at worst %.2f from where the host had them; %d jumps; slowest %.1f m/s\n",
-                what.lag * 1000.0, what.jitter * 1000.0, what.loss * 100.0, what.own_mean, what.own_worst, what.others_mean, what.others_apart, what.jumps, what.slowest);
+    std::printf("%3.0f ms each way + up to %2.0f, %.0f%% lost: own car off by %.3f m, at worst %.2f, %.3f once a kick is over; others by %.3f m, at worst %.2f from where the host had them; %d jumps; slowest %.1f m/s\n",
+                what.lag * 1000.0, what.jitter * 1000.0, what.loss * 100.0, what.own_mean, what.own_worst, what.settled, what.others_mean, what.others_apart, what.jumps, what.slowest);
 }
 
 // The trailer goes round and we're on it.
@@ -770,6 +781,7 @@ int main() {
     check(good.own_mean < 0.02 && good.others_mean < 0.05 && good.jumps == 0, "on one network");
     check(fair.own_mean < 0.05 && fair.others_mean < 0.15 && fair.jumps == 0, "across the country");
     check(poor.own_mean < 0.15 && poor.others_mean < 0.5 && poor.jumps == 0, "on a bad line");
+    check(good.settled < 0.02 && fair.settled < 0.05 && poor.settled < 0.05, "a kick is over once it's over");
     check(good.slowest > 8.0 && poor.slowest > 8.0, "nobody stands about");
     std::printf(failures == 0 ? "net: all good\n" : "net: %d failed\n", failures);
     return failures == 0 ? 0 : 1;

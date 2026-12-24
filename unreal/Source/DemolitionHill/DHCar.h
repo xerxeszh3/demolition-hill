@@ -118,6 +118,7 @@ struct FDHField
 		dh::port::GuestView::Errors Own, Others;
 		int32 Jumps = 0;
 		double Lifted = 0.0;
+		dh::port::Vec3 Strayed;
 		bool bRiding = false;
 	};
 	/** How well a guest's picture fits the host's. */

@@ -13,6 +13,9 @@ constexpr double kEaseLimit = 4.0;    // m; anything further is just moved
 constexpr double kSnap = 4.0;         // m; our own car likewise
 constexpr double kSnapTurn = 1.2;     // rad
 constexpr double kGain = 0.2;         // share of the error corrected per snapshot
+constexpr double kTippedUp = 0.3;     // m higher or lower than it should be
+constexpr double kTippedBy = 0.3;     // rad
+constexpr int kTippedFor = 45;        // snapshots like that before we put it right
 constexpr int kOffFor = 3;            // snapshots off the trailer before we drive ourselves
 constexpr std::size_t kHistory = 256;  // steps
 constexpr std::size_t kClockSamples = 90;  // snapshots, three seconds
@@ -502,6 +505,13 @@ void GuestView::take(Snapshot shot, const BodyState& mine) {
     correct(mine);
 }
 
+// The part of a turn that's about this axis.
+Quat about_axis(const Quat& turn, const Vec3& axis) {
+    const double along = turn.x * axis.x + turn.y * axis.y + turn.z * axis.z;
+    const Quat part{axis.x * along, axis.y * along, axis.z * along, turn.w};
+    return along * along + turn.w * turn.w > 1e-9 ? part.normalized() : Quat{};
+}
+
 // Against where we had it at the snapshot's tick. Comparing with the last
 // input the host had by then would add the jitter of both PCs' frames.
 void GuestView::correct(const BodyState& mine) {
@@ -521,13 +531,31 @@ void GuestView::correct(const BodyState& mine) {
     const Quat turn = (turn_of(host.pose) * past.inverse()).normalized();
     own.add(off.length(), newest_.tick, me_);
     lifted = std::max(lifted, -off.y);
-    const bool jump = off.length() > kSnap || turn.angle() > kSnapTurn;
+    strayed = strayed - host.pose.to_local_direction(off);
+    // The springs find the right height and tilt by themselves: it's the same
+    // road. Helping them with news that's this old would press the car into the
+    // ground, and they'd throw it up again. So only when it's still wrong after
+    // any jump would be over, because it stands on something else.
+    const Vec3 up = host.pose.up;
+    const Quat heading = about_axis(turn, up);
+    const bool tipped = std::abs(off.dot(up)) > kTippedUp || (turn * heading.inverse()).normalized().angle() > kTippedBy;
+    tipped_for_ = tipped ? tipped_for_ + 1 : 0;
+    const bool jump = off.length() > kSnap || heading.angle() > kSnapTurn || tipped_for_ >= kTippedFor;
+    if (jump) {
+        tipped_for_ = 0;
+    }
     jumps += jump ? 1 : 0;
     const double gain = jump ? 1.0 : kGain;
-    const Vec3 shift = off * gain;
-    const Quat twist = turn.part(gain);
-    const Vec3 faster = (host.linear_velocity - (from.velocity + (to.velocity - from.velocity) * t)) * gain;
-    const Vec3 quicker = (host.angular_velocity - (from.spin + (to.spin - from.spin) * t)) * gain;
+    Vec3 shift = off * gain;
+    Quat twist = turn.part(gain);
+    Vec3 faster = (host.linear_velocity - (from.velocity + (to.velocity - from.velocity) * t)) * gain;
+    Vec3 quicker = (host.angular_velocity - (from.spin + (to.spin - from.spin) * t)) * gain;
+    if (!jump) {
+        shift = shift - up * shift.dot(up);
+        faster = faster - up * faster.dot(up);
+        twist = heading.part(gain);
+        quicker = up * quicker.dot(up);
+    }
     Moment now{present_, mine.center_of_mass + shift, (twist * turn_of(mine.pose)).normalized(), mine.linear_velocity + faster, mine.angular_velocity + quicker};
     fix_ = {true, jump || fix_.jump, state(me_, now)};
     // So that the next snapshots don't find the same error again.

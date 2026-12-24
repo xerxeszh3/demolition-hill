@@ -39,7 +39,7 @@ void FDHField::Begin(double SimTime)
 			Tick = FMath::Max(FMath::FloorToInt64(View.present()), int64(0));
 		}
 		FScopeLock Hold(&Post);
-		Aimed = {View.own, View.others, View.jumps, View.lifted, View.riding()};
+		Aimed = {View.own, View.others, View.jumps, View.lifted, View.strayed, View.riding()};
 		return;
 	}
 	if (bShared && Tick % dh::port::kTicksPerSnapshot == 0 && !Taking.Bodies.empty())

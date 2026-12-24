@@ -461,6 +461,31 @@ void ADHGameMode::RunGuestTest()
 	const FDHField::FAim Aim = Field->Aim();
 	const bool bOver = RoundOver();
 	RidingFrames += Aim.bRiding ? 1 : 0;
+	if (Elapsed > AimAt + 5.0)
+	{
+		AimAt = Elapsed;
+		const int32 Count = Aim.Own.count - LastAim.Own.count;
+		const double Each = 1.0 / FMath::Max(Count, 1);
+		const dh::port::Vec3 Way = (Aim.Strayed - LastAim.Strayed) * Each;
+		FString Near = TEXT("nobody");
+		double Nearest = 8.0;
+		const auto Look = [&](const AActor* Other, const FString& Name) {
+			const double Away = Other && Other != Car ? FVector::Dist(Other->GetActorLocation(), Car->GetActorLocation()) * 0.01 : Nearest;
+			if (Away < Nearest)
+			{
+				Nearest = Away;
+				Near = FString::Printf(TEXT("%s %.1f m away"), *Name, Away);
+			}
+		};
+		for (const ADHCar* Other : Cars)
+		{
+			Look(Other, Other->Title);
+		}
+		Look(Truck, TEXT("the truck"));
+		Look(Trailer, TEXT("the trailer"));
+		Timeline += FString::Printf(TEXT("  %.0f s: off by %.3f m (right %.2f, up %.2f, behind %.2f), %.0f km/h, near %s\n"), Elapsed, (Aim.Own.sum - LastAim.Own.sum) * Each, Way.x, Way.y, Way.z, Car->GetVelocity().Size() * 0.036, *Near);
+		LastAim = Aim;
+	}
 	if (bOver && !bWasOver)
 	{
 		FString How = TEXT("nobody won");
@@ -490,6 +515,7 @@ void ADHGameMode::FinishGuestTest()
 	const auto When = [this](double Tick) { return (Tick - TestGo) / FDHField::StepsPerSecond; };
 	Report += FString::Printf(TEXT("own car off by %.3f m, at worst %.2f (%.1f s after the start), over %d; lifted %.2f m; jumped %d times; rode for %d frames\n"), Aim.Own.mean(), Aim.Own.worst, When(Aim.Own.worst_at), Aim.Own.count, Aim.Lifted, Aim.Jumps, RidingFrames);
 	Report += FString::Printf(TEXT("others off by %.3f m, at worst %.2f (%.1f s after the start)\n"), Aim.Others.mean(), Aim.Others.worst, When(Aim.Others.worst_at));
+	Report += Timeline;
 	for (const ADHCar* Each : Cars)
 	{
 		const FDHCarStatus Now = Each->Status();

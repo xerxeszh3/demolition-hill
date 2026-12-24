@@ -170,6 +170,7 @@ public:
         double mean() const { return count > 0 ? sum / count : 0.0; }
     };
     Errors own, others;
+    Vec3 strayed;  // m, all of our own car's errors: to the right, up and behind, as it stands
     int jumps = 0;
     double lifted = 0.0;  // m, the most our own car was above where the host had it
 
@@ -205,6 +206,7 @@ private:
     std::vector<double> shown_at_;
     std::vector<double> placed_at_;  // when we heard that somebody was put elsewhere
     bool riding_ = false;
+    int tipped_for_ = 0;  // snapshots that had it at another height or angle
     int off_for_ = 0;
     Fix fix_;
 };

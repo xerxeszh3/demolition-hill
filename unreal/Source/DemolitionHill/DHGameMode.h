@@ -10,6 +10,7 @@
 #include "dh/port/session.hpp"
 #include "dh/port/snapshot.hpp"
 
+#include "DHCar.h"
 #include "DHContacts.h"
 
 #include "DHGameMode.generated.h"
@@ -197,6 +198,9 @@ private:
 	bool bWasOver = false;
 	int32 RidingFrames = 0;
 	FDHContacts Contacts;
+	FDHField::FAim LastAim;  // of a guest's test, some seconds ago
+	double AimAt = 0.0;
+	FString Timeline;
 	int64 TestGo = 0;  // when the first round of a test began
 	FString LobbyShown;  // what the page was made from
 	int32 RowsShown = 0;
