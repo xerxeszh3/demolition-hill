@@ -159,7 +159,7 @@ void test_laps(vehicle::Paving paving, const char* name, double fastest, double 
         car.body.pose.origin += car.body.pose.up * 0.72;
         car.body.center_of_mass = car.body.pose.to_world(car.setup.center_of_mass);
         LineDriver driver;
-        LapClock clock;
+        LapClock clock = {};
         double strayed = 0.0;
         double sideways = 0.0;
         double lean = 0.0;
@@ -204,7 +204,7 @@ void test_race_rules() {
         double from, speed;     // m, m/s
         double breaks = 1e9;    // s after the start
         double pause = 0.0;     // s it stands still
-        LapClock clock;
+        LapClock clock = {};
     };
     const auto run = [&](std::vector<Runner> cars, int laps, double until, auto&& look) {
         RaceRound race;
