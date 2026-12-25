@@ -216,6 +216,10 @@ public:
 	void Knock(bool bNose, double Impulse);
 	/** Straight on at full throttle, whatever's there. For tests. */
 	bool bRunAmok = false;
+	/** Stands it on the trailer, so far ahead of the middle of the deck. For tests. */
+	void Board(double Ahead, double Rolling = 0.0) { BoardAt = Ahead; BoardSpeed = Rolling; bBoard = true; }
+	/** Only Steer drives it, not the keys. For tests. */
+	bool bScripted = false;
 	/** Pulls the handbrake now and then, to see it slide. For tests. */
 	bool bShowOff = false;
 
@@ -294,6 +298,9 @@ private:
 
 	// Handed between the threads.
 	std::atomic<bool> bWantsReset{false};
+	std::atomic<bool> bBoard{false};
+	std::atomic<double> BoardAt{0.0};
+	std::atomic<double> BoardSpeed{0.0};  // m/s over the deck
 	mutable FCriticalSection Lock;
 	dh::vehicle::DriverInput Controls;
 	dh::vehicle::DriverInput Asked;

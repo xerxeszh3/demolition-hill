@@ -49,7 +49,9 @@ UE\Engine\Binaries\Win64\UnrealEditor.exe C:\full\path\unreal\DemolitionHill.upr
 ```
 
 It starts in the menu: arrow keys, mouse or gamepad. W, S, A, D or the arrow keys drive, space is the handbrake and R puts you back on the track; a gamepad works too.
-Get up the ramp onto the trailer and stay there for one lap of the truck to win. Enter (Start on a gamepad) begins
+Get up the ramp onto the trailer and stay there for one lap of the truck to win. Up there the brake holds you; press it again
+once you've stopped and you back up. To get somebody else off, put your nose against their tail with your foot down and turn the
+wheel: that sweeps them aside, the heavier your car the harder. With your own foot down you're harder to shift. Enter (Start on a gamepad) begins
 another round; in the middle of one, press it twice.
 In a plain race whoever has done the laps first wins, and the others are home when they next cross the line.
 Esc pauses, with the settings and the way out; so do Back and Start on a gamepad, but once it's over Start begins another. Add any of these:
@@ -66,6 +68,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-play` | Straight to the track, past the menu |
 | `-slide` | Your car pulls the handbrake every three seconds, to look at skid marks and smoke |
 | `-crash` | With `-test`: your car drives into the wall, is hit until it falls apart, and is repaired |
+| `-deck` | With `-test -bots=1`: your car is put on the trailer, drives to and fro there and shoves the other one off |
 | `-drive` | Your car drives itself |
 | `-test=2` | It drives itself for two rounds, or a `-race` over two laps (alone unless `-bots` says so), leaves a report and pictures in `Saved/Test` and quits |
 | `-name=X` | With `-test`: leaves them in `Saved/Test/X` |

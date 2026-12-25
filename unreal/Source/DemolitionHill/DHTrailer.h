@@ -63,6 +63,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<UBoxComponent> Tongue;
 	UPROPERTY()
+	TObjectPtr<UBoxComponent> Headboard;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Boards;
+	UPROPERTY()
 	TObjectPtr<UBoxComponent> RampWedge;
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Bed;

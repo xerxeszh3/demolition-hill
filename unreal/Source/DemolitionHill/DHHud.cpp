@@ -105,6 +105,10 @@ void ADHHud::DrawHill(const ADHCar& Car, const ADHGameMode& Mode)
 		: Mine.ToRamp < 0.0 ? FString::Printf(TEXT("Ramp %.0f m behind you"), -Mine.ToRamp)
 		: FString::Printf(TEXT("Trailer %.0f m ahead"), Mine.ToRamp);
 	DrawText(Task, Mine.bLapped ? Alarm : Mine.bAboard ? Amber : FLinearColor::White, 40.0f * One, 40.0f * One, GEngine->GetLargeFont(), 2.2f * One);
+	if (Mine.bAboard && !Mine.bLapped)
+	{
+		DrawText(TEXT("Brake to stay put. Stopped, press it again to back up. Foot down against somebody, wheel over: that shoves them off"), FLinearColor::White, 40.0f * One, 88.0f * One, GEngine->GetLargeFont(), 1.2f * One);
+	}
 }
 
 void ADHHud::DrawResults(const std::vector<dh::port::Standing>& All, const ADHCar& Car, const ADHGameMode& Mode)

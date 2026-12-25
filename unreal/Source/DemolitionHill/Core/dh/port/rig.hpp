@@ -6,6 +6,7 @@
 #include "dh/port/car_specs.hpp"
 #include "dh/port/chassis.hpp"
 #include "dh/port/oval_track.hpp"
+#include "dh/port/race_driver.hpp"
 
 namespace dh::port {
 
@@ -24,6 +25,12 @@ constexpr double kTongueLength = 2.0;
 constexpr double kTail = kDeckLength * 0.5 + kRampLength;  // z of the toe
 constexpr ColliderBox kDeckBox{{0.0, 0.0, 0.0}, {kDeckWidth, kDeckThickness, kDeckLength}};
 constexpr ColliderBox kTongueBox{{0.0, -0.15, -7.0}, {0.25, 0.2, 2.0}};
+// A headboard at the front of the deck: without it a car that drives too far
+// drops its nose in the gap behind the truck and never gets it out again. Only
+// in the middle, so that one that's shoved askew can still go past it and off.
+constexpr double kHeadboardHeight = 0.85;
+constexpr double kHeadboardWidth = 0.7;
+constexpr ColliderBox kHeadboardBox{{0.0, kDeckTop + kHeadboardHeight * 0.5, -kDeckLength * 0.5 + 0.06}, {kHeadboardWidth, kHeadboardHeight, 0.12}};
 constexpr Vec3 kHitch{0.0, -0.25, -kDeckLength * 0.5 - kTongueLength};
 }  // namespace trailer
 constexpr Vec3 kTruckHitch{0.0, -0.25, 3.15};
@@ -52,6 +59,18 @@ double move_ramp(double raise, double wanted, double dt);
 // A wheel let down onto the deck or the ramp, if it's over them. The opposite
 // of the force it brings goes to the trailer.
 WheelHit land_on_trailer(const Chassis& car, int wheel, const Pose& pose, const TrailerState& on);
+
+// Nose to tail on the deck two cars only lock together, however the wheels are
+// turned. So with a foot down and the wheel over, a car sweeps the one ahead
+// of it aside: `shove_of` is how hard, `shoved` what `me` gets of it and where.
+double shove_of(const Chassis& car, double mass);
+struct Shoved {
+    Vec3 force, point;
+};
+Shoved shoved(const Pose& me, const SeenCar& by);
+
+// Whether two cars are up against each other, going by their outlines.
+bool touching(const Pose& a, const Pose& b);
 
 // The rules' test: at least two wheels on the trailer and the middle of the
 // car over the deck. Hanging off the side or standing on the ramp isn't it.

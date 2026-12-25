@@ -7,6 +7,7 @@
 namespace dh::port {
 namespace {
 constexpr double kMovingGroundSpeed = 0.5;  // m/s
+constexpr double kBrakePressed = 0.1;
 // Lean (sine) at which a tyre is fully on its edge. Next to nothing, but it
 // keeps the contact point from jumping about on level ground.
 constexpr double kEdgeLean = 0.0005;
@@ -53,6 +54,7 @@ WheelHit Chassis::land(int wheel, const Pose& pose, const Vec3& ground_point, co
 void Chassis::reset() {
     sim_.reset();
     input_ = {};
+    braked_ = may_back_up_ = false;
 }
 
 ChassisForces Chassis::step(double dt, const BodyState& body,
@@ -97,7 +99,13 @@ ChassisForces Chassis::step(double dt, const BodyState& body,
     }
 
     ground_speed_ = touching > 0 ? speed_sum / touching : body.linear_velocity.dot(ahead);
-    sim_.step(dt, input_, ground_speed_, contacts, on_moving_ground);
+    const bool brakes = input_.brake > kBrakePressed;
+    if (brakes != braked_) {
+        braked_ = brakes;
+        may_back_up_ = brakes && backs_up_aboard && std::abs(ground_speed_) < params_.gearbox.reverse_engage_speed;
+    }
+    const bool stays = on_moving_ground && !may_back_up_ && !(backs_up_aboard && sim_.telemetry().gear < 0);
+    sim_.step(dt, input_, ground_speed_, contacts, stays);
 
     for (std::size_t i = 0; i < hits_.size(); ++i) {
         const vehicle::WheelOutput& w = sim_.wheels()[i];

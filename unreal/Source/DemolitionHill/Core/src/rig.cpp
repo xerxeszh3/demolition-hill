@@ -18,6 +18,16 @@ constexpr double kRaiseSpeed = 0.6;     // rad/s
 constexpr double kSnowChains = 1.35;
 constexpr double kBaseSpeed = 9.5;                         // m/s
 constexpr double kPavingSpeed[] = {1.0, 1.0, 0.75};        // at full speed nobody would catch it in the snow
+// Shoving on the deck: a car that's hit or leaned on loses its footing for a
+// moment, unless its driver has their foot down, and then it bites. Between
+// cars of one weight on plain steel nobody would ever get anybody off.
+constexpr double kJostledFor = 0.6;  // s
+constexpr double kJostledGrip = 0.14;
+constexpr double kDrivenGrip = 0.8;
+constexpr double kDrivenSliding = 0.9;
+constexpr double kShove = 0.5;  // of its weight
+// Up against each other: the outlines of their bodies, and a hand's breadth.
+constexpr double kReachAhead = kLowerBox.size.z * 0.5 + 0.06, kReachAside = kLowerBox.size.x * 0.5 + 0.06, kReachUp = 1.2;  // m
 constexpr double kTruckGrip = 0.4;                         // g it plans its corners for, with a trailer pushing
 constexpr double kTruckBraking = 2.0;                      // m/s^2
 constexpr double kFoldedAngle = 80.0;                      // degrees
@@ -179,9 +189,42 @@ WheelHit land_on_trailer(const Chassis& car, int wheel, const Pose& pose, const 
     WheelHit hit = car.land(wheel, pose, deck.to_world(point), deck.turn(normal));
     const int surface = static_cast<int>(on_ramp ? vehicle::Surface::Wood : vehicle::Surface::Steel);
     hit.ground = {surface, vehicle::surface_grip(surface)};
+    if (car.foot_down()) {
+        hit.ground.grip.mu = kDrivenGrip;
+        hit.ground.grip.sliding = kDrivenSliding;
+    } else if (car.left_alone_for < kJostledFor) {
+        hit.ground.grip.mu = kJostledGrip;
+    }
     hit.ground_velocity = on.body.velocity_at(hit.point);
     hit.blocks_reverse = true;
     return hit;
+}
+
+double shove_of(const Chassis& car, double mass) {
+    return car.foot_down() ? std::clamp(car.steering(), -1.0, 1.0) * kShove * kGravity * mass : 0.0;
+}
+
+Shoved shoved(const Pose& me, const SeenCar& by) {
+    const Vec3 nose = by.pose.to_world({0.0, 0.0, -kReachAhead});
+    if (by.shove == 0.0 || by.pose.to_local(me.origin).z > -kReachAhead * 0.5 || !touching(me, by.pose)) {
+        return {{}, nose};
+    }
+    return {by.pose.right * by.shove, nose};
+}
+
+bool touching(const Pose& a, const Pose& b) {
+    const Vec3 apart = b.origin - a.origin;
+    if (std::abs(apart.y) > kReachUp) {
+        return false;
+    }
+    for (const Vec3& axis : {a.right, a.back, b.right, b.back}) {
+        const double reach = kReachAside * (std::abs(axis.dot(a.right)) + std::abs(axis.dot(b.right))) +
+                             kReachAhead * (std::abs(axis.dot(a.back)) + std::abs(axis.dot(b.back)));
+        if (std::abs(axis.dot(apart)) > reach) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool carries(const Pose& trailer, const Vec3& car, int wheels_on) {

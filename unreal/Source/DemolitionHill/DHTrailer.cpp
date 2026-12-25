@@ -27,6 +27,8 @@ namespace
 	const double RampSlope = FMath::Atan2(trailer::kRampDrop, trailer::kRampLength);
 
 	FQuat RampTurn(double Raise) { return FQuat(FVector::RightVector, -(RampSlope - Raise)); }
+	constexpr int32 BoardCount = 3;
+	constexpr int32 PostCount = 2;
 	const Vec3 Hinge{0.0, trailer::kDeckTop, trailer::kDeckLength * 0.5};
 }
 
@@ -47,6 +49,8 @@ ADHTrailer::ADHTrailer()
 	RootComponent = Deck;
 	Tongue = Box(TEXT("Tongue"), trailer::kTongueBox);
 	Tongue->SetupAttachment(Deck);
+	Headboard = Box(TEXT("Headboard"), trailer::kHeadboardBox);
+	Headboard->SetupAttachment(Deck);
 	const double Long = FMath::Sqrt(FMath::Square(trailer::kRampDrop) + FMath::Square(trailer::kRampLength));
 	RampWedge = Box(TEXT("RampWedge"), {{}, {trailer::kRampWidth - 0.1, WedgeThick, Long}});
 	RampWedge->SetupAttachment(Deck);
@@ -68,6 +72,10 @@ ADHTrailer::ADHTrailer()
 	{
 		Wheels.Add(Part(*FString::Printf(TEXT("Wheel%d"), i)));
 	}
+	for (int32 i = 0; i < BoardCount + PostCount; ++i)
+	{
+		Boards.Add(Part(*FString::Printf(TEXT("Board%d"), i)));
+	}
 	Hitch = CreateDefaultSubobject<UPhysicsConstraintComponent>(TEXT("Hitch"));
 	Hitch->SetupAttachment(Deck);
 	Hitch->SetRelativeLocation(DHConvert::Position(trailer::kHitch));
@@ -84,6 +92,19 @@ void ADHTrailer::Setup(const ADHTrack* Track, const TSharedRef<FDHField>& Race)
 	Chassis.axle_offset = Spec.axle_offset;
 	Bed->SetStaticMesh(DHBody::Mesh(TEXT("Trailer")));
 	Ramp->SetStaticMesh(DHBody::Mesh(TEXT("Trailer_Ramp")));
+	// The headboard: planks on steel posts.
+	const Vec3 Foot{0.0, trailer::kDeckTop, trailer::kHeadboardBox.center.z};
+	const Vec3 Size = trailer::kHeadboardBox.size;
+	for (int32 i = 0; i < Boards.Num(); ++i)
+	{
+		const bool bPost = i >= BoardCount;
+		const double High = Size.y / BoardCount;
+		const Vec3 At = bPost ? Foot + Vec3{(i - BoardCount - 0.5) * (Size.x - 0.3), Size.y * 0.5, -0.03} : Foot + Vec3{0.0, (i + 0.5) * High, 0.03};
+		const Vec3 Wide = bPost ? Vec3{0.08, Size.y + 0.05, 0.06} : Vec3{Size.x, High - 0.05, 0.05};
+		Boards[i]->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+		Boards[i]->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, bPost ? TEXT("/Game/Art/Materials/M_TrailerFrame.M_TrailerFrame") : TEXT("/Game/Art/Materials/M_TrailerWood.M_TrailerWood")));
+		Boards[i]->SetRelativeTransform(FTransform(FQuat::Identity, DHConvert::Position(At), FVector(Wide.z, Wide.x, Wide.y)));
+	}
 	for (UStaticMeshComponent* Wheel : Wheels)
 	{
 		Wheel->SetStaticMesh(DHBody::Mesh(TEXT("Truck_Wheel")));
@@ -94,7 +115,7 @@ void ADHTrailer::Setup(const ADHTrack* Track, const TSharedRef<FDHField>& Race)
 void ADHTrailer::BeginPlay()
 {
 	Super::BeginPlay();
-	DHBody::Start(this, {Deck, Tongue, RampWedge}, dh::port::trailer_setup());
+	DHBody::Start(this, {Deck, Tongue, Headboard, RampWedge}, dh::port::trailer_setup());
 	Handle = Deck->BodyInstance.GetBodyInstanceAsyncPhysicsTickHandle();
 }
 
@@ -267,6 +288,10 @@ void ADHTrailer::AddGrime(const dh::port::Grime& More, bool bSnow)
 	const FLinearColor Dirt(float(Grime.low), float(Grime.front), 0.0f, bSnow ? 1.0f : 0.0f);
 	DHBody::Dirty(Bed, Dirt);
 	DHBody::Dirty(Ramp, Dirt);
+	for (UStaticMeshComponent* Board : Boards)
+	{
+		DHBody::Dirty(Board, Dirt);
+	}
 	for (UStaticMeshComponent* Wheel : Wheels)
 	{
 		DHBody::Dirty(Wheel, Dirt);

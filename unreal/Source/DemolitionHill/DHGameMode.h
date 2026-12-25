@@ -144,6 +144,7 @@ private:
 	/** True once the race and the pictures of it are done, and the next one has begun. */
 	bool RaceTested();
 	void RunHillTest();
+	void RunDeckTest();
 	void Finish(FString Report);
 	void Look(const FVector& From, const FVector& At);
 	void TakePicture(const TCHAR* Name) const;
@@ -209,6 +210,11 @@ private:
 	bool bAimed = false;
 	double AimedAt = 0.0;
 	double FirstAboard = 0.0;
+	bool bDeckTest = false;
+	int32 DeckMove = -1;
+	int32 DeckTold = -1;
+	double DeckFrom = 0.0;
+	FVector DeckAt = FVector::ZeroVector;
 	double Won = 0.0;
 	double Restarted = 0.0;
 	double RoundFrom = 0.0;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "DHCar.h"
 
+#include <algorithm>
 #include <limits>
 
 #include "Camera/CameraComponent.h"
@@ -119,6 +120,7 @@ void ADHCar::Setup(const ADHTrack* Track, const dh::port::CarSetup& What, EDHDri
 	Ground = Oval.ground();
 	Spec = What;
 	Chassis = dh::port::Chassis(Spec.params);
+	Chassis.backs_up_aboard = Driving == EDHDriver::Player || Driving == EDHDriver::Remote;
 	Chassis.mount_height = Spec.mount_height;
 	Chassis.axle_offset = Spec.axle_offset;
 	Who = Driving;
@@ -442,11 +444,35 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		Field->Report(BodyIndex, State, Applied, Placed);
 	}
 	const bool bGuest = Field && Field->bGuest;
+	if (bBoard.exchange(false) && bInField && Field->Trailer)
+	{
+		const dh::port::BodyState Deck = Field->Trailer->Now().body;
+		State.pose = Deck.pose;
+		State.pose.origin = Deck.pose.to_world({0.0, dh::port::trailer::kDeckTop + RideHeight, -BoardAt});
+		if (BoardAt < -dh::port::trailer::kTail)
+		{
+			const dh::port::TrackCoords Behind = Oval.coords(State.pose.origin);
+			State.pose = Oval.pose_at(Behind.along, Behind.lateral);
+			State.pose.origin += State.pose.up * RideHeight;
+		}
+		State.center_of_mass = State.pose.to_world(Spec.center_of_mass);
+		State.linear_velocity = Deck.velocity_at(State.center_of_mass) - State.pose.back * BoardSpeed;
+		State.angular_velocity = Deck.angular_velocity;
+		DHBody::Put(Handle, State);
+		Chassis.reset();
+		Foot = {};
+		Aids = {};
+	}
 	if (bInField)
 	{
 		FScopeLock Hold(&Field->Lock);
 		Others = Field->Cars;
 		Others.erase(Others.begin() + FieldIndex);
+	}
+	Chassis.left_alone_for += DeltaTime;
+	if (std::any_of(Others.begin(), Others.end(), [&State](const dh::port::SeenCar& Other) { return dh::port::touching(State.pose, Other.pose); }))
+	{
+		Chassis.left_alone_for = 0.0;
 	}
 	const dh::port::TrackCoords At = Oval.coords(State.pose.origin);
 	bool bRuns;
@@ -478,6 +504,7 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		DHBody::Push(Handle, State, Push);
 	}
 	bool bAboard = false;
+	double Shove = 0.0;
 	double ToRamp = 0.0;
 	if (bInField && Field->Trailer)
 	{
@@ -490,6 +517,15 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		}
 		const dh::port::Pose Deck = Field->Trailer->Now().body.pose;
 		bAboard = dh::port::carries(Deck, State.pose.origin, OnTrailer);
+		Shove = bAboard ? dh::port::shove_of(Chassis, Spec.mass) : 0.0;
+		for (const dh::port::SeenCar& Other : Others)
+		{
+			const dh::port::Shoved By = dh::port::shoved(State.pose, Other);
+			if (bAboard && !bFollows && By.force.dot(By.force) > 0.0)
+			{
+				DHBody::Push(Handle, State, By.force, By.point);
+			}
+		}
 		const double Lap = Oval.lap_length();
 		ToRamp = FMath::Fmod(Oval.coords(Deck.to_world({0.0, 0.0, dh::port::trailer::kTail})).along - At.along + Lap, Lap);
 		if (ToRamp > Lap - 40.0)  // beside the rig, or just ahead of it
@@ -500,7 +536,7 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	if (bInField)
 	{
 		FScopeLock Hold(&Field->Lock);
-		Field->Cars[FieldIndex] = {State.pose, State.linear_velocity, FieldIndex, bRuns, bAboard};
+		Field->Cars[FieldIndex] = {State.pose, State.linear_velocity, FieldIndex, bRuns, bAboard, Shove};
 	}
 
 	const bool bHeld = Field && Field->Held();
@@ -649,7 +685,7 @@ void ADHCar::Tick(float DeltaSeconds)
 void ADHCar::ReadControls()
 {
 	const APlayerController* Player = Cast<APlayerController>(GetController());
-	if (!Player)
+	if (!Player || bScripted)
 	{
 		return;
 	}

@@ -113,12 +113,14 @@ void ADHGameMode::StartPlay()
 	const bool bRunAmok = FParse::Param(Line, TEXT("crash"));
 	const bool bHill = bShow || (!bShowOff && !bRunAmok && !Chosen.bRace);
 	const int32 Bots = bShow ? 7 : Chosen.Bots;
-	const bool bSelf = bShow || TestLaps > 0 || FParse::Param(Line, TEXT("drive"));
+	bDeckTest = TestLaps > 0 && FParse::Param(Line, TEXT("deck"));
+	const bool bSelf = !bDeckTest && (bShow || TestLaps > 0 || FParse::Param(Line, TEXT("drive")));
 	const bool bRace = !bHill && !bShowOff && !bRunAmok;
 	const bool bRacing = Bots > 0 || bHill || bOnline;
 	SpawnCars(Track, Chosen.Car, Bots, !bSelf ? EDHDriver::Player : bRacing ? EDHDriver::Racer : EDHDriver::TestDriver, bHill, bRace ? Chosen.Laps : 0);
 	Car->bShowOff = bShowOff;
 	Car->bRunAmok = bRunAmok;
+	Car->bScripted = bDeckTest;
 	TArray<TObjectPtr<ADHCar>> Dirty = Cars;
 	if (Truck)
 	{
@@ -490,6 +492,10 @@ void ADHGameMode::Tick(float DeltaSeconds)
 		if (Online() && IsGuest())
 		{
 			RunGuestTest();
+		}
+		else if (bDeckTest)
+		{
+			RunDeckTest();
 		}
 		else if (Trailer)
 		{

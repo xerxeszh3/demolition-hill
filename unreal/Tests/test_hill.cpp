@@ -136,6 +136,56 @@ void test_parked() {
     check(on == 4 && carries(rig.trailer.body.pose, car.body.pose.origin, on) && std::abs(local.z - 2.6) < 0.3, "a parked car doesn't stay on the deck");
     check(toe > 0.02, "a loaded trailer's ramp drags on the ground");
     check(car.chassis.sim().telemetry().gear >= 0, "braking on the deck selects reverse");
+
+    // A player's car stays as well for as long as they hold the brake, backs
+    // up when they press it again, and pulls away forwards after that.
+    car.chassis.backs_up_aboard = true;
+    const auto drive = [&](double throttle, double braked, double seconds) {
+        const double from = rig.trailer.body.pose.to_local(car.body.pose.origin).z;
+        vehicle::DriverInput keys;
+        keys.throttle = throttle;
+        keys.brake = braked;
+        for (int i = 0; i < static_cast<int>(seconds * 120.0); ++i) {
+            stand(car, rig);
+            rig.tick(hold);
+            car.control(keys, kStep);
+        }
+        return rig.trailer.body.pose.to_local(car.body.pose.origin).z - from;
+    };
+    // Somebody up against it takes its footing away, but not with a foot down.
+    const auto grip = [&](double throttle, double braked, double alone) {
+        vehicle::DriverInput keys;
+        keys.throttle = throttle;
+        keys.brake = braked;
+        Chassis tyres = car.chassis;
+        tyres.set_input(keys);
+        tyres.left_alone_for = alone;
+        return land_on_trailer(tyres, 0, car.body.pose, rig.state().trailer).ground.grip.mu;
+    };
+    const double steel = grip(0.0, 1.0, 60.0);
+    check(grip(0.0, 1.0, 0.0) < steel * 0.5 && grip(0.0, 1.0, 5.0) == steel && grip(1.0, 0.0, 0.0) > steel, "nobody can shove anybody on the deck");
+    Pose beside = car.body.pose;
+    beside.origin += beside.back * (car.setup.lower.size.z + 0.02);
+    check(touching(car.body.pose, beside), "nose to tail isn't touching");
+    SeenCar behind{beside, {}};
+    behind.shove = 5000.0;
+    check(shoved(car.body.pose, behind).force.dot(car.body.pose.right) > 4900.0, "a shove doesn't reach the car ahead");
+    check(shoved(beside, {car.body.pose, {}, -1, true, true, 5000.0}).force.length() == 0.0, "a car shoves the one behind it");
+    beside.origin += beside.back * 0.5;
+    behind.pose = beside;
+    check(!touching(car.body.pose, beside) && shoved(car.body.pose, behind).force.length() == 0.0, "half a metre apart is touching");
+
+    const double held = drive(0.0, 1.0, 2.0);
+    drive(0.0, 0.0, 0.3);
+    const double back = drive(0.0, 1.0, 1.5);
+    drive(1.0, 0.0, 0.8);
+    const double ahead = drive(0.6, 0.0, 0.6);
+    const double stopped = drive(0.0, 1.0, 1.5);
+    std::printf("a player on the deck: %.2f m while braking, %.2f m back, %.2f m ahead, %.2f m to stop\n", held, back, -ahead, -stopped);
+    check(std::abs(held) < 0.1, "a player's car doesn't stay when it brakes");
+    check(back > 0.8, "a player can't back up on the deck");
+    check(ahead < -0.8, "a player can't drive forward again");
+    check(std::abs(stopped) < 3.0 && car.chassis.sim().telemetry().gear > 0 && std::abs(car.chassis.ground_speed()) < 0.1, "braking from a roll backs it up");
 }
 
 void test_tows(vehicle::Paving paving, const char* name) {

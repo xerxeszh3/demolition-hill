@@ -53,6 +53,13 @@ class Chassis {
 public:
     explicit Chassis(const vehicle::VehicleParams& params = {}) : params_(params), sim_(params) {}
 
+    // On the trailer braking doesn't select reverse, or it would back a car off
+    // that only wants to stay. With this, pressing the brake once more does,
+    // from a standstill: for players, who may want another run at somebody.
+    bool backs_up_aboard = false;
+    // Seconds since another car last touched this one, for land_on_trailer.
+    double left_alone_for = 1e9;
+
     void set_input(const vehicle::DriverInput& input) { input_ = input; }
     ChassisForces step(double dt, const BodyState& body, const std::array<WheelHit, vehicle::kWheelCount>& hits);
     void reset();
@@ -62,6 +69,8 @@ public:
     const vehicle::VehicleSim& sim() const { return sim_; }
     const std::array<WheelHit, vehicle::kWheelCount>& hits() const { return hits_; }
     double ground_speed() const { return ground_speed_; }  // m/s over the ground, + ahead
+    double steering() const { return input_.steer; }  // -1..1, + right
+    bool foot_down() const { return input_.throttle > 0.3 && input_.brake < 0.1; }
     double spin_angle(int wheel) const { return spin_[static_cast<std::size_t>(wheel)]; }
 
     // Lets wheel `wheel` down its travel onto the plane through `ground_point`
@@ -87,6 +96,8 @@ private:
     std::array<vehicle::GroundSample, vehicle::kWheelCount> last_ground_{};
     std::array<double, vehicle::kWheelCount> spin_{};
     double ground_speed_ = 0.0;
+    bool braked_ = false;
+    bool may_back_up_ = false;
 };
 
 }  // namespace dh::port
