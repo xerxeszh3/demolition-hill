@@ -39,7 +39,7 @@ namespace
 		TEXT("key Up"), TEXT("key Right"), TEXT("wait 0.2"), TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is paving 2"), TEXT("is day 0"), TEXT("shot 06-snow"),
 		TEXT("key Down"), TEXT("key Right"), TEXT("is game 1"), TEXT("is row 6"), TEXT("wait 0.3"),
 		TEXT("key Down"), TEXT("is row 7"), TEXT("key Right"), TEXT("is laps 10"), TEXT("key Left"), TEXT("key Left"), TEXT("is laps 3"), TEXT("shot 06-laps"), TEXT("click 7 0.96"), TEXT("is laps 5"),
-		TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Escape"), TEXT("is row 10"), TEXT("click 6 0.96"), TEXT("is game 2"), TEXT("is row 6"), TEXT("shot 06-eight"), TEXT("click 6 0.96"), TEXT("is game 0"), TEXT("is row 6"),
+		TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Escape"), TEXT("is row 10"), TEXT("click 6 0.96"), TEXT("is game 2"), TEXT("is row 6"), TEXT("shot 06-eight"), TEXT("click 6 0.96"), TEXT("is game 3"), TEXT("is row 6"), TEXT("wait 0.3"), TEXT("shot 06-derby"), TEXT("click 6 0.96"), TEXT("is game 0"), TEXT("is row 6"),
 		TEXT("key Down"), TEXT("key Left"), TEXT("is bots 6"),
 		TEXT("key Down"), TEXT("is rough 1"), TEXT("key Right"), TEXT("is rough 2"), TEXT("wait 0.3"), TEXT("shot 06-mean"), TEXT("key Right"), TEXT("is rough 0"), TEXT("key Right"), TEXT("is rough 1"), TEXT("is row 8"),
 		TEXT("key Down"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Left"), TEXT("is volume 75"), TEXT("wait 0.5"), TEXT("shot 07-settings"),
@@ -74,6 +74,11 @@ namespace
 		TEXT("key Escape"), TEXT("is page -"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 0.5"), TEXT("is page -"), TEXT("is held 1"), TEXT("wait 4"), TEXT("is held 0"),
 		TEXT("key Escape"), TEXT("wait 0.3"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 8"), TEXT("is menu 1"), TEXT("is page LOBBY"), TEXT("is people 1"), TEXT("is row 0"),
 		TEXT("key Up"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is online 0"), TEXT("key Escape"), TEXT("is page DEMO HILL"), TEXT("is row 1"),
+		// a derby: started, started over and left
+		TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 6"), TEXT("key Right"), TEXT("is game 3"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("is row 0"), TEXT("key Enter"),
+		TEXT("wait 8"), TEXT("until held 0"), TEXT("wait 1"), TEXT("is menu 0"), TEXT("is cars 7"), TEXT("is running 7"), TEXT("is timed 1"), TEXT("wait 3"), TEXT("shot 25-derby"),
+		TEXT("key Enter"), TEXT("wait 0.4"), TEXT("is held 0"), TEXT("key Enter"), TEXT("wait 0.5"), TEXT("is held 1"), TEXT("is timed 0"), TEXT("wait 4"), TEXT("is held 0"), TEXT("is timed 1"),
+		TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page PAUSED"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 8"), TEXT("is menu 1"), TEXT("is game 3"),
 	};
 	const TCHAR* const HostScript[] = {
 		TEXT("wait 7"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("until people 2"), TEXT("wait 1"), TEXT("is row 0"), TEXT("shot 1-lobby"), TEXT("key Enter"),
@@ -140,6 +145,8 @@ FString ADHGameMode::TestValue(const FString& Of) const
 		: Of == TEXT("rough") ? It.Rough
 		: Of == TEXT("cars") ? Cars.Num()
 		: Of == TEXT("laps") ? It.Laps
+		: Of == TEXT("running") ? Derby().running()
+		: Of == TEXT("timed") ? Derby().time() > 0.0
 		: Of == TEXT("places") ? int32(Standings().size())
 		: Of == TEXT("volume") ? FMath::RoundToInt(Settings->Volume * 100.0f)
 		: Of == TEXT("crowd") ? FMath::RoundToInt(Settings->Crowd * 100.0f)

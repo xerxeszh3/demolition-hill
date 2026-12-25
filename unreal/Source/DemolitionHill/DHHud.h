@@ -29,6 +29,8 @@ private:
 	void Announce(const FString& Text, const FLinearColor& Color, float Down, float Scale);
 	void DrawHill(const ADHCar& Car, const ADHGameMode& Mode);
 	void DrawOthers(const ADHCar& Car, const ADHGameMode& Mode);
+	/** Who's still running, how long until you must have hit somebody, and in the end how everybody did. */
+	void DrawDerby(const ADHCar& Car, const ADHGameMode& Mode);
 	void DrawRace(const ADHCar& Car, const ADHGameMode& Mode);
 	/** Who came where, with those still on their way at the bottom. */
 	void DrawResults(const std::vector<dh::port::Standing>& All, const ADHCar& Car, const ADHGameMode& Mode);

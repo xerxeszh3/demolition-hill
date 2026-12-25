@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "DHHud.h"
 
+#include <algorithm>
+
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -21,6 +23,12 @@ namespace
 		const int32 Hundredths = FMath::RoundToInt32(Seconds * 100.0);
 		return Hundredths < 6000 ? FString::Printf(TEXT("%d.%02d"), Hundredths / 100, Hundredths % 100)
 			: FString::Printf(TEXT("%d:%02d.%02d"), Hundredths / 6000, Hundredths / 100 % 60, Hundredths % 100);
+	}
+	/** 4:05 */
+	FString Minutes(double Seconds)
+	{
+		const int32 Whole = FMath::FloorToInt32(Seconds);
+		return FString::Printf(TEXT("%d:%02d"), Whole / 60, Whole % 60);
 	}
 	FString Nth(int32 Place)
 	{
@@ -198,6 +206,79 @@ void ADHHud::DrawRace(const ADHCar& Car, const ADHGameMode& Mode)
 	}
 }
 
+void ADHHud::DrawDerby(const ADHCar& Car, const ADHGameMode& Mode)
+{
+	const dh::port::DerbyRound Now = Mode.Derby();
+	const int32 Me = Mode.Everyone().IndexOfByPredicate([&Car](const ADHCar* Each) { return Each == &Car; });
+	const int32 Count = int32(Now.cars().size());
+	if (Me == INDEX_NONE || Me >= Count)
+	{
+		return;
+	}
+	const float One = Unit();
+	UFont* Font = GEngine->GetLargeFont();
+	if (Now.finished() || Now.out(Me))
+	{
+		const std::vector<int> Order = Now.order();
+		const int32 Place = int32(std::find(Order.begin(), Order.end(), Me) - Order.begin()) + 1;
+		const bool bWon = Now.finished() && Place == 1 && Count > 1;
+		Announce(bWon ? FString(TEXT("Last car running: you win!")) : Now.cars()[Me].idle ? FString(TEXT("Out: you went too long without a hit"))
+			: Now.finished() ? TEXT("You came ") + Nth(Place) : FString(TEXT("Engine's dead: you're out")), bWon ? Amber : Alarm, 0.08f, 4.0f);
+
+		const float Row = 38.0f * One;
+		const float Wide = 900.0f * One;
+		const float Left = (Canvas->ClipX - Wide) * 0.5f;
+		const float Top = Canvas->ClipY * 0.2f;
+		const float Size = 1.5f * One;
+		const auto Right = [&](const FString& Text, const FLinearColor& Color, float Edge, float Down) {
+			float W = 0.0f, H = 0.0f;
+			GetTextSize(Text, W, H, Font, Size);
+			DrawText(Text, Color, Left + Edge * One - W, Down, Font, Size);
+		};
+		DrawRect(FLinearColor(0.006f, 0.006f, 0.008f, 0.8f), Left, Top - 12.0f * One, Wide, Row * float(Count + 1) + 24.0f * One);
+		const FLinearColor Grey(0.6f, 0.6f, 0.6f);
+		Right(TEXT("Hits"), Grey, 620.0f, Top);
+		Right(TEXT("Lasted"), Grey, 870.0f, Top);
+		for (int32 i = 0; i < Count; ++i)
+		{
+			const dh::port::DerbyRound::Car& Its = Now.cars()[Order[i]];
+			const bool bIn = Its.went == 0;
+			const FLinearColor Color = Order[i] == Me ? Amber : bIn ? FLinearColor::White : Grey;
+			const float Down = Top + Row * float(i + 1);
+			Right(bIn && !Now.finished() ? FString(TEXT("-")) : FString::FromInt(i + 1), Color, 70.0f, Down);
+			DrawText(Mode.Everyone()[Order[i]]->Title + (Its.idle ? TEXT(" (hid)") : TEXT("")), Color, Left + 110.0f * One, Down, Font, Size);
+			Right(FString::FromInt(Its.hits), Color, 620.0f, Down);
+			Right(bIn && !Now.finished() ? FString(TEXT("still running")) : Minutes(Its.lasted), Color, 870.0f, Down);
+		}
+		const FString Next = !Now.finished() ? FString(Mode.Online() ? TEXT("You're in again when the last one's left") : TEXT("Enter for another derby, or see how this one ends"))
+			: !Mode.Online() ? FString(TEXT("Enter for another derby, Esc for the menu"))
+			: (Mode.IsGuest() ? TEXT("The host starts the next derby    ") : TEXT("Enter for another derby    ")) + Mode.Score();
+		Announce(Next, FLinearColor::White, 0.93f, 1.8f);
+		return;
+	}
+	const FDHCarStatus Mine = Car.Status();
+	DrawText(FString::Printf(TEXT("%d of %d still running"), Now.running(), Count), FLinearColor::White, 40.0f * One, 40.0f * One, Font, 2.4f * One);
+	DrawText(FString::Printf(TEXT("%s   %d %s"), *Minutes(Now.time()), Now.cars()[Me].hits, Now.cars()[Me].hits == 1 ? TEXT("hit") : TEXT("hits")), FLinearColor(0.8f, 0.8f, 0.8f), 40.0f * One, 92.0f * One, Font, 1.6f * One);
+	if (Mine.HeldFor > 0.0)
+	{
+		Announce(TEXT("Last car running wins! A minute without a hit and you're out"), FLinearColor::White, 0.2f, 2.0f);
+	}
+	else if (Mode.RestartArmed() > 0.0f)
+	{
+		Announce(TEXT("Enter again to start over"), FLinearColor::White, 0.3f, 2.0f);
+	}
+	else if (Now.warned(Me))
+	{
+		const double Left = Now.left(Me);
+		Announce(FString::Printf(TEXT("Hit somebody! Out in %d s"), FMath::CeilToInt32(Left)), Alarm, 0.2f, 3.2f);
+		const float Wide = 520.0f * One;
+		const float X = (Canvas->ClipX - Wide) * 0.5f;
+		const float Y = Canvas->ClipY * 0.2f + 74.0f * One;
+		DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.5f), X, Y, Wide, 14.0f * One);
+		DrawRect(Alarm, X + 2.0f * One, Y + 2.0f * One, (Wide - 4.0f * One) * float(Left / dh::port::DerbyRound::kWarning), 10.0f * One);
+	}
+}
+
 /** Whose car is whose, and how good the line is. */
 void ADHHud::DrawOthers(const ADHCar& Car, const ADHGameMode& Mode)
 {
@@ -245,7 +326,11 @@ void ADHHud::DrawHUD()
 	const FDHCarStatus Now = Car->Status();
 	const FString Gear = Now.Gear < 0 ? TEXT("R") : FString::FromInt(Now.Gear);
 	FString Text = FString::Printf(TEXT("%.0f km/h   %s   %.0f rpm\n"), FMath::Abs(Now.Speed) * 3.6, *Gear, Now.Rpm);
-	if (Mode->Laps() == 0)
+	if (Mode->InDerby())
+	{
+		Text += FString::Printf(TEXT("Engine %.0f%%"), Now.Engine * 100.0);
+	}
+	else if (Mode->Laps() == 0)
 	{
 		Text += FString::Printf(TEXT("Lap %d   %.1f s"), Now.Laps + 1, Now.CurrentLap);
 	}
@@ -257,11 +342,11 @@ void ADHHud::DrawHUD()
 	{
 		Text += TEXT("Finished");
 	}
-	if (Now.Laps > 0)
+	if (Now.Laps > 0 && !Mode->InDerby())
 	{
 		Text += FString::Printf(TEXT("   last %.2f s"), Now.LastLap);
 	}
-	if (Now.Engine < 0.995)
+	if (Now.Engine < 0.995 && !Mode->InDerby())
 	{
 		Text += FString::Printf(TEXT("   engine %.0f%%"), Now.Engine * 100.0);
 	}
@@ -274,6 +359,10 @@ void ADHHud::DrawHUD()
 	if (Mode->OnTheHill())
 	{
 		DrawHill(*Car, *Mode);
+	}
+	else if (Mode->InDerby())
+	{
+		DrawDerby(*Car, *Mode);
 	}
 	else if (Mode->Laps() > 0)
 	{
@@ -295,7 +384,7 @@ void ADHHud::DrawHUD()
 	{
 		Announce(TEXT("GO"), Amber, 0.28f, 7.0f);
 	}
-	else if (Now.bAstray && !Mode->OnTheHill())
+	else if (Now.bAstray && !Mode->OnTheHill() && !Mode->InDerby())
 	{
 		Announce(TEXT("Straight on at the crossing! R puts you back"), Alarm, 0.3f, 2.5f);
 	}

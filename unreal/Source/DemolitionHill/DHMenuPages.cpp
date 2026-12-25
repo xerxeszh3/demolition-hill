@@ -140,15 +140,15 @@ void ADHGameMode::AddPlanRows(FDHMenuPage& Page, TFunction<FDHMenuPage()> Again)
 		It.bDay = !It.bDay;
 		Reload();
 	}));
-	Page.Rows.Add(Choice(TEXT("Game"), TEXT("King of the hill: catch the trailer, drive up its ramp and stay there for a lap. Race: be the first to have gone round often enough. Figure 8: the same, on a track that crosses itself: look both ways."), [&It] {
-		const TCHAR* Names[] = {TEXT("King of the hill"), TEXT("Race"), TEXT("Figure 8")};
+	Page.Rows.Add(Choice(TEXT("Game"), TEXT("King of the hill: catch the trailer, drive up its ramp and stay there for a lap. Race: be the first to have gone round often enough. Figure 8: the same, on a track that crosses itself: look both ways. Demo derby: run into everybody, and be the last one running. A minute without a hit and you're out."), [&It] {
+		const TCHAR* Names[] = {TEXT("King of the hill"), TEXT("Race"), TEXT("Figure 8"), TEXT("Demo derby")};
 		return FString(Names[It.Game]);
 	}, [this, &It, Again](int32 By) {
 		It.Game = Around(It.Game, By, int32(EDHGame::Count));
 		Session->Remember();
 		Menu->Show(Again(), Menu->Row());  // with the laps or without
 	}));
-	if (!It.Hill())
+	if (It.Racing())
 	{
 		Page.Rows.Add(Choice(TEXT("Laps"), TEXT("Whoever has done them first wins. The others are home when they next cross the line."), [&It] { return FString::FromInt(It.Laps); }, [this, &It](int32 By) {
 			static const int32 Steps[] = {1, 3, 5, 10, 15, 25, 50};
@@ -165,7 +165,7 @@ void ADHGameMode::AddPlanRows(FDHMenuPage& Page, TFunction<FDHMenuPage()> Again)
 		It.Bots = Around(It.Bots, By, FDHChoices::MostBots + 1);
 		Session->Remember();
 	}));
-	Page.Rows.Add(Choice(TEXT("They drive"), TEXT("Politely: they keep off you, and give way where the 8 crosses. Rough: they lean on you, shove now and then, and mostly just go. Mean: they come for you."), [&It] {
+	Page.Rows.Add(Choice(TEXT("They drive"), TEXT("Politely: they keep off you, and give way where the 8 crosses. Rough: they lean on you, shove now and then, and mostly just go. Mean: they come for you. In a derby they all ram each other, and this is how hard."), [&It] {
 		const TCHAR* Names[] = {TEXT("Politely"), TEXT("Rough"), TEXT("Mean")};
 		return FString(Names[It.Rough]);
 	}, [this, &It](int32 By) {
@@ -278,7 +278,7 @@ FDHMenuPage ADHGameMode::LobbyPage()
 		const dh::port::Plan& Plan = Guest->plan();
 		const TCHAR* Pavings[] = {TEXT("clay"), TEXT("asphalt"), TEXT("snow")};
 		Page.Text.Add(TEXT("#Next round"));
-		Page.Text.Add(FString::Printf(TEXT("%s on %s, %s, %d bots"), Plan.hill ? TEXT("King of the hill") : *FString::Printf(TEXT("%s over %d %s"), Plan.eight ? TEXT("Figure 8") : TEXT("Race"), Plan.laps, Plan.laps == 1 ? TEXT("lap") : TEXT("laps")), Pavings[Plan.paving], Plan.day ? TEXT("late afternoon") : TEXT("at night"), Plan.bots));
+		Page.Text.Add(FString::Printf(TEXT("%s on %s, %s, %d bots"), Plan.hill ? TEXT("King of the hill") : Plan.derby ? TEXT("Demo derby") : *FString::Printf(TEXT("%s over %d %s"), Plan.eight ? TEXT("Figure 8") : TEXT("Race"), Plan.laps, Plan.laps == 1 ? TEXT("lap") : TEXT("laps")), Pavings[Plan.paving], Plan.day ? TEXT("late afternoon") : TEXT("at night"), Plan.bots));
 	}
 	AddCarRows(Page);
 	if (Host)

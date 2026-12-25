@@ -25,6 +25,8 @@ namespace
 {
 	constexpr int32 LookFloats = 6;
 	constexpr int32 TowerCount = 8;
+	constexpr double ArenaTowers[] = {0.12, 0.5, 0.88};  // of the way round each of its turns: the stands fill its sides
+	constexpr double ArenaStand = 36.0;  // m
 	constexpr double TowerHeight = 18.2;
 	constexpr double FenceHeight = 2.8;
 	constexpr double FencePostSpacing = 3.0;
@@ -113,8 +115,11 @@ void ADHFair::Build(const ADHTrack* Track, bool bNight)
 	BuildBooths();
 	BuildFerrisWheel();
 	BuildParking();
-	BuildTyresAndBales();
-	BuildGantry();
+	if (!Oval.arena)
+	{
+		BuildTyresAndBales();
+		BuildGantry();
+	}
 	Commit(Boxes, TEXT("Cube"), TEXT("M_Props"), RootComponent);
 	Commit(Pipes, TEXT("Cylinder"), TEXT("M_Props"), RootComponent);
 	Commit(Balls, TEXT("Sphere"), TEXT("M_Props"), RootComponent, true, true);
@@ -178,11 +183,13 @@ void ADHFair::BuildTowers()
 {
 	const double Outside = Oval.track_width * 0.5 + 7.0;
 	const std::vector<dh::port::OvalTrack::Loop> Loops = Oval.loops(Oval.track_width * 0.5);
-	const int32 Each = TowerCount / int32(Loops.size());
-	for (int32 i = 0; i < TowerCount; ++i)
+	const int32 Count = Oval.arena ? 2 * UE_ARRAY_COUNT(ArenaTowers) : TowerCount;
+	const int32 Each = Count / int32(Loops.size());
+	for (int32 i = 0; i < Count; ++i)
 	{
 		const dh::port::OvalTrack::Loop& Loop = Loops[i / Each];
-		const double Along = Loop.from + (Loop.to - Loop.from) * (i % Each + 0.5) / Each;
+		const double Along = !Oval.arena ? Loop.from + (Loop.to - Loop.from) * (i % Each + 0.5) / Each
+			: (i / 3) * Oval.lap_length() * 0.5 + Oval.straight_length + Oval.turn_length() * ArenaTowers[i % 3];
 		const Vec3 Base = Oval.point_at(Along, Outside * Loop.side);
 		const Pose Tower = Facing(Base, Oval.point_at(Along) - Base);
 		const FLinearColor Mast(0.3f, 0.3f, 0.32f);
@@ -282,11 +289,18 @@ void ADHFair::BuildStringLights()
 
 void ADHFair::BuildGrandstand()
 {
-	// Along the back straight, outside the wall; on the eight, looking into the crossing.
-	const double Length = Oval.straight_length * 0.7;
+	// Along the back straight, outside the wall; on the eight, looking into the
+	// crossing. The arena has one on either side.
+	BuildGrandstand(Facing({-Oval.turn_radius, 0.0, 0.0}, Back), Oval.arena ? ArenaStand : Oval.straight_length * 0.7, 99);
+	if (Oval.arena)
+	{
+		BuildGrandstand(Facing({Oval.turn_radius, 0.0, 0.0}, -Back), ArenaStand, 98);
+	}
+}
+
+void ADHFair::BuildGrandstand(const Pose& Stand, double Length, int32 Seed)
+{
 	const double First = Oval.track_width * 0.5 + 3.0;
-	// x away from the track, -z the way the cars go.
-	const Pose Stand = Facing({-Oval.turn_radius, 0.0, 0.0}, Back);
 	for (int32 Tier = 0; Tier < Tiers; ++Tier)
 	{
 		const double Seat = SeatHeight(Tier);
@@ -308,7 +322,7 @@ void ADHFair::BuildGrandstand()
 		Boxes.Add(Place(In(Stand, {First + Tiers * TierDepth + 0.3, RoofHeight * 0.5, At}), {0.18, RoofHeight, 0.18}), FLinearColor(0.3f, 0.3f, 0.32f), 0.6f, 0.5f);
 	}
 	// Work lights under the roof's front edge, turned on the seats.
-	constexpr int32 Lights = 5;
+	const int32 Lights = Oval.arena ? 3 : 5;
 	for (int32 i = 0; i < Lights; ++i)
 	{
 		const double At = ((i + 0.5) / Lights - 0.5) * Length;
@@ -316,17 +330,17 @@ void ADHFair::BuildGrandstand()
 		Boxes.Add(Place(Tube, {0.14, 0.08, 2.4}), FLinearColor(1.0f, 0.86f, 0.68f), 0.3f, 0.0f, bLit ? 10.0f : 0.0f);
 		AddSpot(Tube.origin - Up * 0.15, Stand.to_world({First + 4.5, 1.2, At}), FLinearColor(1.0f, 0.82f, 0.6f), 130.0f, 18.0f, 72.0f, false);
 	}
-	SeatCrowd(Stand, First, Length);
+	SeatCrowd(Stand, First, Length, Seed);
 }
 
-void ADHFair::SeatCrowd(const Pose& Stand, double First, double Length)
+void ADHFair::SeatCrowd(const Pose& Stand, double First, double Length, int32 Seed)
 {
 	// Night-out clothes: denim, black, greys, whites, reds, olive, tan.
 	const FLinearColor Clothes[] = {{0.05f, 0.09f, 0.2f}, {0.02f, 0.02f, 0.025f}, {0.12f, 0.12f, 0.13f}, {0.5f, 0.49f, 0.45f}, {0.3f, 0.03f, 0.025f},
 		{0.08f, 0.1f, 0.04f}, {0.25f, 0.18f, 0.1f}, {0.06f, 0.14f, 0.25f}, {0.35f, 0.28f, 0.05f}};
 	const FLinearColor Skins[] = {{0.56f, 0.34f, 0.24f}, {0.45f, 0.26f, 0.17f}, {0.27f, 0.14f, 0.08f}, {0.12f, 0.06f, 0.035f}};
 	const FLinearColor Hair[] = {{0.02f, 0.013f, 0.008f}, {0.09f, 0.045f, 0.02f}, {0.3f, 0.2f, 0.09f}, {0.25f, 0.24f, 0.23f}, {0.4f, 0.03f, 0.02f}};
-	FRandomStream Dice(99);
+	FRandomStream Dice(Seed);
 	const auto Pick = [&Dice](const auto& From) { return From[Dice.RandRange(0, UE_ARRAY_COUNT(From) - 1)]; };
 	const int32 PerRow = FMath::FloorToInt(Length / 0.62);
 	for (int32 Tier = 0; Tier < Tiers; ++Tier)
@@ -379,7 +393,7 @@ void ADHFair::BuildBooths()
 	for (int32 i = 0; i < Count; ++i)
 	{
 		const double Along = TurnStart + UE_DOUBLE_PI * Oval.turn_radius * (i + 0.5) / Count;
-		const Vec3 At = Oval.point_at(Along, Oval.track_width * 0.5 + 9.0);
+		const Vec3 At = Oval.point_at(Along, Oval.track_width * 0.5 + (Oval.arena ? 14.0 : 9.0));  // behind the arena's light towers
 		const Pose Booth = Facing(At, Oval.point_at(Along) - At);
 		Planks.Add(Place(In(Booth, {0.0, 1.3, 0.0}), {4.0, 2.6, 3.0}), FLinearColor::White);
 		Boxes.Add(Place(In(Booth, {0.0, 1.65, -1.5}), {3.2, 1.0, 0.04}), FLinearColor(1.0f, 0.62f, 0.3f), 0.5f, 0.0f, bLit ? 1.6f : 0.05f);
@@ -495,7 +509,7 @@ void ADHFair::BuildParking()
 	TArray<FTransform> Bodies[UE_ARRAY_COUNT(Styles)][PaintCount];
 	TArray<FTransform> Wheels;
 	FRandomStream Dice(2024);
-	const double Out = Oval.turn_radius + Oval.track_width * 0.5 + 14.0;
+	const double Out = Oval.turn_radius + Oval.track_width * 0.5 + (Oval.arena ? 22.0 : 14.0);  // the arena has a stand on this side too
 	for (int32 Row = 0; Row < 4; ++Row)
 	{
 		for (int32 i = 0; i < 22; ++i)

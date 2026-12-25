@@ -153,7 +153,6 @@ void ADHSpray::Tick(float DeltaSeconds)
 
 void ADHSpray::MarkTrack()
 {
-	const dh::port::OvalTrack& Oval = Track->Shape();
 	for (int32 i = 0; i < int32(Seen.size()); ++i)
 	{
 		for (int32 w = 0; w < dh::vehicle::kWheelCount; ++w)
@@ -166,7 +165,7 @@ void ADHSpray::MarkTrack()
 				Last.bDown = false;
 				continue;
 			}
-			const dh::port::TrackCoords Here = Oval.coords(Wheel.at);
+			const dh::port::TrackCoords Here = Track->Spot(Wheel.at);
 			const double Along = Here.along - Last.At.along;
 			const double Moved = FMath::Square(Along) + FMath::Square(Here.lateral - Last.At.lateral);
 			// More than a few metres is a reset or the start line.

@@ -86,41 +86,6 @@ struct TestRig {
     }
 };
 
-// The track's walls: a corner of the car that's beyond one is stopped there,
-// scrapes along it and is eased back. Hardly any bounce, like concrete.
-void meet_walls(TestCar& car) {
-    constexpr double kNose = 2.5, kSide = 0.95;  // m from the car's middle
-    constexpr double kScrape = 0.4;              // friction
-    const double half = car.track->track_width * 0.5;
-    for (const Vec3& corner : {Vec3{-kSide, 0.0, -kNose}, Vec3{kSide, 0.0, -kNose}, Vec3{-kSide, 0.0, kNose}, Vec3{kSide, 0.0, kNose}}) {
-        const Vec3 at = car.body.pose.to_world(corner);
-        const TrackCoords here = car.track->coords(at);
-        const double beyond = std::abs(here.lateral) - half;
-        if (beyond <= 0.0) {
-            continue;
-        }
-        const Vec3 out = car.track->pose_at(here.along).right * (here.lateral > 0.0 ? 1.0 : -1.0);
-        const Vec3 arm = at - car.body.center_of_mass;
-        const auto give = [&](const Vec3& way) { return 1.0 / car.setup.mass + car.turned_by(arm.cross(way)).cross(arm).dot(way); };
-        const auto knock = [&](const Vec3& by) {
-            car.body.linear_velocity += by * (1.0 / car.setup.mass);
-            car.body.angular_velocity += car.turned_by(arm.cross(by));
-        };
-        const Vec3 v = car.body.velocity_at(at);
-        const double stop = (v.dot(out) + std::min(beyond * 4.0, 2.0)) / give(out);
-        if (stop <= 0.0) {
-            continue;  // on its way back already
-        }
-        knock(out * -stop);
-        const Vec3 along = v - out * v.dot(out);
-        const double slide = along.length();
-        if (slide > 0.01) {
-            const Vec3 way = along * (1.0 / slide);
-            knock(way * -std::min(kScrape * stop, slide / give(way)));
-        }
-    }
-}
-
 // One car's wheels on the track or the trailer, whichever holds it higher.
 int stand(TestCar& car, TestRig& rig) {
     car.find_ground();

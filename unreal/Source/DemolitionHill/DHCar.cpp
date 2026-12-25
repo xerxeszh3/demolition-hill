@@ -36,6 +36,10 @@ dh::port::Pose FDHField::Start(const dh::port::OvalTrack& Oval, int32 Index) con
 {
 	const int32 Count = Actors.Num();
 	const int32 Slot = Index < Humans ? Count - 1 - Index : Index - Humans;
+	if (bDerby)
+	{
+		return dh::port::derby_slot(Oval, Slot, Count);
+	}
 	const dh::port::TrackCoords At = Trailer ? dh::port::hill_slot(Oval, Slot, Count) : dh::port::grid_slot(Oval, Slot, Count);
 	dh::port::Pose Pose = Oval.pose_at(At.along, At.lateral);
 	Pose.origin += Pose.up * RideHeight;
@@ -61,6 +65,7 @@ void FDHField::StartRace(const dh::port::OvalTrack& Oval)
 	FScopeLock Hold(&Lock);
 	Cars = All;
 	Race.start(Actors.Num(), Laps, Oval.lap_length());
+	Derby.start(Actors.Num());
 	++Rounds;
 }
 
@@ -142,6 +147,8 @@ void ADHCar::Join(const TSharedRef<FDHField>& Race, int32 Index)
 	Field = Race;
 	FieldIndex = Index;
 	BodyIndex = Index == INDEX_NONE ? Race->TruckBody() : Index;
+	Rammer = dh::port::DerbyDriver(Race->Seed * 7919u + uint32(Index + 1) * 104729u);
+	Rammer.humans = Race->Humans;
 	Shared.HeldFor = FDHField::Countdown;
 	Shared.bWaiting = Race->bWaiting;
 }
@@ -157,6 +164,7 @@ void ADHCar::SetRough(double Rough)
 {
 	Racer.rough = Rough;
 	Hunter.rough = Rough;
+	Rammer.rough = Rough;
 }
 
 void ADHCar::SetHunter(double Aggression, double Side, double Lane)
@@ -221,7 +229,7 @@ void ADHCar::PutBack()
 	}
 	if (!Body->State().alive())
 	{
-		if (Field && Field->Trailer)
+		if (Field && (Field->Trailer || Field->bDerby))
 		{
 			return;  // out until the next round
 		}
@@ -233,6 +241,30 @@ void ADHCar::PutBack()
 void ADHCar::Repair()
 {
 	Body->Repair();
+}
+
+void ADHCar::Stop()
+{
+	Body->Stop();
+}
+
+void ADHCar::CountHits()
+{
+	const std::vector<dh::port::Impact>& Felt = Body->State().impacts();
+	if (std::none_of(Felt.begin(), Felt.end(), [](const dh::port::Impact& It) { return It.impulse > dh::port::DerbyRound::kHit; }))
+	{
+		return;
+	}
+	FScopeLock Hold(&Field->Lock);
+	const Vec3 Here = Field->Cars[FieldIndex].pose.origin;
+	for (const dh::port::SeenCar& Other : Field->Cars)
+	{
+		if (Other.id != FieldIndex && Other.alive && (Other.pose.origin - Here).length() < dh::port::DerbyRound::kReach)
+		{
+			Field->Derby.note_hit(FieldIndex);
+			return;
+		}
+	}
 }
 
 void ADHCar::Steer(const dh::vehicle::DriverInput& Input)
@@ -276,6 +308,10 @@ void ADHCar::Wear(float DeltaSeconds, const dh::port::SprayCar& Now, dh::port::S
 			News.push_back({0, Impact, Body->Repairs(), State.all_health()});
 		}
 	}
+	if (Field && Field->bDerby && !Field->bGuest)
+	{
+		CountHits();
+	}
 	PiecesOff += int32(State.broken_off().size());
 	GlassBroken.insert(GlassBroken.end(), Body->GlassBroken().begin(), Body->GlassBroken().end());
 	bDragging |= !State.dragging().empty();
@@ -294,6 +330,10 @@ void ADHCar::BeginPlay()
 	if (Field && Field->bGuest)
 	{
 		Body->Follow();
+	}
+	if (Field)
+	{
+		Body->SetFrailty(Field->Frailty);
 	}
 	if (bPainted)
 	{
@@ -319,6 +359,7 @@ void ADHCar::Place(const dh::port::Pose& To, bool bNewRound)
 	Foot = {};
 	Racer.was_reset();
 	Hunter.was_reset();
+	Rammer.was_reset();
 	if (Who == EDHDriver::Truck)
 	{
 		if (bNewRound)
@@ -339,6 +380,7 @@ void ADHCar::Correct(const dh::port::GuestView::Fix& Fix)
 		Foot = {};
 		Racer.was_reset();
 		Hunter.was_reset();
+		Rammer.was_reset();
 	}
 }
 
@@ -411,6 +453,14 @@ bool ADHCar::Drive(const dh::port::BodyState& State, bool bAboard, double DeltaT
 		}
 		Raw = Hunter.update(Oval, Chassis, State, Others, Rig, bAboard, Cue, DeltaTime);
 		return Hunter.direct();
+	}
+	else if (Who == EDHDriver::Racer && Field->bDerby)
+	{
+		{
+			FScopeLock Hold(&Field->Lock);
+			Rammer.left = Field->Derby.left(FieldIndex);
+		}
+		Raw = Rammer.update(Oval, Chassis, State, Others, DeltaTime);
 	}
 	else if (Who == EDHDriver::Racer)
 	{
@@ -489,12 +539,13 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		Chassis.sim().set_modifiers(Handling);
 		bRuns = bAlive;
 	}
-	const bool bStuck = Who == EDHDriver::Racer && bRuns && (Field && Field->Trailer ? Hunter.stuck() : Racer.stuck());
+	const bool bStuck = Who == EDHDriver::Racer && bRuns && (Field && Field->Trailer ? Hunter.stuck() : Field && Field->bDerby ? Rammer.stuck() : Racer.stuck());
 	if (bGuest && bStuck)
 	{
 		++Wanted;
 		Racer.was_reset();
 		Hunter.was_reset();
+		Rammer.was_reset();
 	}
 	else if (bWantsReset.exchange(false) || bStuck)
 	{
@@ -502,7 +553,14 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		{
 			At.along = Clock.along();  // back on its own road
 		}
-		PutBackOnTrack(At);
+		if (Field && Field->bDerby)
+		{
+			Place(dh::port::tipped_back(Oval, State.pose, Others));  // where it is, on its wheels
+		}
+		else
+		{
+			PutBackOnTrack(At);
+		}
 		FScopeLock Hold(&Lock);
 		++Shared.Resets;
 		return;
@@ -557,7 +615,7 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		Clock = {};
 	}
 	Clock.update(At.along, Oval.lap_length(), bHeld ? 0.0 : DeltaTime);
-	if (bInField && !Field->Trailer && !bGuest)
+	if (bInField && !Field->Trailer && !Field->bDerby && !bGuest)
 	{
 		// The player may have the car repaired and carry on.
 		FScopeLock Hold(&Field->Lock);
@@ -755,7 +813,11 @@ void ADHCar::MoveCamera(float DeltaSeconds)
 	}
 	const double Blend = 1.0 - FMath::Exp(-CameraSharpness * DeltaSeconds);
 	Heading = (Heading | Desired) > -0.99 ? FMath::Lerp(Heading, Desired, Blend).GetSafeNormal() : Desired;
-	const FVector Goal = Here + (Heading * -CameraDistance + FVector::UpVector * CameraHeight) * 100.0;
+	FVector Goal = Here + (Heading * -CameraDistance + FVector::UpVector * CameraHeight) * 100.0;
+	if (Oval.arena)
+	{
+		Goal = DHConvert::Position(dh::port::inside_the_wall(Oval, DHConvert::Position(Here), DHConvert::Position(Goal)));
+	}
 	const FVector From = Camera->GetComponentLocation();
 	const FVector At = FVector::Dist(From, Goal) < 3000.0 ? FMath::Lerp(From, Goal, Blend) : Goal;
 	const FVector Look = Here + (Heading * CameraAhead + FVector::UpVector * 0.8) * 100.0;

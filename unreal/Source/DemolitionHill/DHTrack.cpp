@@ -23,11 +23,13 @@ namespace
 {
 	constexpr int32 AlongSteps = 401;  // about a metre each
 	constexpr int32 AcrossSteps = 12;
+	constexpr double ArenaPacked = 0.7;  // of the way from the middle to the wall
 	constexpr double WallFoot = 0.3;
 	constexpr double EmbankmentRun = 1.4;
 	constexpr double GroundReach = 1500.0;
 	constexpr int32 MarksAcross = 1024;  // under 2 cm a pixel
 	constexpr int32 MarksAlong = 16384;  // under 2.5 cm a pixel
+	constexpr int32 MarksSquare = 4096;  // both ways, for the arena: under 2 cm a pixel
 	constexpr int32 MipsEvery = 12;      // frames; only the distance needs them
 	constexpr double GroundDrop = 0.03;  // keeps the open ground from fighting with the track on the straights
 
@@ -53,6 +55,10 @@ namespace
 		void Triangle(int32 A, int32 B, int32 C)
 		{
 			const FVector Facing = (Vertices[B] - Vertices[C]) ^ (Vertices[A] - Vertices[C]);
+			if (Facing.SizeSquared() < 1.0)
+			{
+				return;  // nothing to it: the arena's middle, where the turns' rows all meet
+			}
 			const bool bRight = (Facing | (Normals[A] + Normals[B] + Normals[C])) >= 0.0;
 			Triangles.Append({A, bRight ? B : C, bRight ? C : B});
 		}
@@ -99,11 +105,9 @@ ADHTrack::ADHTrack()
 	Walls = Part(TEXT("Walls"));
 }
 
-void ADHTrack::Build(int32 Paving, bool bEight)
+void ADHTrack::Build(const dh::port::OvalTrack& Shape)
 {
-	const auto On = static_cast<dh::vehicle::Paving>(FMath::Clamp(Paving, 0, 2));
-	Oval = bEight ? dh::port::OvalTrack::figure_eight(On) : dh::port::OvalTrack();
-	Oval.paving = On;
+	Oval = Shape;
 	BuildSurface();
 	BuildGround();
 	const double Middle = (Oval.track_width + Oval.wall_thickness) * 0.5;
@@ -115,6 +119,23 @@ void ADHTrack::Build(int32 Paving, bool bEight)
 			BuildWall(Section++, Line);
 		}
 	}
+}
+
+FVector2D ADHTrack::Extent() const
+{
+	return Oval.arena ? FVector2D(2.0 * Oval.track_width, 2.0 * Oval.track_width + Oval.straight_length) : FVector2D(Oval.track_width, Oval.lap_length());
+}
+
+dh::port::TrackCoords ADHTrack::Spot(const Vec3& At) const
+{
+	if (!Oval.arena)
+	{
+		return Oval.coords(At);
+	}
+	dh::port::TrackCoords Here;
+	Here.lateral = At.x;
+	Here.along = Extent().Y * 0.5 - At.z;
+	return Here;
 }
 
 void ADHTrack::BuildSurface()
@@ -134,9 +155,21 @@ void ADHTrack::BuildSurface()
 			const double Lateral = FMath::Lerp(-Half, Half, double(Column) / AcrossSteps);
 			const dh::port::Pose At = Oval.pose_at(Along, Lateral);
 			// Metres across from the inner wall and along the lap.
-			const int32 Index = Mesh.Add(At.origin, At.up, At.right, FVector2D(Lateral + Half, Along));
-			// The same, from the inside of the turn, where the groove is; and where there are painted lines.
-			Mesh.Grooves.Add(FVector2D(Lateral * Swing + Half, Paint));
+			int32 Index;
+			if (Oval.arena)
+			{
+				const dh::port::TrackCoords On = Spot(At.origin);
+				Index = Mesh.Add(At.origin, At.up, {1.0, 0.0, 0.0}, FVector2D(On.lateral + Extent().X * 0.5, On.along));
+				// Packed as in the oval's groove, and loose as by its wall.
+				const double Loose = FMath::Clamp((Lateral + Half - ArenaPacked * Oval.track_width) / ((1.0 - ArenaPacked) * Oval.track_width), 0.0, 1.0);
+				Mesh.Grooves.Add(FVector2D(FMath::Lerp(0.38, 0.96, Loose) * 18.0, 0.0));
+			}
+			else
+			{
+				Index = Mesh.Add(At.origin, At.up, At.right, FVector2D(Lateral + Half, Along));
+				// The same, from the inside of the turn, where the groove is; and where there are painted lines.
+				Mesh.Grooves.Add(FVector2D(Lateral * Swing + Half, Paint));
+			}
 			if (Row > 0 && Column > 0)
 			{
 				Mesh.Quad(Index - AcrossSteps - 2, Index - AcrossSteps - 1, Index - 1, Index);
@@ -150,15 +183,28 @@ void ADHTrack::BuildSurface()
 	const dh::port::TrackGround Grip = Oval.ground();
 	if (!Grip.damp.empty())
 	{
-		UTexture2D* Damp = UTexture2D::CreateTransient(Grip.damp_columns, Grip.damp_rows, PF_G8);
+		const int32 Columns = Oval.arena ? FMath::RoundToInt32(Extent().X * 4.0) : Grip.damp_columns;
+		const int32 Rows = Oval.arena ? FMath::RoundToInt32(Extent().Y * 4.0) : Grip.damp_rows;
+		UTexture2D* Damp = UTexture2D::CreateTransient(Columns, Rows, PF_G8);
 		Damp->SRGB = false;
 		Damp->AddressX = TA_Clamp;
-		Damp->AddressY = TA_Wrap;
+		Damp->AddressY = Oval.arena ? TA_Clamp : TA_Wrap;
 		FTexture2DMipMap& Mip = Damp->GetPlatformData()->Mips[0];
 		uint8* Pixels = static_cast<uint8*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
-		for (size_t i = 0; i < Grip.damp.size(); ++i)
+		for (int32 i = 0; i < Columns * Rows; ++i)
 		{
-			Pixels[i] = uint8(FMath::RoundToInt(Grip.damp[i] * 255.0f));
+			double Wet = 0.0;
+			if (Oval.arena)
+			{
+				const Vec3 There{(i % Columns + 0.5) / 4.0 - Extent().X * 0.5, 0.0, Extent().Y * 0.5 - (i / Columns + 0.5) / 4.0};
+				const dh::port::TrackCoords On = Oval.coords(There);
+				Wet = Grip.dampness(On.along, On.lateral);
+			}
+			else
+			{
+				Wet = Grip.damp[i];
+			}
+			Pixels[i] = uint8(FMath::RoundToInt(FMath::Clamp(Wet, 0.0, 1.0) * 255.0));
 		}
 		Mip.BulkData.Unlock();
 		Damp->UpdateResource();
@@ -166,6 +212,7 @@ void ADHTrack::BuildSurface()
 	}
 	MakeMarksMap();
 	Material->SetTextureParameterValue(TEXT("Marks"), Marks);
+	Material->SetVectorParameterValue(TEXT("Size"), FLinearColor(float(Extent().X), float(Extent().Y), Oval.arena ? 1.0f : 0.0f, 0.0f));
 	Mesh.Commit(Surface, 0, Material);
 }
 
@@ -174,12 +221,12 @@ void ADHTrack::MakeMarksMap()
 	Marks = NewObject<UTextureRenderTarget2D>(this);
 	Marks->bAutoGenerateMips = true;
 	Marks->AddressX = TA_Clamp;
-	Marks->AddressY = TA_Wrap;
+	Marks->AddressY = Oval.arena ? TA_Clamp : TA_Wrap;
 	Marks->Filter = TF_Default;
 	Marks->LODGroup = TEXTUREGROUP_World;  // for the sharper sampling at a slant
 	Marks->TargetGamma = 1.0f;
 	Marks->ClearColor = FLinearColor(0.5f, 0.0f, 0.0f, 1.0f);
-	Marks->InitCustomFormat(MarksAcross, MarksAlong, PF_B8G8R8A8, true);
+	Marks->InitCustomFormat(Oval.arena ? MarksSquare : MarksAcross, Oval.arena ? MarksSquare : MarksAlong, PF_B8G8R8A8, true);
 	Marks->UpdateResourceImmediate(true);
 }
 
@@ -193,8 +240,8 @@ void ADHTrack::AddMark(const dh::port::TrackCoords& From, const dh::port::TrackC
 	const FVector2D B(To.lateral, To.along);
 	const FVector2D Way = (B - A).GetSafeNormal();
 	const FVector2D Side(-Way.Y, Way.X);
-	const double Half = Oval.track_width * 0.5;
-	const FVector2D Scale(MarksAcross / Oval.track_width, MarksAlong / Oval.lap_length());
+	const double Half = Extent().X * 0.5;
+	const FVector2D Scale(Marks->SizeX / Extent().X, Marks->SizeY / Extent().Y);
 	const auto Pixel = [&](const FVector2D& P) { return FVector2D(P.X + Half, P.Y) * Scale; };
 
 	// Pressed in under the tyre, heaped up along both edges of it.
@@ -317,6 +364,10 @@ void ADHTrack::BuildGround()
 	const bool bSnow = Oval.paving == dh::vehicle::Paving::Snow;
 	Mesh.Commit(Ground, 0, Art(bSnow ? TEXT("M_SnowGround") : TEXT("M_Fairground")));
 
+	if (Oval.arena)
+	{
+		return;
+	}
 	// Grass in the middle, up to the foot of the inner wall.
 	FMeshBuffers Infield;
 	for (const dh::port::Outline& Line : dh::port::outlines(Oval, -Half - Oval.wall_thickness))

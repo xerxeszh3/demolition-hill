@@ -17,6 +17,7 @@
 #include "dh/port/race.hpp"
 #include "dh/port/race_driver.hpp"
 #include "dh/port/snapshot.hpp"
+#include "dh/port/derby.hpp"
 #include "dh/port/sound.hpp"
 #include "dh/port/spray.hpp"
 
@@ -69,10 +70,11 @@ struct FDHField
 	static constexpr double StepsPerSecond = dh::port::kTicksPerSecond;
 	static constexpr int64 Never = MAX_int64;
 
-	FCriticalSection Lock;  // of Cars, Round, Race and Rounds, which the game reads as well
+	FCriticalSection Lock;  // of Cars, Round, Race, Derby and Rounds, which the game reads as well
 	std::vector<dh::port::SeenCar> Cars;
 	dh::port::HillRound Round;  // with a trailer
 	dh::port::RaceRound Race;   // without
+	dh::port::DerbyRound Derby;  // in the arena
 	int32 Rounds = 0;
 
 	// Set before play begins.
@@ -80,6 +82,8 @@ struct FDHField
 	ADHCar* Truck = nullptr;
 	ADHTrailer* Trailer = nullptr;  // null in a plain race
 	int32 Laps = 0;                 // of a plain race; 0 goes on for ever
+	bool bDerby = false;            // no race at all: the last one running wins
+	double Frailty = 1.0;           // how much more than usual a knock costs
 	int32 Humans = 1;               // the first so many cars; they line up at the back
 	int32 Me = 0;                   // the player at this PC
 	bool bShared = false;           // others see this round from their own PCs...
@@ -129,7 +133,7 @@ struct FDHField
 	dh::port::Pose Start(const dh::port::OvalTrack& Oval, int32 Index) const;
 	/** Physics thread: every car on its place, held there for the countdown. */
 	std::vector<dh::port::SeenCar> LineUp(const dh::port::OvalTrack& Oval);
-	/** The same, for a race. */
+	/** The same, for a race or a derby. */
 	void StartRace(const dh::port::OvalTrack& Oval);
 
 private:
@@ -212,9 +216,11 @@ public:
 	void Wear(float DeltaSeconds, const dh::port::SprayCar& Now, dh::port::Spray& Spray);
 	virtual void DispatchPhysicsCollisionHit(const FRigidBodyCollisionInfo& MyInfo, const FRigidBodyCollisionInfo& OtherInfo, const FCollisionImpactData& Impact) override;
 
-	/** Back on the track; a car that's done for is fixed on the way, but not in a round on the hill. */
+	/** Back on the track; a car that's done for is fixed on the way, but not in a round on the hill or in a derby. */
 	void PutBack();
 	void Repair();
+	/** Its engine dies, and it's out of the derby. */
+	void Stop();
 	/** A hit out of nowhere, head on or from behind (N s). For tests. */
 	void Knock(bool bNose, double Impulse);
 	/** Straight on at full throttle, whatever's there. For tests. */
@@ -248,6 +254,8 @@ private:
 	/** False once the pedals are for the driving aids to sort out. */
 	bool Drive(const dh::port::BodyState& State, bool bAboard, double DeltaTime, dh::vehicle::DriverInput& Raw);
 	void PutBackOnTrack(const dh::port::TrackCoords& At);
+	/** Game thread: tells the derby of hits between cars that still run. */
+	void CountHits();
 	void ReadControls();
 	void PlaceWheels();
 	void MoveCamera(float DeltaSeconds);
@@ -293,6 +301,7 @@ private:
 	dh::port::LineDriver Driver;
 	dh::port::RaceDriver Racer;
 	dh::port::HillDriver Hunter;
+	dh::port::DerbyDriver Rammer;
 	dh::port::TruckDriver Tower;
 	bool bWasAboard = false;
 	std::vector<dh::port::SeenCar> Others;

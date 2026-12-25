@@ -21,11 +21,16 @@ struct TrackGround;
 // With `eight` the straights cross in the middle, level and at a right angle,
 // and each leads round three quarters of a circle: the first to the right, the
 // second to the left. Its lap is as long as the oval's.
+//
+// An `arena` is a small level oval with nothing in the middle: it's as wide as
+// its turns, so their inner edge is a line the two halves share.
 class OvalTrack {
 public:
     static OvalTrack figure_eight(vehicle::Paving paving = vehicle::Paving::Clay);
+    static OvalTrack derby_arena(vehicle::Paving paving = vehicle::Paving::Clay);
 
     bool eight = false;
+    bool arena = false;
     vehicle::Paving paving = vehicle::Paving::Clay;
     double straight_length = 100.0;
     double turn_radius = 32.0;
@@ -88,7 +93,7 @@ public:
     double length() const { return length_; }
     // Standing on the ground, x pointing away from what the line goes round.
     Pose at(double s) const;
-    // About a metre apart, with every corner among them. The lines of one
+    // About a metre apart along the lap, with every corner among them. The lines of one
     // track all have as many, side by side.
     std::vector<double> stops() const;
     Vec3 middle;  // of what it goes round
@@ -100,6 +105,7 @@ private:
         double side = 0.0;  // 0 cuts a corner, from `a` to `b`
         bool backwards = false;
         Pose a, b;
+        double pace = 1.0;  // m along the lap for each of its own
     };
     void cut(const Pose& a, const Pose& b);
     Pose on(const Piece& piece, double s) const;
@@ -110,7 +116,7 @@ private:
     std::vector<Piece> pieces_;
 };
 // The line `lateral` metres outside the centreline, or the ones (the eight has
-// two) that far inside.
+// two) that far inside. An arena has no inside.
 std::vector<Outline> outlines(const OvalTrack& track, double lateral);
 
 // native/core only knows the oval, so the eight asks it about the spot that

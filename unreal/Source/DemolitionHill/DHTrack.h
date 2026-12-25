@@ -13,7 +13,7 @@ class UMaterialInterface;
 class UProceduralMeshComponent;
 class UTextureRenderTarget2D;
 
-/** The banked oval, built from the same maths as the Godot one. */
+/** The banked oval, the figure eight or the derby's arena, built from the maths the cars drive on. */
 UCLASS()
 class ADHTrack : public AActor
 {
@@ -22,17 +22,20 @@ class ADHTrack : public AActor
 public:
 	ADHTrack();
 
-	/** Paving: 0 clay, 1 asphalt, 2 snow. */
-	void Build(int32 Paving, bool bEight = false);
+	void Build(const dh::port::OvalTrack& Shape);
 
 	const dh::port::OvalTrack& Shape() const { return Oval; }
 
-	/** A tyre went from one spot to another and left this behind. */
+	/** Where something is on the map of marks: m across it, and along the lap; the arena is mapped from above. */
+	dh::port::TrackCoords Spot(const dh::port::Vec3& At) const;
+	/** A tyre went from one of those to another and left this behind. */
 	void AddMark(const dh::port::TrackCoords& From, const dh::port::TrackCoords& To, const dh::port::TyreMark& Mark);
 	/** Draws the marks added since last time into the map the materials read. */
 	void FlushMarks();
 
 private:
+	/** How wide and long that map is, m. */
+	FVector2D Extent() const;
 	void MakeMarksMap();
 	void BuildSurface();
 	void BuildGround();
@@ -48,7 +51,8 @@ private:
 	TObjectPtr<UProceduralMeshComponent> Walls;
 
 	/**
-	 * Every tyre's line round the whole track: across it and along the lap.
+	 * Every tyre's line round the whole track: across it and along the lap,
+	 * or from above in the arena.
 	 * Red is how deep (half is untouched, more is pressed in, less is heaped
 	 * up), green how much it was sliding, blue whether anyone's been there.
 	 */

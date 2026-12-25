@@ -13,6 +13,7 @@ enum class EDHGame : int32
 	Hill,
 	Race,
 	Eight,  // a race too, on the figure eight
+	Derby,  // the last one running, in the arena
 	Count
 };
 
@@ -48,6 +49,9 @@ struct FDHChoices
 
 	bool Hill() const { return Game == int32(EDHGame::Hill); }
 	bool Eight() const { return Game == int32(EDHGame::Eight); }
+	bool Derby() const { return Game == int32(EDHGame::Derby); }
+	/** Whoever has gone round often enough wins it. */
+	bool Racing() const { return Game == int32(EDHGame::Race) || Eight(); }
 	void Clamp();
 
 	struct FPaint

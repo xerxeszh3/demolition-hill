@@ -7,8 +7,8 @@ measured against.
 
 | Folder | What it is | State |
 | --- | --- | --- |
-| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, a race's rules, the truck and trailer with the hill's rules and bots, what tyres throw up and leave behind, everything you hear, and what goes over the network, in plain C++, on top of `native/core` | Matches the Godot game (see below) |
-| `Source/DemolitionHill/DH*` | The Unreal side: cars, the truck and its trailer, track, the county fair round it, flying dirt and tyre tracks, falling snow, light, camera, menus, sound output, self-test | King of the hill, a race or a figure 8 against seven others, at night or by day |
+| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, a race's rules, a derby's with its arena and bots, the truck and trailer with the hill's rules and bots, what tyres throw up and leave behind, everything you hear, and what goes over the network, in plain C++, on top of `native/core` | Matches the Godot game (see below) |
+| `Source/DemolitionHill/DH*` | The Unreal side: cars, the truck and its trailer, track, the county fair round it, flying dirt and tyre tracks, falling snow, light, camera, menus, sound output, self-test | King of the hill, a race, a figure 8 or a demo derby against seven others, at night or by day |
 | `Art` | The cars and their textures (from `Scripts/fit_car.py`), the driver, a wheel and noise from the Godot game, and a lump of mud | |
 | `Scripts/fit_car.py` | Turns a downloaded car model into one of ours: size, wheels, panels that come off. All six cars and the truck are ([ASSETS.md](../ASSETS.md)) | Works |
 | `Scripts/fit_trailer.py` | The same for the trailer and its ramp | Works |
@@ -56,6 +56,9 @@ another round; in the middle of one, press it twice.
 In a race whoever has done the laps first wins, and the others are home when they next cross the line. The figure 8 is a
 race too, on a track of the same length that crosses itself on the level: go straight on there, and look both ways. Turning
 off onto the other road gains nothing, as laps stop counting until you're back where you left yours; R takes you there.
+In the demo derby the last car running wins, in a walled arena of its own. Go for the others' engines and look after yours:
+reversing into them is a good way. A hit only counts against a car that still runs, and after a minute without one you're out;
+the screen warns you in time. Late in a derby you get less than a minute. A car on its roof is tipped back, but nothing is mended until the next one.
 *They drive* in the menu sets how rough the others are. Polite ones keep their distance; rough ones lean on whoever is in the
 way and now and then go after somebody; mean ones do it all the time, and don't give way where the eight crosses.
 Side and rear windows burst when hit; a windscreen cracks first, and falls out if it keeps getting hit. A new round mends them.
@@ -68,6 +71,8 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-bots=0..15` | How many others there are (7 without it) |
 | `-race` | A plain race, without the truck |
 | `-eight` | A race on the figure 8 |
+| `-derby` | A demo derby: the last one running wins |
+| `-frail=N` | Every knock costs N times as much, for a quick derby |
 | `-rough=0..2` | How the others drive: politely, rough (without it) or mean |
 | `-laps=1..50` | How long the race is (5 without it) |
 | `-day` | Late afternoon in place of night |
@@ -77,7 +82,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-crash` | With `-test`: your car drives into the wall, is hit until it falls apart, and is repaired |
 | `-deck` | With `-test -bots=1`: your car is put on the trailer, drives to and fro there and shoves the other one off |
 | `-drive` | Your car drives itself |
-| `-test=2` | It drives itself for two rounds, or a `-race` or `-eight` over two laps (alone unless `-bots` says so), leaves a report and pictures in `Saved/Test` and quits |
+| `-test=2` | It drives itself for two rounds, two derbies with `-derby`, or a `-race` or `-eight` over two laps (alone unless `-bots` says so), leaves a report and pictures in `Saved/Test` and quits |
 | `-name=X` | With `-test`: leaves them in `Saved/Test/X` |
 | `-seed=N` | With `-test`: other bots |
 | `-record=N` | With `-test`: also leaves the first N seconds of sound there |
@@ -102,7 +107,9 @@ cmake --build build/port-tests && ctest --test-dir build/port-tests --output-on-
 
 It also sends eight cars round together on every surface, on the oval and the figure 8, politely and roughly, and checks that they pass, keep off the walls and get
 home, that the right one wins, and that wheels throw up mud that lands and dirties the car behind, and that glass cracks and breaks where it's hit. `Tests/test_hill.cpp` parks and tows the
-trailer and has bots play whole rounds on every surface. `Tests/test_sound.cpp` checks what is heard when and how
+trailer and has bots play whole rounds on every surface. `Tests/test_derby.cpp` has them fight
+whole derbies on every surface, and checks that each has a winner, that nobody leaves the arena and that few get stuck
+or hide. `Tests/test_sound.cpp` checks what is heard when and how
 loud it comes out; `sound_tests out.wav` also writes half a minute to listen to. `Tests/test_net.cpp` has a host and
 guests play over lines with lag, jitter and loss, and feeds them garbage.
 

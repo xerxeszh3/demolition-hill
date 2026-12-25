@@ -6,12 +6,14 @@
 
 #include <vector>
 
+#include "dh/port/derby.hpp"
 #include "dh/port/race.hpp"
 #include "dh/port/session.hpp"
 #include "dh/port/snapshot.hpp"
 
 #include "DHCar.h"
 #include "DHContacts.h"
+#include "DHSettings.h"
 
 #include "DHGameMode.generated.h"
 
@@ -35,10 +37,12 @@ struct FPostProcessSettings;
  *
  * Command line, over what the player chose last time: -play (skips the menu),
  * -paint=0..10, -paving=0..2 (clay, asphalt, snow), -car=0..5, -bots=0..15
- * (7 without it), -race (no trailer, just a race), -laps=1..50 (of the race), -day (the fair is at night otherwise), -drive (your car
+ * (7 without it), -race (no trailer, just a race), -eight (on the figure
+ * eight), -derby (the last one running wins), -frail=N (every knock costs so
+ * much more, for quick tests), -laps=1..50 (of the race), -day (the fair is at night otherwise), -drive (your car
  * drives itself), -test=N (drives itself for N laps, writes down how it went
  * and the frame rate, takes pictures and quits; alone unless -bots says so.
- * With the trailer it's N rounds among bots), -seed=N (other bots, for tests),
+ * With the trailer or in a derby it's N rounds among bots), -seed=N (other bots, for tests),
  * -name=X (its files go to Saved/Test/X), -record=N (with it: the first N
  * seconds of sound), -menutest (goes through the menus by itself).
  *
@@ -64,8 +68,13 @@ public:
 	std::vector<dh::port::Standing> Standings() const;
 	/** Of the race; 0 when there's none, or no end to it. */
 	int32 Laps() const;
-	/** 0..1 of the last lap, for whoever is in front. */
+	/** 0..1 of the last lap, for whoever is in front, or of what else leads up to the end. */
 	double LastLap() const;
+
+	/** The last one running wins. */
+	bool InDerby() const;
+	/** How that stands. */
+	dh::port::DerbyRound Derby() const;
 
 	/** King of the hill, not just a race. */
 	bool OnTheHill() const { return Trailer != nullptr; }
@@ -93,9 +102,11 @@ public:
 	float RestartArmed() const { return RestartFor; }
 
 private:
-	void SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHDriver Driving, bool bHill, int32 RaceLaps);
+	void SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHDriver Driving, EDHGame Game, int32 RaceLaps);
 	void SpawnRig(const ADHTrack* Track);
 	void NewRound();
+	/** The host's: who's still running, and who has hidden for too long. */
+	void RunDerby(float DeltaSeconds);
 
 	// DHOnline.cpp
 	FDHNet& Net() const;
@@ -144,6 +155,7 @@ private:
 	/** True once the race and the pictures of it are done, and the next one has begun. */
 	bool RaceTested();
 	void RunHillTest();
+	void RunDerbyTest();
 	void RunDeckTest();
 	void Finish(FString Report);
 	void Look(const FVector& From, const FVector& At);
@@ -220,6 +232,7 @@ private:
 	double RoundFrom = 0.0;
 	int32 RoundsDone = 0;
 	int32 KnockedOff = 0;
+	int32 WereRunning = 0;
 	FString Rounds;  // how each went
 	FString TestFolder;
 	TArray<double> Holds;

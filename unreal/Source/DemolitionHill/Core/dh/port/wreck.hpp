@@ -76,6 +76,10 @@ public:
     // `ground`: height of the ground under the car in its space.
     void step(double dt, const Pose& pose, const Vec3& velocity, double forward_speed, double ground);
     void repair();
+    // How much harder than usual every knock is on it.
+    void set_frailty(double times) { frailty_ = times; }
+    // The engine dies, whatever state it's in.
+    void stop();
 
     // Somebody else decides what hurts it: from now on `touch` does nothing,
     // and these are how it hears of it. `health` never makes it any better.
@@ -109,7 +113,7 @@ private:
     void swing(Piece& piece, const Vec3& felt, double forward_speed, double ground, double dt);
 
     damage::DamageModel model_;
-    double fragility_ = 1.0;
+    double fragility_ = 1.0, frailty_ = 1.0;
     std::vector<Piece> pieces_;
     std::vector<Touch> touches_;
     std::vector<Impact> impacts_;

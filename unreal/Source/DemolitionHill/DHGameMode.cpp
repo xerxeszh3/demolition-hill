@@ -75,7 +75,7 @@ void ADHGameMode::StartPlay()
 		const dh::port::RoundConfig& Round = *Net().Round;
 		Chosen.Paving = Round.plan.paving;
 		Chosen.bDay = Round.plan.day;
-		Chosen.Game = int32(Round.plan.hill ? EDHGame::Hill : Round.plan.eight ? EDHGame::Eight : EDHGame::Race);
+		Chosen.Game = int32(Round.plan.hill ? EDHGame::Hill : Round.plan.eight ? EDHGame::Eight : Round.plan.derby ? EDHGame::Derby : EDHGame::Race);
 		Chosen.Laps = Round.plan.laps;
 		Chosen.Bots = int32(Round.cars.size()) - 1;
 	}
@@ -110,7 +110,13 @@ void ADHGameMode::StartPlay()
 	const bool bShowOff = FParse::Param(Line, TEXT("slide"));
 	const bool bRunAmok = FParse::Param(Line, TEXT("crash"));
 	ADHTrack* Track = World->SpawnActor<ADHTrack>();
-	Track->Build(Paving, Chosen.Eight() && !bShow);  // the trailer goes round behind the menu, whatever's chosen
+	// The trailer goes round behind the menu, whatever's chosen.
+	const bool bHill = bShow || (!bShowOff && !bRunAmok && Chosen.Hill());
+	const bool bDerby = !bShow && !bShowOff && !bRunAmok && Chosen.Derby();
+	const auto On = static_cast<dh::vehicle::Paving>(FMath::Clamp(Paving, 0, 2));
+	dh::port::OvalTrack Shape = bDerby ? dh::port::OvalTrack::derby_arena(On) : Chosen.Eight() && !bShow ? dh::port::OvalTrack::figure_eight(On) : dh::port::OvalTrack();
+	Shape.paving = On;
+	Track->Build(Shape);
 	World->SpawnActor<ADHFair>()->Build(Track, bNight);
 	if (Paving == 2)
 	{
@@ -119,13 +125,13 @@ void ADHGameMode::StartPlay()
 		Snowfall->FinishSpawning(FTransform::Identity);
 	}
 
-	const bool bHill = bShow || (!bShowOff && !bRunAmok && Chosen.Hill());
 	const int32 Bots = bShow ? 7 : Chosen.Bots;
 	bDeckTest = TestLaps > 0 && FParse::Param(Line, TEXT("deck"));
 	const bool bSelf = !bDeckTest && (bShow || TestLaps > 0 || FParse::Param(Line, TEXT("drive")));
-	const bool bRace = !bHill && !bShowOff && !bRunAmok;
-	const bool bRacing = Bots > 0 || bHill || bOnline;
-	SpawnCars(Track, Chosen.Car, Bots, !bSelf ? EDHDriver::Player : bRacing ? EDHDriver::Racer : EDHDriver::TestDriver, bHill, bRace ? Chosen.Laps : 0);
+	const bool bRace = !bHill && !bDerby && !bShowOff && !bRunAmok;
+	const bool bRacing = Bots > 0 || bHill || bDerby || bOnline;
+	SpawnCars(Track, Chosen.Car, Bots, !bSelf ? EDHDriver::Player : bRacing ? EDHDriver::Racer : EDHDriver::TestDriver,
+		bHill ? EDHGame::Hill : bDerby ? EDHGame::Derby : EDHGame::Race, bRace ? Chosen.Laps : 0);
 	Car->bShowOff = bShowOff;
 	Car->bRunAmok = bRunAmok;
 	Car->bScripted = bDeckTest;
@@ -183,12 +189,17 @@ void ADHGameMode::SpawnRig(const ADHTrack* Track)
 	Trailer->Couple(Truck);
 }
 
-void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHDriver Driving, bool bHill, int32 RaceLaps)
+void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHDriver Driving, EDHGame Game, int32 RaceLaps)
 {
 	const int32 Count = Bots + 1;
-	const bool bTogether = Bots > 0 || bHill || RaceLaps > 0;
+	const bool bHill = Game == EDHGame::Hill;
+	const bool bDerby = Game == EDHGame::Derby;
+	const bool bTogether = Bots > 0 || bHill || bDerby || RaceLaps > 0;
 	Field = MakeShared<FDHField>();
 	Field->Laps = RaceLaps;
+	Field->bDerby = bDerby;
+	Field->Frailty = bDerby ? dh::port::DerbyRound::frailty(Track->Shape().paving) : 1.0;
+	FParse::Value(FCommandLine::Get(), TEXT("-frail="), Field->Frailty);
 	Field->Actors.Init(nullptr, Count);
 	const std::vector<dh::port::RoundCar>* Given = Online() ? &Net().Round->cars : nullptr;
 	if (Given)
@@ -197,6 +208,7 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 		if (Field->bGuest && !bHill)
 		{
 			Field->Race.start(Count, RaceLaps, Track->Shape().lap_length());
+			Field->Derby.start(Count);
 		}
 	}
 	const int32 Me = Field->Me;
@@ -296,13 +308,13 @@ void ADHGameMode::NewRound()
 bool ADHGameMode::RoundOver() const
 {
 	FScopeLock Hold(&Field->Lock);
-	return Trailer ? Field->Round.finished() : Field->Race.finished();
+	return Trailer ? Field->Round.finished() : Field->bDerby ? Field->Derby.finished() : Field->Race.finished();
 }
 
 bool ADHGameMode::Decided() const
 {
 	FScopeLock Hold(&Field->Lock);
-	return Trailer ? Field->Round.finished() : Field->Race.flagged() || Field->Race.finished();
+	return Trailer ? Field->Round.finished() : Field->bDerby ? Field->Derby.finished() : Field->Race.flagged() || Field->Race.finished();
 }
 
 std::vector<dh::port::Standing> ADHGameMode::Standings() const
@@ -319,20 +331,55 @@ int32 ADHGameMode::Laps() const
 double ADHGameMode::LastLap() const
 {
 	FScopeLock Hold(&Field->Lock);
+	if (Field->bDerby)
+	{
+		return FMath::Clamp((4 - Field->Derby.running()) * 0.5, 0.0, 1.0);
+	}
 	return Trailer ? 0.0 : Field->Race.last_lap();
+}
+
+bool ADHGameMode::InDerby() const
+{
+	return Field->bDerby;
+}
+
+dh::port::DerbyRound ADHGameMode::Derby() const
+{
+	FScopeLock Hold(&Field->Lock);
+	return Field->Derby;
+}
+
+void ADHGameMode::RunDerby(float DeltaSeconds)
+{
+	std::vector<bool> Alive;
+	std::vector<double> Health;
+	for (const ADHCar* Each : Cars)
+	{
+		Alive.push_back(Each->Bodywork().State().alive());
+		Health.push_back(Each->Bodywork().State().health(dh::damage::kEngine));
+	}
+	std::vector<int> Idle;
+	{
+		FScopeLock Hold(&Field->Lock);
+		Idle = Field->Derby.step(Field->Held() ? 0.0 : DeltaSeconds, Alive, Health);
+	}
+	for (const int Who : Idle)
+	{
+		Cars[Who]->Stop();
+	}
 }
 
 const ADHCar* ADHGameMode::Winner() const
 {
 	FScopeLock Hold(&Field->Lock);
-	const int32 Who = Field->Round.winner();
+	const int32 Who = Field->bDerby ? Field->Derby.winner() : Field->Round.winner();
 	return Cars.IsValidIndex(Who) ? Cars[Who] : nullptr;
 }
 
 const ADHCar* ADHGameMode::Second() const
 {
 	FScopeLock Hold(&Field->Lock);
-	const int32 Who = Field->Round.second();
+	const int32 Who = Field->bDerby ? Field->Derby.second() : Field->Round.second();
 	return Cars.IsValidIndex(Who) ? Cars[Who] : nullptr;
 }
 
@@ -469,6 +516,10 @@ void ADHGameMode::Tick(float DeltaSeconds)
 		}
 		return;
 	}
+	if (Field->bDerby && !Field->bGuest)
+	{
+		RunDerby(DeltaSeconds);
+	}
 	const bool bStart = Player && Player->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right);
 	bool bHome = false;
 	{
@@ -482,7 +533,7 @@ void ADHGameMode::Tick(float DeltaSeconds)
 		Pause();
 		return;
 	}
-	if ((Trailer || Laps() > 0) && Player && !MenuIsUp() && !(Online() && IsGuest()) && FramesToLoad == 0 && (Player->WasInputKeyJustPressed(EKeys::Enter) || bStart))
+	if ((Trailer || Field->bDerby || Laps() > 0) && Player && !MenuIsUp() && !(Online() && IsGuest()) && FramesToLoad == 0 && (Player->WasInputKeyJustPressed(EKeys::Enter) || bStart))
 	{
 		if (bAgain || RestartFor > 0.0f)
 		{
@@ -516,6 +567,10 @@ void ADHGameMode::Tick(float DeltaSeconds)
 		else if (Trailer)
 		{
 			RunHillTest();
+		}
+		else if (Field->bDerby)
+		{
+			RunDerbyTest();
 		}
 		else
 		{
@@ -638,6 +693,110 @@ void ADHGameMode::RunHillTest()
 			*Each->Title, Now.Boardings, Now.Hold * 100.0, Now.bLapped ? TEXT(", lapped") : TEXT(""), Now.Resets, Now.Engine * 100.0, Each->Bodywork().PiecesLost());
 	}
 	Finish(Report);
+}
+
+/** Watches a derby from the start to the last car running, and then the next. */
+void ADHGameMode::RunDerbyTest()
+{
+	const dh::port::DerbyRound Now = Derby();
+	if (Now.running() < WereRunning)
+	{
+		for (int32 i = 0; i < Cars.Num(); ++i)
+		{
+			if (Now.cars()[i].went == Cars.Num() - Now.running())
+			{
+				UE_LOG(LogDemolitionHill, Display, TEXT("%.1f s: %s %s"), Now.time(), *Cars[i]->Title, Now.cars()[i].idle ? TEXT("hid for too long") : TEXT("is wrecked"));
+			}
+		}
+	}
+	WereRunning = Now.running();
+	for (const ADHCar* Each : Cars)
+	{
+		FurthestOut = FMath::Max(FurthestOut, Each->Status().Lateral);
+	}
+	if (Now.finished() && Won == 0.0)
+	{
+		Won = Elapsed;
+	}
+	struct FMoment
+	{
+		const TCHAR* Picture;
+		double At;  // s, or once somebody has won
+		FVector From, To;  // cm; none for the player's own view
+	};
+	const FMoment Moments[] = {
+		{TEXT("grid.png"), 2.0, FVector::ZeroVector, FVector::ZeroVector},
+		{TEXT("wide.png"), 8.0, FVector(-5200.0, 2900.0, 1500.0), FVector(400.0, -200.0, 0.0)},
+		{TEXT("stand.png"), 12.0, FVector(-300.0, -3250.0, 420.0), FVector(200.0, 0.0, 0.0)},
+		{TEXT("above.png"), 20.0, FVector(-1500.0, 0.0, 5200.0), FVector(0.0, 0.0, 0.0)},
+		{TEXT("floor.png"), 26.0, FVector(-2200.0, 300.0, 170.0), FVector(500.0, 0.0, 60.0)},
+		{TEXT("drive.png"), 32.0, FVector::ZeroVector, FVector::ZeroVector},
+		{TEXT("late.png"), 55.0, FVector(1900.0, -1900.0, 260.0), FVector(0.0, 0.0, 0.0)},
+	};
+	const auto Aim = [this](const FMoment& It) {
+		if (It.From.IsZero())
+		{
+			GetWorld()->GetFirstPlayerController()->SetViewTarget(Car);
+		}
+		else
+		{
+			Look(It.From, It.To);
+		}
+	};
+	if (Pictures < UE_ARRAY_COUNT(Moments) && RoundsDone == 0 && Won == 0.0)
+	{
+		if (!bAimed && Elapsed > Moments[Pictures].At - 0.6)
+		{
+			bAimed = true;
+			Aim(Moments[Pictures]);
+		}
+		else if (bAimed && Elapsed > Moments[Pictures].At)
+		{
+			bAimed = false;
+			TakePicture(Moments[Pictures].Picture);
+			AimedAt = Elapsed;
+			++Pictures;
+		}
+	}
+	if (AimedAt > 0.0 && !bAimed && Elapsed > AimedAt + 0.4)
+	{
+		AimedAt = 0.0;
+		GetWorld()->GetFirstPlayerController()->SetViewTarget(Car);
+	}
+	if (Won == 0.0 && Elapsed - RoundFrom < dh::port::DerbyRound::kLimit + 60.0)
+	{
+		return;
+	}
+	if (Won > 0.0 && Restarted == 0.0)
+	{
+		if (Elapsed > Won + 1.5)
+		{
+			TakePicture(TEXT("results.png"));
+			Restarted = Elapsed;
+		}
+		return;
+	}
+	if (Won > 0.0 && GFrameCounter <= PictureFrame + 5)
+	{
+		return;
+	}
+	Rounds += Won > 0.0 ? FString::Printf(TEXT("%s won after %.0f s, %s second\n"), Winner() ? *Winner()->Title : TEXT("nobody"), Now.time(), Second() ? *Second()->Title : TEXT("nobody"))
+		: FString(TEXT("FAILED: the derby doesn't end\n"));
+	for (const int Who : Now.order())
+	{
+		const dh::port::DerbyRound::Car& Its = Now.cars()[Who];
+		const FDHCarStatus Is = Cars[Who]->Status();
+		Rounds += FString::Printf(TEXT("  %s: %.0f s, %d hits, engine %.0f%%, lost %d pieces, tipped back or freed %d times%s\n"),
+			*Cars[Who]->Title, Its.lasted, Its.hits, Is.Engine * 100.0, Cars[Who]->Bodywork().PiecesLost(), Is.Resets, Its.idle ? TEXT(", out for hiding") : TEXT(""));
+	}
+	if (++RoundsDone < TestLaps)
+	{
+		NewRound();
+		RoundFrom = Elapsed;
+		Won = Restarted = 0.0;
+		return;
+	}
+	Finish(Rounds + FString::Printf(TEXT("furthest off the arena's middle line %.2f m of %.2f\n"), FurthestOut, dh::port::OvalTrack::derby_arena(dh::vehicle::Paving::Clay).track_width * 0.5));
 }
 
 /** Writes down how it went, with the frame rate, and quits. */

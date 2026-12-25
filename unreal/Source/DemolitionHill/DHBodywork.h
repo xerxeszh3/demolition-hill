@@ -97,6 +97,10 @@ public:
 
 	/** In somebody else's game: the host says what hurts it. After Build. */
 	void Follow() { Wreck.follow(); }
+	/** How much harder than usual every knock is on it. After Build. */
+	void SetFrailty(double Times) { Wreck.set_frailty(Times); }
+	/** The engine dies. */
+	void Stop() { Wreck.stop(); }
 	void Tell(const dh::port::KnockNews& Knock);
 	void Tell(uint8 Repairs, const dh::port::Health& Health);
 	/** Counts up each time it's made whole. */

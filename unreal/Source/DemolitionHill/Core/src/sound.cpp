@@ -325,8 +325,13 @@ double impact_pitch(double impulse) {
 std::vector<Vec3> grandstand_seats(const OvalTrack& track) {
     // Along the oval's back straight; on the eight it looks into the crossing.
     std::vector<Vec3> seats;
+    const double out = track.turn_radius + track.track_width * 0.5 + 7.0;
+    if (track.arena) {
+        // One on either side.
+        return {{-out, 3.0, -9.0}, {out, 3.0, -9.0}, {-out, 3.0, 9.0}, {out, 3.0, 9.0}};
+    }
     for (int i = -1; i <= 1; ++i) {
-        seats.push_back({-track.turn_radius - track.track_width * 0.5 - 7.0, 3.0, i * track.straight_length * 0.25});
+        seats.push_back({-out, 3.0, i * track.straight_length * 0.25});
     }
     return seats;
 }

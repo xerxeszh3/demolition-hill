@@ -108,7 +108,7 @@ Bytes encode_snapshot(const Snapshot& shot) {
     w.u32(shot.go);
     w.u16(shot.heard);
     w.u8(static_cast<std::uint8_t>(std::clamp(shot.heard_ago * 1000.0, 0.0, 255.0)));
-    w.u8(static_cast<std::uint8_t>((shot.flagged ? 1 : 0) | (shot.finished ? 2 : 0) | (shot.health.empty() ? 0 : 4) | (shot.race.empty() ? 0 : 8)));
+    w.u8(static_cast<std::uint8_t>((shot.flagged ? 1 : 0) | (shot.finished ? 2 : 0) | (shot.health.empty() ? 0 : 4) | (shot.race.empty() ? 0 : 8) | (shot.derby.empty() ? 0 : 16)));
     if (rig) {
         w.f32(static_cast<float>(shot.hill.truck_laps));
         w.u8(static_cast<std::uint8_t>(shot.hill.winner));
@@ -131,6 +131,16 @@ Bytes encode_snapshot(const Snapshot& shot) {
         w.f32(static_cast<float>(car.best));
         w.u8(static_cast<std::uint8_t>(car.laps));
         w.u8(static_cast<std::uint8_t>((car.home ? 1 : 0) | (car.out ? 2 : 0)));
+    }
+    if (!shot.derby.empty()) {
+        w.f32(static_cast<float>(shot.derby_time));
+    }
+    for (const DerbyRound::Car& car : shot.derby) {
+        w.f32(static_cast<float>(car.since_hit));
+        w.f32(static_cast<float>(car.lasted));
+        w.u16(static_cast<std::uint16_t>(std::min(car.hits, 0xffff)));
+        w.u8(static_cast<std::uint8_t>(car.went));
+        w.u8(car.idle ? 1 : 0);
     }
     for (const BodyNow& body : shot.bodies) {
         const Quat turn = turn_of(body.state.pose);
@@ -199,6 +209,23 @@ bool decode_snapshot(const Bytes& data, const std::vector<Vec3>& centers, int ca
                 return false;
             }
             car = {covered, time, best, laps, (what & 1) != 0, (what & 2) != 0};
+        }
+    }
+    if ((bits & 16) != 0) {
+        float time = 0.0f;
+        if (!in.f32(time) || !std::isfinite(time)) {
+            return false;
+        }
+        shot.derby_time = time;
+        shot.derby.resize(shot.cars.size());
+        for (DerbyRound::Car& car : shot.derby) {
+            float since = 0.0f, lasted = 0.0f;
+            std::uint16_t hits = 0;
+            std::uint8_t went = 0, idle = 0;
+            if (!in.f32(since) || !in.f32(lasted) || !in.u16(hits) || !in.u8(went) || !in.u8(idle) || !std::isfinite(since + lasted) || went > cars) {
+                return false;
+            }
+            car = {since, lasted, hits, went, idle != 0};
         }
     }
     if (in.remaining() != centers.size() * net::kEncodedBodySize) {

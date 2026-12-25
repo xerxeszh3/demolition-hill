@@ -29,6 +29,34 @@ constexpr unsigned char kDamp[] = {
 };
 constexpr int kDampColumns = 36;
 
+// The arena: worn down everywhere but along the wall, and wet in places.
+constexpr double kArenaLength = 26.0;  // m, of its straight sides
+constexpr double kArenaTurn = 13.0;    // m, and half as wide again as that on either side
+constexpr double kArenaIce = 0.4;      // of a puddle that freezes over: the rest is rough enough to drive on
+constexpr double kArenaPacked = 21.0;  // m off the middle of its floor that it stays packed
+struct Puddle {
+    double x, z, wide, deep, turned, wet;  // m, m, m, m, rad, 0..1
+};
+constexpr Puddle kPuddles[] = {
+    {-9.0, 21.0, 6.5, 3.4, 0.5, 1.0},  {11.0, 12.0, 4.4, 2.6, -0.7, 0.85}, {-15.0, 2.0, 3.4, 5.6, 0.2, 0.9},
+    {4.0, -3.0, 7.0, 3.0, 0.3, 0.75},  {16.0, -10.0, 3.0, 4.6, -0.3, 1.0}, {-6.0, -17.0, 5.0, 3.2, -0.4, 0.9},
+    {8.0, -27.0, 5.4, 2.8, 0.6, 0.95}, {-1.0, 33.0, 5.0, 2.2, -0.1, 0.7},
+};
+
+double arena_damp(double x, double z) {
+    double wet = 0.0;
+    for (const Puddle& it : kPuddles) {
+        const double c = std::cos(it.turned), s = std::sin(it.turned);
+        const double u = (c * (x - it.x) + s * (z - it.z)) / it.wide, v = (c * (z - it.z) - s * (x - it.x)) / it.deep;
+        // Never quite round.
+        const double angle = std::atan2(v, u);
+        const double edge = 1.0 + 0.16 * std::sin(3.0 * angle + it.x) + 0.1 * std::sin(5.0 * angle + it.z);
+        const double t = std::clamp((1.0 - std::hypot(u, v) / edge) * 2.2, 0.0, 1.0);
+        wet = std::max(wet, it.wet * t * t * (3.0 - 2.0 * t));
+    }
+    return wet;
+}
+
 double wrap(double value, double length) {
     const double r = std::fmod(value, length);
     return r < 0.0 ? r + length : r;
@@ -43,6 +71,17 @@ OvalTrack OvalTrack::figure_eight(vehicle::Paving paving) {
     it.eight = true;
     it.turn_radius = lap / (4.0 + 3.0 * kPi);
     it.straight_length = 2.0 * it.turn_radius;
+    return it;
+}
+
+OvalTrack OvalTrack::derby_arena(vehicle::Paving paving) {
+    OvalTrack it;
+    it.paving = paving;
+    it.arena = true;
+    it.straight_length = kArenaLength;
+    it.turn_radius = kArenaTurn;
+    it.track_width = 2.0 * kArenaTurn;
+    it.bank_angle = 0.0;
     return it;
 }
 
@@ -264,7 +303,7 @@ Pose Outline::on(const Piece& piece, double s) const {
         const Vec3 up{0.0, 1.0, 0.0};
         return {piece.a.origin * (1.0 - share) + piece.b.origin * share, out, up, out.cross(up)};
     }
-    Pose pose = track_.pose_at(piece.from + (piece.backwards ? piece.length - s : s), off_ * piece.side);
+    Pose pose = track_.pose_at(piece.from + (piece.backwards ? piece.length - s : s) * piece.pace, off_ * piece.side);
     if (piece.side < 0.0) {
         pose.right = -pose.right;
         pose.back = -pose.back;
@@ -287,7 +326,7 @@ std::vector<double> Outline::stops() const {
     std::vector<double> all{0.0};
     double from = 0.0;
     for (const Piece& piece : pieces_) {
-        const int steps = piece.side == 0.0 ? 7 : static_cast<int>(std::ceil(piece.length));
+        const int steps = piece.side == 0.0 ? 7 : static_cast<int>(std::ceil(piece.length * piece.pace * (track_.arena ? 2.0 : 1.0)));
         for (int i = 1; i <= steps; ++i) {
             all.push_back(from + piece.length * i / steps);
         }
@@ -298,10 +337,13 @@ std::vector<double> Outline::stops() const {
 }
 
 void Outline::cut(const Pose& a, const Pose& b) {
-    pieces_.push_back({0.0, (b.origin - a.origin).length(), 0.0, false, a, b});
+    pieces_.push_back({0.0, (b.origin - a.origin).length(), 0.0, false, a, b, 1.0});
 }
 
 std::vector<Outline> outlines(const OvalTrack& track, double lateral) {
+    if (track.arena && lateral < 0.0) {
+        return {};
+    }
     const std::vector<OvalTrack::Loop> loops = track.loops(track.eight ? kOpening : 0.0);
     std::vector<Outline> all(lateral < 0.0 ? loops.size() : 1);
     for (Outline& line : all) {
@@ -309,11 +351,18 @@ std::vector<Outline> outlines(const OvalTrack& track, double lateral) {
         line.off_ = lateral;
     }
     const auto piece = [](const OvalTrack::Loop& loop, bool backwards) {
-        return Outline::Piece{loop.from, loop.to - loop.from, loop.side, backwards, {}, {}};
+        return Outline::Piece{loop.from, loop.to - loop.from, loop.side, backwards, {}, {}, 1.0};
     };
     const auto start = [&](const Outline::Piece& p) { return all[0].on(p, 0.0); };
     const auto end = [&](const Outline::Piece& p) { return all[0].on(p, p.length); };
-    if (!track.eight) {
+    if (track.arena) {
+        // So much further round the outside that the difference shows.
+        for (int half = 0; half < 2; ++half) {
+            const double from = half * 0.5 * track.lap_length(), pace = track.turn_radius / (track.turn_radius + lateral);
+            all[0].pieces_.push_back({from, track.straight_length, 1.0, false, {}, {}, 1.0});
+            all[0].pieces_.push_back({from + track.straight_length, track.turn_length() / pace, 1.0, false, {}, {}, pace});
+        }
+    } else if (!track.eight) {
         all[0].pieces_.push_back(piece(loops[0], false));
     } else if (lateral < 0.0) {
         for (std::size_t i = 0; i < loops.size(); ++i) {
@@ -352,6 +401,26 @@ vehicle::GroundSample TrackGround::sample(double x, double z) const {
 TrackGround OvalTrack::ground() const {
     TrackGround g;
     g.shape = *this;
+    if (arena) {
+        g.straight_length = straight_length;
+        g.turn_radius = turn_radius;
+        g.half_width = track_width * 0.5;
+        g.paving = paving;
+        g.groove_center = -g.half_width;
+        g.groove_half_width = kArenaPacked;
+        g.groove_fade = track_width - kArenaPacked;
+        if (paving != vehicle::Paving::Asphalt) {
+            g.damp_columns = 52;
+            g.damp_rows = 268;  // about half a metre each way
+            for (int row = 0; row < g.damp_rows; ++row) {
+                for (int column = 0; column < g.damp_columns; ++column) {
+                    const Vec3 at = flat_point_at((row + 0.5) / g.damp_rows * lap_length(), ((column + 0.5) / g.damp_columns - 0.5) * track_width);
+                    g.damp.push_back(static_cast<float>(arena_damp(at.x, at.z) * (paving == vehicle::Paving::Snow ? kArenaIce : 1.0)));
+                }
+            }
+        }
+        return g;
+    }
     const OvalTrack oval;
     g.straight_length = oval.straight_length;
     g.turn_radius = oval.turn_radius;

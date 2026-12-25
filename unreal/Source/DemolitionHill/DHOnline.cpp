@@ -46,7 +46,7 @@ dh::port::Look ADHGameMode::MyLook() const
 dh::port::Plan ADHGameMode::MyPlan() const
 {
 	const FDHChoices& It = Session->Choices;
-	return {It.Hill(), It.bDay, It.Paving, It.Laps, It.Bots, It.Eight()};
+	return {It.Hill(), It.bDay, It.Paving, It.Laps, It.Bots, It.Eight(), It.Derby()};
 }
 
 /** Host: puts a round together from whoever is here, and tells them. */
@@ -243,7 +243,7 @@ void ADHGameMode::RunHost()
 		++Shots;
 		{
 			FScopeLock Hold(&Field->Lock);
-			Out.finished = Trailer ? Field->Round.finished() : Field->Race.finished();
+			Out.finished = Trailer ? Field->Round.finished() : Field->bDerby ? Field->Derby.finished() : Field->Race.finished();
 			Out.flagged = !Trailer && Field->Race.flagged();
 			Out.hill.truck_laps = Field->Round.truck_laps();
 			Out.hill.winner = Field->Round.winner();
@@ -257,7 +257,15 @@ void ADHGameMode::RunHost()
 			}
 			if (!Trailer && Shots % dh::port::kWearEvery == dh::port::kWearEvery / 2)
 			{
-				Out.race = Field->Race.progress();
+				if (Field->bDerby)
+				{
+					Out.derby = Field->Derby.cars();
+					Out.derby_time = Field->Derby.time();
+				}
+				else
+				{
+					Out.race = Field->Race.progress();
+				}
 			}
 		}
 		for (int32 i = 0; i < Cars.Num(); ++i)
@@ -301,11 +309,11 @@ void ADHGameMode::RunHost()
 	{
 		Placings = true;
 		int32 First = INDEX_NONE, Second = INDEX_NONE;
-		if (Trailer)
+		if (Trailer || Field->bDerby)
 		{
 			FScopeLock Hold(&Field->Lock);
-			First = Field->Round.winner();
-			Second = Field->Round.second();
+			First = Trailer ? Field->Round.winner() : Field->Derby.winner();
+			Second = Trailer ? Field->Round.second() : Field->Derby.second();
 		}
 		else
 		{
@@ -364,6 +372,15 @@ void ADHGameMode::RunGuest()
 			if (Trailer)
 			{
 				Field->Round.tell(Shot.hill);
+			}
+			else if (Field->bDerby)
+			{
+				if (!Shot.derby.empty())
+				{
+					Field->Derby.tell(Shot.derby_time, Shot.derby);
+				}
+				// That it's over comes sooner than who's out.
+				Field->Derby.tell(Shot.finished && Field->Derby.running() <= 1);
 			}
 			else
 			{
@@ -489,7 +506,7 @@ void ADHGameMode::RunGuestTest()
 	if (bOver && !bWasOver)
 	{
 		FString How = TEXT("nobody won");
-		if (Trailer)
+		if (Trailer || Field->bDerby)
 		{
 			How = Winner() ? Winner()->Title + TEXT(" won") : How;
 		}

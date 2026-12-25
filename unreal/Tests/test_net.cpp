@@ -231,6 +231,11 @@ void test_session() {
     net.run(2.0);
     check(a.plan() == plan && net.host.player(b.id())->look == Look{5, 9} && c.players() == net.host.players(), "changes get round");
     check(!a.take_start(), "no round yet");
+    plan.eight = false;
+    plan.derby = true;
+    net.host.set_plan(plan);
+    net.run(2.0);
+    check(a.plan() == plan && c.plan().derby, "a derby next");
 
     const RoundConfig round = net.host.start(round_for(net.host, 3, true));
     net.run(2.0);
@@ -265,7 +270,7 @@ void test_session() {
     check(news.size() == 10 && news[9] == Bytes{9, 7}, "news goes to all");
 
     GuestSession& late = net.join("Late");
-    net.run(2.0);
+    net.run(4.0);  // a lost packet or two holds it up
     check(late.in() && late.playing() && !late.take_start() && net.host.lineup_changed(), "coming late means waiting");
     net.host.add_points(a.id(), 2);
     net.host.back_to_lobby();
@@ -427,6 +432,15 @@ void test_packing() {
     data = encode_snapshot(shot);
     check(data.size() + 11 <= kPacketMost && decode_snapshot(data, centers, 16, back) && back.race[7].laps == 3 && back.race[7].home && back.race[7].time == 61.25, "with a race: " + std::to_string(data.size()));
     check(!decode_snapshot(data, centers, 15, back), "for another number of cars");
+    shot.race.clear();
+    shot.derby.assign(16, {12.5, 80.25, 7, 0, false});
+    shot.derby[3] = {60.0, 61.0, 300, 2, true};
+    shot.derby_time = 81.5;
+    data = encode_snapshot(shot);
+    check(data.size() + 11 <= kPacketMost && decode_snapshot(data, centers, 16, back) && back.race.empty() && back.derby.size() == 16 && back.derby_time == 81.5, "with a derby: " + std::to_string(data.size()));
+    check(back.derby[3].hits == 300 && back.derby[3].went == 2 && back.derby[3].idle && back.derby[4].since_hit == 12.5 && back.derby[4].lasted == 80.25 && back.derby[4].went == 0, "who's out of it");
+    shot.derby[3].went = 17;
+    check(!decode_snapshot(encode_snapshot(shot), centers, 16, back), "the seventeenth of sixteen");
 
     std::vector<KnockNews> knocks(100), read;
     for (std::size_t i = 0; i < knocks.size(); ++i) {
@@ -737,6 +751,13 @@ void test_told() {
     check(race.flagged() && race.standings().front().car == 1 && race.standings().front().laps == 2, "a race");
     race.tell({{1.0, 1.0, 0.0, 1, false, false}});
     check(race.standings().size() == 2, "of other cars");
+    DerbyRound derby;
+    derby.start(3);
+    derby.tell(70.0, {{5.0, 70.0, 9, 0, false}, {60.0, 60.0, 0, 1, true}, {45.0, 70.0, 2, 0, false}});
+    check(derby.running() == 2 && !derby.finished() && derby.out(1) && derby.warned(2) && !derby.warned(0) && derby.time() == 70.0, "a derby");
+    derby.tell(75.0, {{5.0, 75.0, 9, 0, false}, {60.0, 60.0, 0, 1, true}, {45.0, 75.0, 2, 2, false}});
+    derby.tell(true);
+    check(derby.finished() && derby.winner() == 0 && derby.second() == 2, "who won it");
 
     const CarSetup setup = car_setup(BodyStyle::Sedan);
     Wreck host(setup, BodyStyle::Sedan, 9), guest(setup, BodyStyle::Sedan, 9);

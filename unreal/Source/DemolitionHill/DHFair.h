@@ -45,7 +45,9 @@ private:
 	void BuildFence();
 	void BuildStringLights();
 	void BuildGrandstand();
-	void SeatCrowd(const dh::port::Pose& Stand, double First, double Length);
+	/** On this, which stands beside the track: x away from it. */
+	void BuildGrandstand(const dh::port::Pose& Stand, double Length, int32 Seed);
+	void SeatCrowd(const dh::port::Pose& Stand, double First, double Length, int32 Seed);
 	void BuildBooths();
 	void BuildFerrisWheel();
 	void BuildParking();

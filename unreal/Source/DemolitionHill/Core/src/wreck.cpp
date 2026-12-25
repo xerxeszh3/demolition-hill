@@ -162,12 +162,18 @@ void Wreck::land(const Touch& touch) {
     if (impact.push.length() < 0.5) {
         impact.push = (-impact.point).normalized();
     }
-    impact.damage = model_.apply_impact({impact.point.x, impact.point.y, impact.point.z, touch.impulse * fragility_});
+    impact.damage = model_.apply_impact({impact.point.x, impact.point.y, impact.point.z, touch.impulse * fragility_ * frailty_});
     feel(impact);
 }
 
 void Wreck::tell(const Impact& impact) {
     told_.push_back(impact);
+}
+
+void Wreck::stop() {
+    std::array<std::uint8_t, damage::kZoneCount> now = model_.pack();
+    now[damage::kEngine] = 0;
+    tell(now);
 }
 
 void Wreck::tell(const std::array<std::uint8_t, damage::kZoneCount>& health) {

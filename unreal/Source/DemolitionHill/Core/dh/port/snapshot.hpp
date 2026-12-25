@@ -8,6 +8,7 @@
 #include "dh/damage/damage_model.hpp"
 #include "dh/net/snapshot_codec.hpp"
 #include "dh/port/chassis.hpp"
+#include "dh/port/derby.hpp"
 #include "dh/port/hill.hpp"
 #include "dh/port/link.hpp"
 #include "dh/port/race.hpp"
@@ -70,6 +71,8 @@ struct Snapshot {
     std::vector<BodyNow> bodies;  // the cars, then the truck and the trailer if there are any
     std::vector<Health> health;             // now and then
     std::vector<RaceRound::Progress> race;  // likewise
+    std::vector<DerbyRound::Car> derby;     // or this
+    double derby_time = 0.0;                // s, with it
 };
 Bytes encode_snapshot(const Snapshot& shot);
 // `centers`: where every body has its centre of mass, in its own space. False
