@@ -32,6 +32,7 @@ public:
     bool eight = false;
     bool arena = false;
     vehicle::Paving paving = vehicle::Paving::Clay;
+    bool raining = false;  // not on snow
     double straight_length = 100.0;
     double turn_radius = 32.0;
     double track_width = 18.0;
@@ -78,7 +79,9 @@ public:
     double distance_to_turn(double along) const;
     double corner_speed_limit(double along, double lateral = 0.0, double grip = 0.6, double braking = 5.0) const;
 
-    // Where the grip is (packed groove, loose cushion, damp patches).
+    // What the weather leaves of the grip there'd be, on average.
+    double weather_grip() const;
+    // Where the grip is (packed groove, loose cushion, damp patches, puddles).
     TrackGround ground() const;
 
 private:
@@ -121,9 +124,12 @@ std::vector<Outline> outlines(const OvalTrack& track, double lateral);
 
 // native/core only knows the oval, so the eight asks it about the spot that
 // lies at the same place in the lap there.
+// Nor does it know wet asphalt.
 struct TrackGround : vehicle::OvalGround {
     OvalTrack shape;
     vehicle::GroundSample sample(double x, double z) const;
+    // Of the rain that stands on the ground there: 0 none .. 1 a deep puddle.
+    double water(double x, double z) const;
 };
 
 }  // namespace dh::port

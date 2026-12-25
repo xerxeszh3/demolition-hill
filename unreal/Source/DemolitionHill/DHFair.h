@@ -28,7 +28,8 @@ public:
 	ADHFair();
 
 	/** Lamps are lit at night only. */
-	void Build(const ADHTrack* Track, bool bNight);
+	/** Lamps: 0..1 of them. */
+	void Build(const ADHTrack* Track, float Lamps);
 	virtual void Tick(float DeltaSeconds) override;
 
 	/** Many copies of one mesh, each with its own colour, roughness, metal and glow. */

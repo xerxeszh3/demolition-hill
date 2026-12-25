@@ -52,6 +52,9 @@ std::shared_ptr<SoundBank> load_bank() {
         }
         bank->add(name, std::move(clip));
     }
+    bank->add(kRain, rain_noise());
+    {
+    }
     return bank;
 }
 
@@ -341,6 +344,40 @@ void test_crowd(const std::shared_ptr<SoundBank>& bank) {
     check(at.scene.excitement() > 0.75, "the end of a race's last lap leaves them cold");
 }
 
+void test_rain(const std::shared_ptr<SoundBank>& bank) {
+    const std::vector<float>& noise = bank->find(kRain)->samples;
+    double sum = 0.0, most = 0.0, change = 0.0;
+    for (std::size_t i = 0; i < noise.size(); ++i) {
+        sum += static_cast<double>(noise[i]) * noise[i];
+        most = std::max(most, static_cast<double>(std::abs(noise[i])));
+        change = std::max(change, static_cast<double>(std::abs(noise[i] - noise[i == 0 ? noise.size() - 1 : i - 1])));
+    }
+    const double seam = std::abs(noise.front() - noise.back());
+    std::printf("rain: %.1f s at %.1f dB, %.2f at most\n", bank->find(kRain)->length(), 10.0 * std::log10(sum / static_cast<double>(noise.size())), most);
+    check(most < 1.0 && sum / static_cast<double>(noise.size()) > 1e-4, "rain is silent, or too loud");
+    check(seam < change, "there's a click where the rain starts over");
+
+    const auto level = [&](double rain, double water) {
+        Studio at(bank, engines(1));
+        at.volumes = {1.0, 0.0, 0.0, 1.0, 0.0};
+        RoundNoise round;
+        round.rain = rain;
+        std::vector<CarNoise> cars{car_at({0.0, -1.5, -7.0}, true)};
+        cars[0].velocity = {0.0, 0.0, -18.0};
+        for (WheelTrace& wheel : cars[0].wheels) {
+            wheel = {water >= 0.0, {}, static_cast<int>(vehicle::Surface::Asphalt), 0.02, 0.02, std::max(water, 0.0)};
+        }
+        for (int i = 0; i < 60 * 3; ++i) {
+            at.frame(cars, round);
+        }
+        return at.level(1.5);
+    };
+    const double nothing = level(0.0, -1.0), rain = level(1.0, -1.0), dry = level(0.0, 0.0), wet = level(0.0, 0.8);
+    std::printf("rain %.1f dB, tyres in the dry %.1f, in the wet %.1f\n", rain, dry, wet);
+    check(nothing < -100.0 && rain > -50.0 && rain < -22.0, "rain is at a sensible level");
+    check(wet > dry + 3.0 && wet < -16.0, "tyres don't hiss in the wet");
+}
+
 void test_hearing() {
     const Ear ear;
     const Reach reach;
@@ -474,6 +511,7 @@ int main(int argc, char** argv) {
     test_hits();
     test_hearing();
     test_contacts(bank);
+    test_rain(bank);
     test_crowd(bank);
     test_mix(bank);
     test_crash(bank, argc > 1 ? argv[1] : nullptr);

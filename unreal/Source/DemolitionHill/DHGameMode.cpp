@@ -20,6 +20,8 @@
 #include "HAL/PlatformMisc.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -74,7 +76,8 @@ void ADHGameMode::StartPlay()
 	{
 		const dh::port::RoundConfig& Round = *Net().Round;
 		Chosen.Paving = Round.plan.paving;
-		Chosen.bDay = Round.plan.day;
+		Chosen.Time = Round.plan.time;
+		Chosen.Weather = Round.plan.weather;
 		Chosen.Game = int32(Round.plan.hill ? EDHGame::Hill : Round.plan.eight ? EDHGame::Eight : Round.plan.derby ? EDHGame::Derby : EDHGame::Race);
 		Chosen.Laps = Round.plan.laps;
 		Chosen.Bots = int32(Round.cars.size()) - 1;
@@ -98,15 +101,11 @@ void ADHGameMode::StartPlay()
 	}
 
 	UWorld* World = GetWorld();
-	const bool bNight = !Chosen.bDay;
-	if (bNight)
-	{
-		LightNight(Paving == 2);
-	}
-	else
-	{
-		LightDay(Paving == 2);
-	}
+	const auto Time = static_cast<dh::port::Daytime>(Chosen.Time);
+	const auto Weather = static_cast<dh::port::Weather>(Chosen.Weather);
+	const float Lamps = float(dh::port::lamplight(Time, Weather));
+	bHeadlights = dh::port::headlights_on(Time, Weather);
+	LightUp(Time, Weather, Paving == 2);
 	const bool bShowOff = FParse::Param(Line, TEXT("slide"));
 	const bool bRunAmok = FParse::Param(Line, TEXT("crash"));
 	ADHTrack* Track = World->SpawnActor<ADHTrack>();
@@ -116,12 +115,16 @@ void ADHGameMode::StartPlay()
 	const auto On = static_cast<dh::vehicle::Paving>(FMath::Clamp(Paving, 0, 2));
 	dh::port::OvalTrack Shape = bDerby ? dh::port::OvalTrack::derby_arena(On) : Chosen.Eight() && !bShow ? dh::port::OvalTrack::figure_eight(On) : dh::port::OvalTrack();
 	Shape.paving = On;
+	Shape.raining = dh::port::rains(Weather, On);
+	UKismetMaterialLibrary::SetScalarParameterValue(World, LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/Art/Materials/Weather.Weather")), TEXT("Wet"), Shape.raining ? 1.0f : 0.0f);
 	Track->Build(Shape);
-	World->SpawnActor<ADHFair>()->Build(Track, bNight);
-	if (Paving == 2)
+	World->SpawnActor<ADHFair>()->Build(Track, Lamps);
+	if (Paving == 2 || Shape.raining)
 	{
 		ADHSnowfall* Snowfall = World->SpawnActorDeferred<ADHSnowfall>(ADHSnowfall::StaticClass(), FTransform::Identity);
-		Snowfall->bNight = bNight;
+		Snowfall->bRain = Shape.raining;
+		Snowfall->bHeavy = Weather == dh::port::Weather::Rain;
+		Snowfall->Daylight = Daylight(Time, Weather);
 		Snowfall->FinishSpawning(FTransform::Identity);
 	}
 
@@ -152,7 +155,7 @@ void ADHGameMode::StartPlay()
 	if (Player && bShow)
 	{
 		Showroom = World->SpawnActor<ADHShowroom>();
-		Showroom->Open(bNight);
+		Showroom->Open(Lamps > 0.5f);
 		Showroom->Show(Chosen.Car, FDHChoices::Paints()[Chosen.Paint].Color);
 		Player->SetViewTarget(Showroom);
 		if (Net().Online() || !Net().Trouble.IsEmpty())
@@ -183,6 +186,7 @@ void ADHGameMode::SpawnRig(const ADHTrack* Track)
 	Field->Trailer = Trailer;
 	Truck->SetupTruck(Track);
 	Truck->Join(Field.ToSharedRef(), INDEX_NONE);
+	Truck->bHeadlights = bHeadlights;
 	Trailer->Setup(Track, Field.ToSharedRef());
 	Truck->FinishSpawning(TruckAt);
 	Trailer->FinishSpawning(TrailerAt);
@@ -198,7 +202,7 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 	Field = MakeShared<FDHField>();
 	Field->Laps = RaceLaps;
 	Field->bDerby = bDerby;
-	Field->Frailty = bDerby ? dh::port::DerbyRound::frailty(Track->Shape().paving) : 1.0;
+	Field->Frailty = bDerby ? dh::port::DerbyRound::frailty(Track->Shape()) : 1.0;
 	FParse::Value(FCommandLine::Get(), TEXT("-frail="), Field->Frailty);
 	Field->Actors.Init(nullptr, Count);
 	const std::vector<dh::port::RoundCar>* Given = Online() ? &Net().Round->cars : nullptr;
@@ -251,6 +255,8 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 			New->Setup(Track, bBot ? Dice.RandRange(0, int32(dh::port::BodyStyle::Count) - 1) : Style, bBot ? EDHDriver::Racer : Driving);
 		}
 		Field->Actors[i] = New;
+		New->bHeadlights = bHeadlights;
+		New->bOwnView = i == Me && !Session->bInMenu;
 		if (bTogether)
 		{
 			New->Join(Field.ToSharedRef(), i);
@@ -381,114 +387,6 @@ const ADHCar* ADHGameMode::Second() const
 	FScopeLock Hold(&Field->Lock);
 	const int32 Who = Field->bDerby ? Field->Derby.second() : Field->Round.second();
 	return Cars.IsValidIndex(Who) ? Cars[Who] : nullptr;
-}
-
-FPostProcessSettings& ADHGameMode::AddLook()
-{
-	APostProcessVolume* Look = GetWorld()->SpawnActor<APostProcessVolume>();
-	Look->bUnbound = true;
-	FPostProcessSettings& Settings = Look->Settings;
-	Settings.bOverride_MotionBlurAmount = true;
-	Settings.MotionBlurAmount = 0.35f;
-	Settings.bOverride_BloomIntensity = true;
-	Settings.BloomIntensity = 0.4f;
-	Settings.bOverride_VignetteIntensity = true;
-	Settings.VignetteIntensity = 0.25f;
-	return Settings;
-}
-
-/** The county fair after dark: the moon and stars, and whatever ADHFair lights. */
-void ADHGameMode::LightNight(bool bSnow)
-{
-	UWorld* World = GetWorld();
-	// Where the moon hangs in the sky's picture (MOON_UV in fair_dressing.gd).
-	ADirectionalLight* Moon = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-17.3, 0.599 * 360.0 - 180.0, 0.0));
-	Moon->SetMobility(EComponentMobility::Movable);
-	Moon->GetLightComponent()->SetIntensity(0.15f);
-	Moon->GetLightComponent()->SetLightColor(FLinearColor(0.62f, 0.7f, 0.92f));
-	// Only the lamps should light the haze.
-	Moon->GetLightComponent()->SetVolumetricScatteringIntensity(0.0f);
-
-	// Never solid, not even for a moment: a ball this size shoves the cars away.
-	AActor* Dome = World->SpawnActor<AActor>();
-	UStaticMeshComponent* Shell = NewObject<UStaticMeshComponent>(Dome);
-	Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Shell->SetRelativeScale3D(FVector(20000.0));
-	Shell->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
-	Shell->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Art/Materials/M_NightSky.M_NightSky")));
-	if (UMaterialInstanceDynamic* Stars = bSnow ? Shell->CreateDynamicMaterialInstance(0) : nullptr)
-	{
-		Stars->SetScalarParameterValue(TEXT("Cloud"), 6.0f);  // it doesn't snow out of a clear sky
-	}
-	Shell->SetCastShadow(false);
-	Shell->SetVisibleInRayTracing(false);
-	Dome->SetRootComponent(Shell);
-	Shell->RegisterComponent();
-
-	ASkyLight* Sky = World->SpawnActor<ASkyLight>();
-	Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
-	Sky->GetLightComponent()->SetRealTimeCaptureEnabled(true);
-	Sky->GetLightComponent()->SetIntensity(1.4f);
-
-	UExponentialHeightFogComponent* Fog = World->SpawnActor<AExponentialHeightFog>()->GetComponent();
-	Fog->SetFogDensity(0.025f);
-	Fog->SetFogHeightFalloff(0.05f);
-	Fog->SetFogInscatteringColor(bSnow ? FLinearColor(0.02f, 0.026f, 0.036f) : FLinearColor(0.012f, 0.014f, 0.02f));
-	Fog->SetFogCutoffDistance(500000.0f);  // the sky has its own haze
-	Fog->SetVolumetricFog(true);
-	Fog->SetVolumetricFogScatteringDistribution(0.55f);
-	Fog->SetVolumetricFogDistance(16000.0f);
-
-	// The lamps never change, so neither does the camera: no pumping when a
-	// dark car fills the picture.
-	FPostProcessSettings& Settings = AddLook();
-	Settings.bOverride_AutoExposureMethod = true;
-	Settings.AutoExposureMethod = AEM_Manual;
-	Settings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
-	Settings.AutoExposureApplyPhysicalCameraExposure = false;
-	Settings.bOverride_AutoExposureBias = true;
-	Settings.AutoExposureBias = 0.0f;
-}
-
-void ADHGameMode::LightDay(bool bSnow)
-{
-	UWorld* World = GetWorld();
-	// Late afternoon: long shadows across the track.
-	ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(bSnow ? -16.0 : -22.0, 150.0, 0.0));
-	Sun->SetMobility(EComponentMobility::Movable);
-	UDirectionalLightComponent* SunLight = CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent());
-	SunLight->SetIntensity(bSnow ? 6.0f : 9.0f);
-	SunLight->SetAtmosphereSunLight(true);
-	SunLight->SetLightColor(FLinearColor(1.0f, 0.93f, 0.82f));
-	SunLight->SetLightSourceAngle(0.6f);
-
-	const auto Add = [World]<typename T>(T*, const TCHAR* Name) {
-		AActor* Holder = World->SpawnActor<AActor>();
-		T* Component = NewObject<T>(Holder, Name);
-		Holder->SetRootComponent(Component);
-		Component->RegisterComponent();
-		return Component;
-	};
-	Add(static_cast<USkyAtmosphereComponent*>(nullptr), TEXT("Atmosphere"));
-	UVolumetricCloudComponent* Clouds = Add(static_cast<UVolumetricCloudComponent*>(nullptr), TEXT("Clouds"));
-	if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst")))
-	{
-		Clouds->SetMaterial(Material);
-	}
-
-	ASkyLight* Sky = World->SpawnActor<ASkyLight>();
-	Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
-	Sky->GetLightComponent()->SetRealTimeCaptureEnabled(true);
-
-	AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>();
-	Fog->GetComponent()->SetFogDensity(bSnow ? 0.02f : 0.008f);
-	Fog->GetComponent()->SetFogHeightFalloff(0.1f);
-	Fog->GetComponent()->SetVolumetricFog(true);
-
-	FPostProcessSettings& Settings = AddLook();
-	// The meter reads the dark clay and would bleach the sky and paint.
-	Settings.bOverride_AutoExposureBias = true;
-	Settings.AutoExposureBias = bSnow ? 0.0f : -0.5f;
 }
 
 void ADHGameMode::Tick(float DeltaSeconds)

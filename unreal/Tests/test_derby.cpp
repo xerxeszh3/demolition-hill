@@ -214,15 +214,16 @@ struct Outcome {
     double strayed = 0.0;
 };
 
-Outcome test_round(vehicle::Paving paving, const char* name, double rough, std::uint32_t seed, int count = 8) {
-    const OvalTrack arena = OvalTrack::derby_arena(paving);
+Outcome test_round(vehicle::Paving paving, const char* name, double rough, std::uint32_t seed, int count = 8, bool raining = false) {
+    OvalTrack arena = OvalTrack::derby_arena(paving);
+    arena.raining = raining;
     std::vector<Bench> cars;
     std::vector<DerbyDriver> bots;
     for (int i = 0; i < count; ++i) {
         const BodyStyle style = static_cast<BodyStyle>((i + static_cast<int>(seed)) % static_cast<int>(BodyStyle::Count));
         cars.push_back({TestCar(style, 1), Wreck(car_setup(style), style, seed + static_cast<std::uint32_t>(i))});
         cars.back().car.on_track(arena);
-        cars.back().wreck.set_frailty(DerbyRound::frailty(paving));
+        cars.back().wreck.set_frailty(DerbyRound::frailty(arena));
         cars.back().car.place(derby_slot(arena, i, count));
         bots.emplace_back(seed * 7919u + static_cast<std::uint32_t>(i) * 104729u);
         bots.back().rough = rough;
@@ -318,11 +319,11 @@ Outcome test_round(vehicle::Paving paving, const char* name, double rough, std::
     return all;
 }
 
-void test_rounds(vehicle::Paving paving, const char* name, double rough) {
+void test_rounds(vehicle::Paving paving, const char* name, double rough, bool raining = false) {
     constexpr int kRounds = 5;
     Outcome all;
     for (std::uint32_t seed = 1; seed <= kRounds; ++seed) {
-        const Outcome one = test_round(paving, name, rough, seed * 31u);
+        const Outcome one = test_round(paving, name, rough, seed * 31u, 8, raining);
         all.time += one.time;
         all.hits += one.hits;
         all.idle += one.idle;
@@ -347,6 +348,8 @@ int main(int argc, char**) {
     test_rounds(vehicle::Paving::Clay, "mean", 1.0);
     test_rounds(vehicle::Paving::Asphalt, "asphalt", 0.7);
     test_rounds(vehicle::Paving::Snow, "snow", 0.7);
+    test_rounds(vehicle::Paving::Clay, "wet clay", 0.7, true);
+    test_rounds(vehicle::Paving::Asphalt, "wet asph", 0.7, true);
     test_round(vehicle::Paving::Clay, "full", 0.7, 5, 16);
     test_round(vehicle::Paving::Clay, "two", 0.7, 5, 2);
     std::printf(failures == 0 ? "all derby checks passed\n" : "%d checks failed\n", failures);

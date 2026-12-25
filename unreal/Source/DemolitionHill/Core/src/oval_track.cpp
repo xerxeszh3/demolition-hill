@@ -2,6 +2,7 @@
 #include "dh/port/oval_track.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <iterator>
 
 namespace dh::port {
@@ -55,6 +56,40 @@ double arena_damp(double x, double z) {
         wet = std::max(wet, it.wet * t * t * (3.0 - 2.0 * t));
     }
     return wet;
+}
+
+// Rain. It wets everything, and stands in puddles where the ground is low: in
+// patches a few metres wide and longer along the track, more of them toward
+// the bottom of a banked turn.
+constexpr double kRainGrip[] = {0.92, 0.76, 1.0};  // by Paving: what the drivers count on, see test_port.cpp
+constexpr double kRainSoaks[] = {0.55, 0.55, 0.0};  // by Paving: how wet it is between the puddles
+constexpr double kPuddleFrom = 0.56, kPuddleTo = 0.72;
+constexpr double kPuddleWide = 3.2, kPuddleLong = 9.0;  // m
+constexpr double kRunsDown = 0.09;
+constexpr int kRainColumns = 36, kRainRows = 1024;
+constexpr vehicle::SurfaceGrip kStandingWater{0.46, 0.80, 1.1, 0.0, 0.03};  // under a tyre on asphalt
+
+double grain(int x, int y) {
+    std::uint32_t h = static_cast<std::uint32_t>(x) * 374761393u + static_cast<std::uint32_t>(y) * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return static_cast<double>((h ^ (h >> 16)) & 0xffffffu) / 0xffffffu;
+}
+
+// Smooth noise, 0..1, that starts over after `rows` along y.
+double lumps(double x, double y, int rows) {
+    const int x0 = static_cast<int>(std::floor(x)), y0 = static_cast<int>(std::floor(y));
+    const auto at = [&](int i, int j) { return grain(x0 + i, ((y0 + j) % rows + rows) % rows); };
+    const auto ease = [](double t) { return t * t * (3.0 - 2.0 * t); };
+    const double u = ease(x - x0), v = ease(y - y0);
+    return (at(0, 0) * (1.0 - u) + at(1, 0) * u) * (1.0 - v) + (at(0, 1) * (1.0 - u) + at(1, 1) * u) * v;
+}
+
+double rain_puddle(double along, double lateral, double lap, double downhill) {
+    const int rows = static_cast<int>(std::round(lap / kPuddleLong));
+    const double y = along / lap * rows;
+    const double n = lumps(lateral / kPuddleWide + 40.0, y, rows) * 0.68 + lumps(lateral / kPuddleWide * 2.7 + 11.3, y * 3.0, rows * 3) * 0.32 + downhill * kRunsDown;
+    const double t = std::clamp((n - kPuddleFrom) / (kPuddleTo - kPuddleFrom), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
 }
 
 double wrap(double value, double length) {
@@ -287,8 +322,8 @@ double OvalTrack::distance_to_turn(double along) const {
 }
 
 double OvalTrack::corner_speed_limit(double along, double lateral, double grip, double braking) const {
-    grip *= kPavingGrip[static_cast<int>(paving)];
-    braking *= kPavingGrip[static_cast<int>(paving)];
+    grip *= kPavingGrip[static_cast<int>(paving)] * weather_grip();
+    braking *= kPavingGrip[static_cast<int>(paving)] * weather_grip();
     const double to_turn = distance_to_turn(along);
     const double slope = bank_slope(along + to_turn);
     const double carried = (grip + slope) / std::max(1.0 - grip * slope, 0.2);
@@ -387,15 +422,34 @@ std::vector<Outline> outlines(const OvalTrack& track, double lateral) {
     return all;
 }
 
+double OvalTrack::weather_grip() const {
+    return raining ? kRainGrip[static_cast<int>(paving)] : 1.0;
+}
+
 vehicle::GroundSample TrackGround::sample(double x, double z) const {
-    if (!shape.eight) {
-        return OvalGround::sample(x, z);
+    if (shape.eight) {
+        const TrackCoords here = shape.coords({x, 0.0, z});
+        OvalTrack oval;
+        const bool on = std::abs(here.lateral) <= half_width;
+        const Vec3 there = oval.point_at(here.along, here.lateral * (on ? shape.swing(here.along) : shape.side(here.along)));
+        x = there.x;
+        z = there.z;
+    }
+    vehicle::GroundSample out = OvalGround::sample(x, z);
+    if (shape.raining && out.surface == static_cast<int>(vehicle::Surface::Asphalt)) {
+        TrackCoords here;
+        track_coords(x, z, here.along, here.lateral);
+        out.grip = vehicle::blend_grip(out.grip, kStandingWater, dampness(here.along, here.lateral));
+    }
+    return out;
+}
+
+double TrackGround::water(double x, double z) const {
+    if (!shape.raining) {
+        return 0.0;
     }
     const TrackCoords here = shape.coords({x, 0.0, z});
-    OvalTrack oval;
-    const bool on = std::abs(here.lateral) <= half_width;
-    const Vec3 there = oval.point_at(here.along, here.lateral * (on ? shape.swing(here.along) : shape.side(here.along)));
-    return OvalGround::sample(there.x, there.z);
+    return std::abs(here.lateral) > half_width ? 0.0 : dampness(here.along, here.lateral * (shape.eight ? shape.swing(here.along) : 1.0));
 }
 
 TrackGround OvalTrack::ground() const {
@@ -409,13 +463,18 @@ TrackGround OvalTrack::ground() const {
         g.groove_center = -g.half_width;
         g.groove_half_width = kArenaPacked;
         g.groove_fade = track_width - kArenaPacked;
-        if (paving != vehicle::Paving::Asphalt) {
+        if (paving != vehicle::Paving::Asphalt || raining) {
             g.damp_columns = 52;
             g.damp_rows = 268;  // about half a metre each way
             for (int row = 0; row < g.damp_rows; ++row) {
                 for (int column = 0; column < g.damp_columns; ++column) {
                     const Vec3 at = flat_point_at((row + 0.5) / g.damp_rows * lap_length(), ((column + 0.5) / g.damp_columns - 0.5) * track_width);
-                    g.damp.push_back(static_cast<float>(arena_damp(at.x, at.z) * (paving == vehicle::Paving::Snow ? kArenaIce : 1.0)));
+                    double damp = arena_damp(at.x, at.z) * (paving == vehicle::Paving::Snow ? kArenaIce : 1.0);
+                    if (raining) {
+                        // Laid out from above, or they'd run together in the middle.
+                        damp = std::max({damp, rain_puddle(at.z + 200.0, at.x, 400.0, 0.0), kRainSoaks[static_cast<int>(paving)]});
+                    }
+                    g.damp.push_back(static_cast<float>(damp));
                 }
             }
         }
@@ -426,7 +485,7 @@ TrackGround OvalTrack::ground() const {
     g.turn_radius = oval.turn_radius;
     g.half_width = track_width * 0.5;
     g.paving = paving;
-    if (paving == vehicle::Paving::Asphalt) {
+    if (paving == vehicle::Paving::Asphalt && !raining) {
         return g;
     }
     g.groove_center = (kGrooveCenter - 0.5) * track_width;
@@ -438,6 +497,21 @@ TrackGround OvalTrack::ground() const {
     }
     g.damp_columns = kDampColumns;
     g.damp_rows = static_cast<int>(std::size(kDamp)) / kDampColumns;
+    if (raining) {
+        const vehicle::OvalGround watered = g;  // by the truck, before it began
+        g.damp_columns = kRainColumns;
+        g.damp_rows = kRainRows;
+        g.damp.clear();
+        for (int row = 0; row < g.damp_rows; ++row) {
+            const double along = (row + 0.5) / g.damp_rows * oval.lap_length();
+            const double banked = oval.bank_slope(along) / oval.bank_slope(oval.straight_length + 0.5 * oval.turn_length());
+            for (int column = 0; column < g.damp_columns; ++column) {
+                const double lateral = ((column + 0.5) / g.damp_columns * 2.0 - 1.0) * g.half_width;
+                const double old = paving == vehicle::Paving::Clay ? watered.dampness(along, lateral) : 0.0;
+                g.damp.push_back(static_cast<float>(std::max({old, rain_puddle(along, lateral, oval.lap_length(), -lateral / g.half_width * banked), kRainSoaks[static_cast<int>(paving)]})));
+            }
+        }
+    }
     return g;
 }
 

@@ -89,6 +89,12 @@ public:
 	void Paint(const FLinearColor& Color);
 	/** R from its own wheels, G thrown at it, A whether that's snow. */
 	void Dirty(const FLinearColor& Dirt);
+	/** Where the headlamps are, left and right, in the car's space (cm). None if it has none. */
+	TArray<FVector> Headlamps();
+	/** Whether the piece that holds this one, 0 left and 1 right, is still on the car. */
+	bool Wired(int32 Side) const;
+	/** How bright the lamps are, 1 as made: R the left headlamp, G the right one, B whatever's behind. */
+	void Shine(const FLinearColor& Burn);
 	/** Something pushes on the car: where, which way (world) and how hard (N s). */
 	void Touch(uint64 Other, const FVector& At, const FVector& Push, double Impulse);
 	/** Once a frame. Sparks and splinters go to Spray, if there is one. */
@@ -133,6 +139,8 @@ private:
 	dh::port::Wreck Wreck;
 	std::vector<dh::port::Vec3> Broken;
 	FRandomStream Dice;
+	FLinearColor Burning = FLinearColor::White;
+	int32 LampPieces[2] = {INDEX_NONE, INDEX_NONE};  // that hold the headlamps
 	/** Whether this is about the car as it is now, mending it first if need be. */
 	bool CatchUp(uint8 Repairs);
 	uint8 RepairsDone = 0;

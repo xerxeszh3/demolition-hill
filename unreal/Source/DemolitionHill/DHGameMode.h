@@ -6,6 +6,7 @@
 
 #include <vector>
 
+#include "dh/port/conditions.hpp"
 #include "dh/port/derby.hpp"
 #include "dh/port/race.hpp"
 #include "dh/port/session.hpp"
@@ -148,9 +149,10 @@ private:
 	void RunMenuTest();
 	FString TestValue(const FString& Of) const;
 
-	void LightNight(bool bSnow);
-	void LightDay(bool bSnow);
-	FPostProcessSettings& AddLook();
+	void LightUp(dh::port::Daytime Time, dh::port::Weather Now, bool bSnow);
+	/** 0..1 of the afternoon's. */
+	float Daylight(dh::port::Daytime Time, dh::port::Weather Now) const;
+	bool bHeadlights = false;
 	void RunTest(float DeltaSeconds);
 	/** True once the race and the pictures of it are done, and the next one has begun. */
 	bool RaceTested();

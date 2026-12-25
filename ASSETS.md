@@ -6,6 +6,7 @@ Default license for original contributions: CC-BY-SA 4.0.
 | Path | Author | Source | License |
 | --- | --- | --- | --- |
 | `game/assets/sky/kloppenheim_02_4k.hdr` | Greg Zaal | [Poly Haven: Kloppenheim 02](https://polyhaven.com/a/kloppenheim_02) | CC0 1.0 |
+| `unreal/Art/sky/farmland_overcast_2k.hdr` | Grzegorz Wronkowski | [Poly Haven: Farmland Overcast](https://polyhaven.com/a/farmland_overcast) | CC0 1.0 |
 | `game/assets/textures/ground112/` | ambientCG | [Ground112](https://ambientcg.com/a/Ground112) | CC0 1.0 |
 | `game/assets/textures/grass004/` | ambientCG | [Grass004](https://ambientcg.com/a/Grass004) | CC0 1.0 |
 | `game/assets/textures/ground037/` | ambientCG | [Ground037](https://ambientcg.com/a/Ground037) | CC0 1.0 |

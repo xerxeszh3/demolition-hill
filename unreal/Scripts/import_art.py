@@ -55,6 +55,20 @@ def texture(path, name, kind):
     return asset
 
 
+def weather():
+    """What all materials ask about the weather."""
+    path = "/Game/Art/Materials/Weather"
+    if assets.does_asset_exist(path):
+        return unreal.load_asset(path)
+    collection = tools.create_asset("Weather", "/Game/Art/Materials", unreal.MaterialParameterCollection, unreal.MaterialParameterCollectionFactoryNew())
+    wet = unreal.CollectionScalarParameter()
+    wet.set_editor_property("parameter_name", "Wet")
+    wet.set_editor_property("default_value", 0.0)
+    collection.set_editor_property("scalar_parameters", [wet])
+    assets.save_loaded_asset(collection)
+    return collection
+
+
 class Graph:
     """A material whose maths is one block of HLSL."""
 
@@ -83,6 +97,9 @@ class Graph:
     def feed(self, name, node, output=""):
         self.inputs.append((name, node, output))
 
+    def wet(self):
+        self.feed("Wet", self.node(unreal.MaterialExpressionCollectionParameter, collection=weather(), parameter_name="Wet"))
+
     def textures(self, **named):
         for name, asset in named.items():
             sampler = unreal.MaterialSamplerType.SAMPLERTYPE_COLOR
@@ -97,10 +114,13 @@ class Graph:
         # What isn't lit only glows.
         unlit = self.material.get_editor_property("shading_model") == unreal.MaterialShadingModel.MSM_UNLIT
         self.block(code, outputs, P.MP_EMISSIVE_COLOR if unlit else P.MP_BASE_COLOR)
+        self.finish_only()
+        return self.material
+
+    def finish_only(self):
         for error in mel.recompile_material(self.material) or []:
             problems.append("%s: %s" % (self.name, error))
         assets.save_loaded_asset(self.material)
-        return self.material
 
     def block(self, code, outputs, returned):
         """What moves the corners has to be a block of its own that returns it: Unreal
@@ -142,6 +162,30 @@ SAMPLE = """
 #define BUMP(T, At) UnpackNormalMap(Texture2DSample(T, T##Sampler, At))
 """
 
+# Rain (ADHGameMode sets Wet, 0 or 1): `ring`, how the surface of a puddle
+# slopes where drops fall in, one after another in every little square.
+RAIN = """
+float2 ring = float2(0.0, 0.0);
+float nearRain = saturate(1.5 - Depth / 2200.0) * Wet;
+if (nearRain > 0.0)
+{
+    for (int drops = 0; drops < 3; ++drops)
+    {
+        float2 q = World.xy * 0.01 / (0.23 + 0.11 * drops) + drops * 7.31;
+        float2 cell = floor(q);
+        float own = frac(sin(dot(cell, float2(127.1, 311.7))) * 43758.5453);
+        float clock = View.GameTime * (1.5 + own) + own * 17.0;
+        float beat = frac(clock);
+        float2 spot = frac(sin(float2(dot(cell, float2(269.5, 183.3)), dot(cell, float2(113.5, 271.9))) + floor(clock) * 1.7) * 43758.5453);
+        float2 from = frac(q) - 0.25 - spot * 0.5;
+        float r = length(from);
+        float front = r - beat * 0.4;
+        ring += from / max(r, 0.001) * sin(front * 60.0) * smoothstep(0.09, 0.0, abs(front)) * (1.0 - beat) * smoothstep(0.5, 0.4, r);
+    }
+    ring *= nearRain * 0.35;
+}
+"""
+
 # The tyres' lines (ADHTrack::Marks): `press` -1 heaped up .. 1 deep, `slid`,
 # `driven`, and `lean`, the slope of it all for the bump. Tread close by.
 MARKS = """
@@ -166,7 +210,7 @@ lean.y += tread * 0.16;
 """
 
 # The groove, cushion and damp patches of game/shaders/track_dirt.gdshader.
-DIRT = SAMPLE + "float across = UV.x, along = UV.y;" + MARKS + """
+DIRT = SAMPLE + "float across = UV.x, along = UV.y;" + MARKS + RAIN + """
 float2 w = World.xy * 0.01;
 float macro = TEX(Noise, w * 0.011).r;
 float detail = TEX(Noise, w * 0.07 + float2(0.3, 0.7)).r;
@@ -216,6 +260,7 @@ Spec = lerp(0.3, 0.5, max(damp * 0.6, pooled));
 float3 n = lerp(looseN, packedN, mixed);
 n.xy = n.xy * lerp(1.3, 0.8, saturate(press)) - float2(slope * 0.12, 0.0) + lean * 0.9;
 n.xy *= 1.0 - pooled * 0.94;
+n.xy += ring * pooled;
 Bump = normalize(n);
 
 // Chalk squares across the start line.
@@ -225,14 +270,15 @@ if (abs(from) < 1.0 && Size.z < 0.5)
     float2 cell = floor(float2(across, from + 1.0));
     float white = fmod(cell.x + cell.y, 2.0);
     float kept = smoothstep(0.42, 0.68, detail * 0.55 + height * 0.6);
-    color = lerp(color, lerp(float3(0.07, 0.06, 0.055), float3(0.78, 0.76, 0.7), white), kept * 0.9);
-    Rough = lerp(Rough, 0.95, kept);
+    kept *= 1.0 - pooled * 0.8;
+    color = lerp(color, lerp(float3(0.07, 0.06, 0.055), float3(0.78, 0.76, 0.7), white) * lerp(1.0, 0.6, Wet), kept * 0.9);
+    Rough = lerp(Rough, lerp(0.95, 0.4, Wet), kept);
 }
 return color;
 """
 
 # game/shaders/track_asphalt.gdshader: groove, seams, tar, paint, and rubber.
-ASPHALT = SAMPLE + "float across = UV.x, along = UV.y;" + MARKS + """
+ASPHALT = SAMPLE + "float across = UV.x, along = UV.y;" + MARKS + RAIN + """
 float2 w = World.xy * 0.01;
 float macro = TEX(Noise, w * 0.011).r;
 float detail = TEX(Noise, w * 0.07 + float2(0.3, 0.7)).r;
@@ -272,6 +318,15 @@ rough = lerp(rough, 0.5, rubber * 0.7);
 Rough = clamp(rough, 0.05, 1.0);
 Spec = 0.3;
 n.xy *= 0.8 * (1.0 - tar * 0.7) * (1.0 - rubber * 0.4);
+// Wet: dark and shining all over, and a mirror where the water stands; where
+// tyres have just run they push it aside.
+float water = TEX(Damp, dampAt).r - driven * 0.05;
+float pooled = Wet * smoothstep(0.62, 0.8, water + (0.5 - orh.b) * 0.22);
+float film = Wet * lerp(0.8, 1.0, saturate(water * 1.4));
+color *= lerp(1.0, 0.5, film) * lerp(1.0, 0.7, pooled);
+Rough = lerp(lerp(Rough, 0.27 + orh.g * 0.12, film), 0.035, pooled);
+Spec = lerp(lerp(Spec, 0.45, film), 0.5, pooled);
+n.xy = n.xy * lerp(1.0, 0.55, film) * (1.0 - pooled * 0.97) + ring * max(pooled, 0.12 * film);
 Bump = normalize(n);
 return color;
 """
@@ -336,7 +391,7 @@ return color;
 """
 
 # One texture set laid at two sizes so it doesn't repeat, tinted by big patches.
-PLAIN = SAMPLE + """
+PLAIN = SAMPLE + RAIN + """
 float2 w = %(uv)s;
 float macro = TEX(Noise, World.xy * 0.00011).r;
 float turn = smoothstep(0.4, 0.6, TEX(Noise, World.xy * 0.0007 + 0.3).r);
@@ -346,6 +401,13 @@ float3 orh = lerp(TEX(BaseR, a).rgb, TEX(BaseR, b).rgb, turn);
 Bump = normalize(lerp(BUMP(BaseN, a), BUMP(BaseN, b), turn));
 Rough = %(rough)s;
 Spec = 0.35;
+// Rain runs off what's steep and stands in the hollows of what's level.
+float level = saturate(Facing.z * 4.0 - 3.0);
+float pooled = Wet * level * smoothstep(0.62, 0.8, TEX(Noise, World.xy * 0.0009 + 0.7).r + (0.5 - orh.b) * 0.12);
+float film = Wet * lerp(0.45, 1.0, saturate(Facing.z));
+color *= lerp(1.0, 0.55, film);
+Rough = lerp(lerp(Rough, Rough * 0.5, film), 0.05, pooled);
+Bump = normalize(float3(Bump.xy * (1.0 - pooled * 0.95) + ring * pooled, Bump.z));
 return color * %(tint)s * lerp(0.75, 1.15, macro);
 """
 
@@ -382,9 +444,13 @@ bare *= Scars;
 float inside = step(Side, 0.0) * %(coated)s;
 color = lerp(color, float3(0.045, 0.04, 0.037) * (0.6 + speck), inside);
 bare *= 1.0 - inside;
+dust *= 1.0 - 0.75 * Wet;
 color = lerp(color, dustColor, dust * %(dust)s);
 color = lerp(color, mudColor, mud);
 Rough = lerp(lerp(lerp(%(rough)s, 0.45, bare), 0.75, dust * %(dust)s), 0.9, mud);
+// Rain: mud shines, and paint runs with it.
+color *= lerp(1.0, 0.6, Wet * mud);
+Rough *= lerp(1.0, 0.45, Wet);
 Metal = max(%(metal)s, bare * 0.6) * (1.0 - max(mud, dust * 0.5));
 %(coat)s
 return color;
@@ -449,14 +515,26 @@ Opacity = saturate(body * Strength * 1.6) * Fade * saturate(Depth / 180.0 - 0.4)
 return Color;
 """
 
-# Falling snow (ADHSnowfall). In metres, from the camera. Every flake has its
+# A headlamp's dipped beam (ADHCar): hardly anything above the horizon, and the
+# brighter the nearer to it, so that the road is lit as far as near by. UV.x
+# goes up across the cone, UV.y to the right.
+BEAM = """
+float2 p = (UV - 0.5) * 2.0 * 0.625;
+float down = 0.07 - p.x;
+float dipped = smoothstep(-0.006, 0.016, down) * pow(min(0.05 / max(down, 0.001), 1.0), 0.7);
+float wide = exp(-p.y * p.y * 9.0);
+float ribs = 0.9 + 0.1 * sin(p.y * 90.0);
+return (dipped * ribs + 0.035) * wide * smoothstep(1.0, 0.85, length(p) / 0.625);
+"""
+
+# Falling snow and rain (ADHSnowfall). In metres, from the camera. Every flake has its
 # place in a box of the world, and falls through it for ever; the quad is
 # turned to the camera and drawn out the way the flake crosses the picture.
 FLAKE = """
 float3 base = float3(Place, More.x);
 float seed = More.y, box = Box.x;
-float3 fall = float3(float2(1.1, 0.5) * (0.6 + 0.8 * seed), -(1.0 + 0.8 * frac(seed * 7.13)));
-float3 sway = 0.12 * float3(sin(Clock * (1.0 + seed) + seed * 40.0), cos(Clock * (1.2 + frac(seed * 3.7)) + seed * 70.0), 0.0);
+float3 fall = float3(float2(1.1, 0.5) * (0.6 + 0.8 * seed), -Fall * (1.0 + 0.8 * frac(seed * 7.13)));
+float3 sway = 0.12 * Sway * float3(sin(Clock * (1.0 + seed) + seed * 40.0), cos(Clock * (1.2 + frac(seed * 3.7)) + seed * 70.0), 0.0);
 float3 at = (frac(base + (fall * Clock + sway - Eye) / box) - 0.5) * box;
 float away = max(length(at), 0.01);
 float3 look = at / away;
@@ -469,13 +547,13 @@ float3 b = cross(look, a);
 float pixel = away * 2.0 / (ResolvedView.ViewToClip[1][1] * ResolvedView.ViewSizeAndInvSize.y);
 float real = lerp(0.55, 1.0, frac(seed * 5.31)) * Size;
 float wide = max(real, pixel * 0.9);
-float reach = wide + pace * 0.004;
+float reach = wide + pace * Shutter;
 """
 FLAKE_PLACE = FLAKE + "return (at + a * Corner.x * reach + b * Corner.y * wide - (base - 0.5) * box) * 100.0;"
 FLAKE_LOOK = FLAKE + """
 float2 q = float2(max(abs(Corner.x) * reach - (reach - wide), 0.0) / wide, Corner.y);
 float edge = (0.5 * box - max(max(abs(at.x), abs(at.y)), abs(at.z))) / (0.12 * box);
-Opacity = saturate(1.6 - 1.6 * length(q)) * sqrt(real / wide) * pow(wide / reach, 0.4) * saturate(edge) * saturate((away - 0.9) / 1.2);
+Opacity = saturate(1.6 - 1.6 * length(q)) * sqrt(real / wide) * pow(wide / reach, 0.4) * Dense * saturate(edge) * saturate((away - 0.9) / 1.2);
 Emit = float3(0.86, 0.92, 1.0) * Glow;
 return float3(0.86, 0.9, 0.95);
 """
@@ -488,8 +566,9 @@ PROPS = SAMPLE + """
 float grime = TEX(Noise, (World.xy + World.z * 0.7) * 0.0031).r;
 Rough = saturate(RoughIn + (grime - 0.5) * 0.25);
 Metal = MetalIn;
+Rough *= lerp(1.0, 0.45, Wet);
 Emit = Color * Glow;
-return Color * lerp(0.75, 1.1, grime) * (Glow > 0.2 ? 0.3 : 1.0);
+return Color * lerp(1.0, 0.75, Wet) * lerp(0.75, 1.1, grime) * (Glow > 0.2 ? 0.3 : 1.0);
 """
 
 # Chain link: 16 cm diamonds of wire, thinning out to a haze where a wire is
@@ -507,31 +586,32 @@ Metal = 0.7;
 return float3(0.5, 0.51, 0.52);
 """
 
-# The Godot game's night sky, turned the same way (see ADHGameMode::LightNight).
+# The Godot game's night sky, turned the same way, or a cloudy one (DHSky.cpp).
 # Cloud: how small a copy of the picture to look at above the treetops, which leaves no stars.
 SKY = {
     "cube": """
 float3 d = -Parameters.CameraVector;
 float3 clear = TextureCubeSampleLevel(Sky, SkySampler, float3(-d.y, d.x, d.z), 0).rgb;
 float3 dull = TextureCubeSampleLevel(Sky, SkySampler, float3(-d.y, d.x, d.z), Cloud).rgb;
-return min(lerp(clear, dull, smoothstep(0.05, 0.16, d.z)), 60.0) * Energy;
+return min(lerp(clear, dull, smoothstep(0.05, 0.16, d.z)), 60.0) * Energy * Tint.rgb;
 """,
     "flat": """
 float3 d = -Parameters.CameraVector;
 float2 at = float2(frac(atan2(d.y, d.x) / 6.2831853), acos(clamp(d.z, -1.0, 1.0)) / 3.1415927);
 float3 clear = Texture2DSampleLevel(Sky, SkySampler, at, 0).rgb;
 float3 dull = Texture2DSampleLevel(Sky, SkySampler, at, Cloud).rgb;
-return min(lerp(clear, dull, smoothstep(0.05, 0.16, d.z)), 60.0) * Energy;
+return min(lerp(clear, dull, smoothstep(0.05, 0.16, d.z)), 60.0) * Energy * Tint.rgb;
 """,
 }
 
 
 def ground(name, base, noise, uv, tile, tint, rough="orh.g"):
     graph = Graph(name)
-    if "Facing" in uv:
-        graph.feed("Facing", graph.node(unreal.MaterialExpressionVertexNormalWS))
+    graph.feed("Facing", graph.node(unreal.MaterialExpressionVertexNormalWS))
     graph.feed("UV", graph.node(unreal.MaterialExpressionTextureCoordinate))
     graph.feed("World", graph.node(unreal.MaterialExpressionWorldPosition))
+    graph.feed("Depth", graph.node(unreal.MaterialExpressionPixelDepth))
+    graph.wet()
     graph.textures(BaseC=base[0], BaseN=base[1], BaseR=base[2], Noise=noise)
     graph.finish(PLAIN % {"uv": uv, "tile": tile, "tint": tint, "rough": rough}, SURFACE)
 
@@ -544,6 +624,7 @@ def track(name, base, noise, code, outputs=SURFACE, **more):
     graph.feed("Size", graph.node(unreal.MaterialExpressionVectorParameter, parameter_name="Size", default_value=unreal.LinearColor(18.0, 401.06, 0.0, 0.0)))
     graph.feed("World", graph.node(unreal.MaterialExpressionWorldPosition))
     graph.feed("Depth", graph.node(unreal.MaterialExpressionPixelDepth))
+    graph.wet()
     if base:
         graph.textures(BaseC=base[0], BaseN=base[1], BaseR=base[2])
     if "Emit" in outputs:
@@ -575,10 +656,17 @@ def snowfall():
     for name in ("Eye", "Going"):
         graph.feed(name, graph.node(unreal.MaterialExpressionVectorParameter, parameter_name=name, default_value=unreal.LinearColor(0, 0, 0, 0)))
     graph.feed("Clock", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Clock", default_value=0.0))
-    graph.feed("Size", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Size", default_value=0.012))
-    graph.feed("Glow", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Glow", default_value=0.0))
+    for name, value in {"Size": 0.012, "Fall": 1.0, "Sway": 1.0, "Shutter": 0.004, "Dense": 1.0, "Glow": 0.0}.items():
+        graph.feed(name, graph.node(unreal.MaterialExpressionScalarParameter, parameter_name=name, default_value=value))
     graph.block(FLAKE_PLACE, {}, P.MP_WORLD_POSITION_OFFSET)
     graph.finish(FLAKE_LOOK, {"Emit": (F3, P.MP_EMISSIVE_COLOR), "Opacity": (F1, P.MP_OPACITY)})
+
+
+def beam():
+    graph = Graph("M_Beam", material_domain=unreal.MaterialDomain.MD_LIGHT_FUNCTION)
+    graph.feed("UV", graph.node(unreal.MaterialExpressionTextureCoordinate))
+    graph.block(BEAM.replace("return (", "return float3(1.0, 1.0, 1.0) * ("), {}, P.MP_EMISSIVE_COLOR)
+    graph.finish_only()
 
 
 def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb * Tint", scars=1.0, pictures=None, cut_out=False):
@@ -596,6 +684,7 @@ def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb 
     graph.feed("Hurt", graph.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1))
     graph.feed("Worn", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Worn", default_value=0.0))
     graph.feed("Scars", graph.node(unreal.MaterialExpressionConstant, r=scars))
+    graph.wet()
     graph.textures(Noise=noise)
     outputs = {"Rough": (F1, P.MP_ROUGHNESS), "Metal": (F1, P.MP_METALLIC)}
     if coat:
@@ -624,22 +713,33 @@ def car_glass(noise):
     return graph.finish(GLASS, {"Rough": (F1, P.MP_ROUGHNESS), "Spec": (F1, P.MP_SPECULAR), "Opacity": (F1, P.MP_OPACITY)})
 
 
+# Burn: how bright the left headlamp is, the right one, and whatever's behind.
+BURN = "float burn = Local.y > 0.0 ? Burn.z : Local.x < 0.0 ? Burn.x : Burn.y; "
+
+
+def burning(graph):
+    graph.feed("Local", graph.node(unreal.MaterialExpressionLocalPosition))
+    graph.feed("Burn", graph.node(unreal.MaterialExpressionVectorParameter, parameter_name="Burn", default_value=unreal.LinearColor(1, 1, 1, 1)))
+
+
 def lamps(noise):
     graph = Graph("M_CarLamps")
+    burning(graph)
     graph.feed("Color", graph.node(unreal.MaterialExpressionVertexColor))
     graph.feed("Glow", graph.node(unreal.MaterialExpressionVertexColor), "A")
-    return graph.finish("Rough = 0.1; Emit = Color.rgb * Glow * 6.0; return Color.rgb * 0.35;",
+    return graph.finish(BURN + "Rough = 0.1; Emit = Color.rgb * Glow * burn * 6.0; return Color.rgb * 0.35;",
                         {"Rough": (F1, P.MP_ROUGHNESS), "Emit": (F3, P.MP_EMISSIVE_COLOR)})
 
 
 def lit_lamps(picture, name="M_CarLampsLit"):
     """Lamps with a picture of their glass; the vertex colour says how bright."""
     graph = Graph(name, two_sided=True)
+    burning(graph)
     graph.feed("UV", graph.node(unreal.MaterialExpressionTextureCoordinate))
     graph.feed("Color", graph.node(unreal.MaterialExpressionVertexColor))
     graph.feed("Glow", graph.node(unreal.MaterialExpressionVertexColor), "A")
     graph.textures(BaseC=picture)
-    return graph.finish(SAMPLE + "float3 glass = TEX(BaseC, UV).rgb * Color.rgb; Rough = 0.08; Emit = glass * Glow * 5.0; return glass;",
+    return graph.finish(SAMPLE + BURN + "float3 glass = TEX(BaseC, UV).rgb * Color.rgb; Rough = 0.08; Emit = glass * Glow * burn * 5.0; return glass;",
                         {"Rough": (F1, P.MP_ROUGHNESS), "Emit": (F3, P.MP_EMISSIVE_COLOR)})
 
 
@@ -694,6 +794,7 @@ def props(noise):
     graph.feed("RoughIn", graph.node(each, data_index=3))
     graph.feed("MetalIn", graph.node(each, data_index=4))
     graph.feed("Glow", graph.node(each, data_index=5))
+    graph.wet()
     graph.textures(Noise=noise)
     graph.finish(PROPS, {"Rough": (F1, P.MP_ROUGHNESS), "Metal": (F1, P.MP_METALLIC), "Emit": (F3, P.MP_EMISSIVE_COLOR)})
 
@@ -706,19 +807,26 @@ def fence():
 
 
 def sky():
-    import_file(os.path.join(UNREAL, "..", "game", "assets", "sky", "kloppenheim_02_4k.hdr"), "/Game/Art/Textures", "T_NightSky")
-    picture = unreal.load_asset("/Game/Art/Textures/T_NightSky")
+    def load(name, *path):
+        import_file(os.path.join(UNREAL, *path), "/Game/Art/Textures", name)
+        picture = unreal.load_asset("/Game/Art/Textures/" + name)
+        if picture is not None:
+            picture.set_editor_property("max_texture_size", 2048 if isinstance(picture, unreal.TextureCube) else 4096)
+            assets.save_loaded_asset(picture)
+        return picture
+
+    load("T_CloudySky", "Art", "sky", "farmland_overcast_2k.hdr")
+    picture = load("T_NightSky", "..", "game", "assets", "sky", "kloppenheim_02_4k.hdr")
     if picture is None:
         return
     cube = isinstance(picture, unreal.TextureCube)
-    picture.set_editor_property("max_texture_size", 2048 if cube else 4096)
-    assets.save_loaded_asset(picture)
     unreal.log("DHART sky came in as %s" % type(picture).__name__)
     graph = Graph("M_NightSky", unreal.MaterialShadingModel.MSM_UNLIT, is_sky=True, two_sided=True)
     graph.feed("Sky", graph.node(unreal.MaterialExpressionTextureObjectParameter, parameter_name="Sky", texture=picture,
                                  sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR))
     graph.feed("Energy", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Energy", default_value=0.2))
     graph.feed("Cloud", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Cloud", default_value=0.0))
+    graph.feed("Tint", graph.node(unreal.MaterialExpressionVectorParameter, parameter_name="Tint", default_value=unreal.LinearColor(1, 1, 1, 1)))
     graph.finish(SKY["cube" if cube else "flat"], {})
 
 
@@ -801,12 +909,13 @@ def main():
     dirt.feed("Size", dirt.node(unreal.MaterialExpressionVectorParameter, parameter_name="Size", default_value=unreal.LinearColor(18.0, 401.06, 0.0, 0.0)))
     dirt.feed("World", dirt.node(unreal.MaterialExpressionWorldPosition))
     dirt.feed("Depth", dirt.node(unreal.MaterialExpressionPixelDepth))
+    dirt.wet()
     packed, loose = sets["muddytracks"], sets["ground112"]
     dirt.textures(PackedC=packed[0], PackedN=packed[1], PackedR=packed[2], LooseC=loose[0], LooseN=loose[1], LooseR=loose[2], Noise=noise, Damp=noise, Marks=noise)
     dirt.finish(DIRT, SURFACE)
 
     world = "World.xy * 0.01"
-    track("M_Asphalt", sets["asphalt031"], noise, ASPHALT, Marks=noise)
+    track("M_Asphalt", sets["asphalt031"], noise, ASPHALT, Damp=noise, Marks=noise)
     ground("M_Concrete", sets["concrete034"], noise, "UV", "2.4", "float3(0.82, 0.8, 0.76)")
     ground("M_Fairground", sets["gravel043"], noise, world, "2.2", "float3(0.72, 0.69, 0.66)", "lerp(0.6, 1.0, orh.g)")
     ground("M_Infield", sets["grass004"], noise, world, "2.5", "float3(0.5, 0.55, 0.42)", "lerp(0.85, 1.0, orh.g)")
@@ -820,6 +929,7 @@ def main():
     track("M_SnowGround", None, noise, SNOW_GROUND, snowy)
     puff(noise)
     snowfall()
+    beam()
 
     color = unreal.LinearColor
     slots = dict(car_slots(noise), **trailer_slots(noise), **{

@@ -21,6 +21,15 @@ namespace
 	constexpr double ReloadAfter = 0.7;  // s, so going past a track doesn't load it
 	const TCHAR* Controls = TEXT("WASD or arrow keys to drive, Space for the handbrake, R to get back on the track, Esc for a break. On a gamepad: triggers and left stick, A for the handbrake, Y to get back, Back for a break.");
 
+	const TCHAR* const TimeNames[] = {TEXT("Night"), TEXT("Late afternoon"), TEXT("Sunset"), TEXT("Early morning")};
+
+	const TCHAR* WeatherName(int32 Weather, int32 Paving)
+	{
+		const TCHAR* const Names[] = {TEXT("Clear"), TEXT("Rain"), TEXT("Fog")};
+		const TCHAR* const InSnow[] = {TEXT("Light snow"), TEXT("Heavy snow"), TEXT("Fog")};
+		return (Paving == 2 ? InSnow : Names)[Weather];
+	}
+
 	int32 Around(int32 Value, int32 By, int32 Count)
 	{
 		return ((Value + By) % Count + Count) % Count;
@@ -136,8 +145,12 @@ void ADHGameMode::AddPlanRows(FDHMenuPage& Page, TFunction<FDHMenuPage()> Again)
 		It.Paving = Around(It.Paving, By, 3);
 		Reload();
 	}));
-	Page.Rows.Add(Choice(TEXT("Time"), TEXT("Under the lights, or in the last of the sun."), [&It] { return FString(It.bDay ? TEXT("Late afternoon") : TEXT("Night")); }, [&It, Reload](int32) {
-		It.bDay = !It.bDay;
+	Page.Rows.Add(Choice(TEXT("Time"), TEXT("Under the lights, in the last of the sun, or before the fair opens."), [&It] { return FString(TimeNames[It.Time]); }, [&It, Reload](int32 By) {
+		It.Time = Around(It.Time, By, int32(dh::port::Daytime::Count));
+		Reload();
+	}));
+	Page.Rows.Add(Choice(TEXT("Weather"), TEXT("Rain makes asphalt slippery and clay greasy, and stands in puddles that are worse. In snow it just snows harder. Fog hides who's coming."), [&It] { return FString(WeatherName(It.Weather, It.Paving)); }, [&It, Reload](int32 By) {
+		It.Weather = Around(It.Weather, By, int32(dh::port::Weather::Count));
 		Reload();
 	}));
 	Page.Rows.Add(Choice(TEXT("Game"), TEXT("King of the hill: catch the trailer, drive up its ramp and stay there for a lap. Race: be the first to have gone round often enough. Figure 8: the same, on a track that crosses itself: look both ways. Demo derby: run into everybody, and be the last one running. A minute without a hit and you're out."), [&It] {
@@ -278,7 +291,7 @@ FDHMenuPage ADHGameMode::LobbyPage()
 		const dh::port::Plan& Plan = Guest->plan();
 		const TCHAR* Pavings[] = {TEXT("clay"), TEXT("asphalt"), TEXT("snow")};
 		Page.Text.Add(TEXT("#Next round"));
-		Page.Text.Add(FString::Printf(TEXT("%s on %s, %s, %d bots"), Plan.hill ? TEXT("King of the hill") : Plan.derby ? TEXT("Demo derby") : *FString::Printf(TEXT("%s over %d %s"), Plan.eight ? TEXT("Figure 8") : TEXT("Race"), Plan.laps, Plan.laps == 1 ? TEXT("lap") : TEXT("laps")), Pavings[Plan.paving], Plan.day ? TEXT("late afternoon") : TEXT("at night"), Plan.bots));
+		Page.Text.Add(FString::Printf(TEXT("%s on %s, %s, %s, %d bots"), Plan.hill ? TEXT("King of the hill") : Plan.derby ? TEXT("Demo derby") : *FString::Printf(TEXT("%s over %d %s"), Plan.eight ? TEXT("Figure 8") : TEXT("Race"), Plan.laps, Plan.laps == 1 ? TEXT("lap") : TEXT("laps")), Pavings[Plan.paving], *FString(TimeNames[Plan.time]).ToLower(), *FString(WeatherName(Plan.weather, Plan.paving)).ToLower(), Plan.bots));
 	}
 	AddCarRows(Page);
 	if (Host)

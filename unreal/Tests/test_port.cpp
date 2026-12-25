@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "dh/port/car_specs.hpp"
+#include "dh/port/conditions.hpp"
 #include "dh/port/chassis.hpp"
 #include "dh/port/driving_aids.hpp"
 #include "dh/port/glass.hpp"
@@ -216,10 +217,11 @@ void test_eight() {
     check(laps == 1, "half the eight counts as a lap");
 }
 
-void test_laps(vehicle::Paving paving, const char* name, double fastest, double slowest, bool eight = false) {
+void test_laps(vehicle::Paving paving, const char* name, double fastest, double slowest, bool eight = false, bool raining = false) {
     constexpr double kStep = 1.0 / 120.0;
     OvalTrack track = eight ? OvalTrack::figure_eight(paving) : OvalTrack();
     track.paving = paving;
+    track.raining = raining;
     for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
         TestCar car(static_cast<BodyStyle>(style), 1);
         car.track = &track;
@@ -342,11 +344,12 @@ void test_race_rules() {
 // back. Nothing here stops them driving through each other, so it counts how
 // often they would have bumped.
 // Returns how often. `rough`: how they drive.
-int test_race(vehicle::Paving paving, const char* name, bool eight = false, double rough = 0.0) {
+int test_race(vehicle::Paving paving, const char* name, bool eight = false, double rough = 0.0, bool raining = false) {
     constexpr double kStep = 1.0 / 120.0;
     constexpr int kCars = 8;
     OvalTrack track = eight ? OvalTrack::figure_eight(paving) : OvalTrack();
     track.paving = paving;
+    track.raining = raining;
     std::vector<TestCar> cars;
     std::vector<RaceDriver> drivers(kCars);
     std::vector<LapClock> clocks(kCars);
@@ -424,6 +427,83 @@ int test_race(vehicle::Paving paving, const char* name, bool eight = false, doub
     return bumps;
 }
 
+// How hard a car stops, as a share of g: from 16 m/s with the pedal down, all
+// the way across the track and at several places along it.
+double stops_with(const OvalTrack& track) {
+    constexpr double kStep = 1.0 / 120.0;
+    double sum = 0.0;
+    int runs = 0;
+    for (double along = 4.0; along < track.straight_length - 30.0; along += 9.0) {
+        for (double lateral = -6.0; lateral < 7.0; lateral += 3.0, ++runs) {
+            TestCar car(BodyStyle::Sedan, 1);
+            car.track = &track;
+            car.track_ground = track.ground();
+            car.body.pose = track.pose_at(along, lateral);
+            car.body.pose.origin += car.body.pose.up * 0.72;
+            car.body.center_of_mass = car.body.pose.to_world(car.setup.center_of_mass);
+            car.body.linear_velocity = car.body.pose.back * -16.0;
+            vehicle::DriverInput input;
+            for (int i = 0; i < 24; ++i) {
+                car.tick(input, kStep);
+            }
+            const double from = car.chassis.ground_speed();
+            int steps = 0;
+            for (input.brake = 0.75; steps < 120 * 8 && car.chassis.ground_speed() > 4.0; ++steps) {
+                car.tick(input, kStep);
+            }
+            sum += (from - car.chassis.ground_speed()) / (steps * kStep) / 9.81;
+        }
+    }
+    return sum / runs;
+}
+
+void test_rain() {
+    check(!rains(Weather::Fog, vehicle::Paving::Clay) && rains(Weather::Rain, vehicle::Paving::Asphalt) && !rains(Weather::Rain, vehicle::Paving::Snow), "it rains in the wrong places");
+    check(headlights_on(Daytime::Night, Weather::Clear) && !headlights_on(Daytime::Afternoon, Weather::Clear) && !headlights_on(Daytime::Morning, Weather::Clear) &&
+              headlights_on(Daytime::Afternoon, Weather::Rain) && headlights_on(Daytime::Morning, Weather::Fog) && lamplight(Daytime::Sunset, Weather::Clear) < 1.0,
+          "the lights are on at the wrong time");
+    check(headlamps_left(100.0, true) == Headlamps{1.0, 1.0} && headlamps_left(30.0, true) == Headlamps{0.0, 1.0} && headlamps_left(5.0, true) == Headlamps{0.0, 0.0} &&
+              headlamps_left(100.0, false) == Headlamps{0.0, 0.0},
+          "headlamps don't break in turn");
+
+    for (const vehicle::Paving paving : {vehicle::Paving::Clay, vehicle::Paving::Asphalt}) {
+        const bool clay = paving == vehicle::Paving::Clay;
+        const char* names[] = {"oval", "eight", "arena"};
+        for (int shape = 0; shape < 3; ++shape) {
+            OvalTrack dry = shape == 0 ? OvalTrack() : shape == 1 ? OvalTrack::figure_eight(paving) : OvalTrack::derby_arena(paving);
+            dry.paving = paving;
+            OvalTrack wet = dry;
+            wet.raining = true;
+            const TrackGround before = dry.ground(), after = wet.ground();
+            double lost = 0.0, deepest = 0.0, least = 1.0, step = 0.0;
+            int spots = 0, puddles = 0;
+            const double half = dry.track_width * 0.5 - 0.3;
+            for (double along = 0.0; along < dry.lap_length(); along += 0.5) {
+                for (double lateral = -half; lateral <= half; lateral += 0.5, ++spots) {
+                    const Vec3 at = dry.point_at(along, lateral), next = dry.point_at(along + 0.1, lateral);
+                    const double water = after.water(at.x, at.z);
+                    lost += after.sample(at.x, at.z).grip.mu / before.sample(at.x, at.z).grip.mu;
+                    check(after.sample(at.x, at.z).grip.mu <= before.sample(at.x, at.z).grip.mu + 0.02 && before.water(at.x, at.z) == 0.0, "rain makes it grippier" + text(" by %.3f at %.1f, %.1f", after.sample(at.x, at.z).grip.mu - before.sample(at.x, at.z).grip.mu, along, lateral));
+                    deepest = std::max(deepest, water);
+                    least = std::min(least, water);
+                    puddles += water > 0.8 ? 1 : 0;
+                    step = std::max(step, std::abs(after.water(next.x, next.z) - water));
+                }
+            }
+            const double share = static_cast<double>(puddles) / spots;
+            std::printf("rain on %s, %-5s: %.2f of the grip left, puddles on %.0f%% of it\n", clay ? "clay   " : "asphalt", names[shape], lost / spots, share * 100.0);
+            check(deepest > 0.9 && least >= 0.5 && share > 0.06 && share < 0.4 && step < 0.35, std::string("no proper puddles on the ") + names[shape]);
+        }
+        OvalTrack track;
+        track.paving = paving;
+        const double dry = stops_with(track);
+        track.raining = true;
+        const double wet = stops_with(track);
+        std::printf("stopping on %s: %.2f g dry, %.2f g wet, %.2f of it\n", clay ? "clay" : "asphalt", dry, wet, wet / dry);
+        check(std::abs(wet / dry - track.weather_grip()) < 0.06, "drivers expect something else of the rain than there is");
+    }
+}
+
 // Facing the wrong way after a spin: turns round and carries on.
 void test_turns_round() {
     constexpr double kStep = 1.0 / 120.0;
@@ -459,6 +539,7 @@ void test_rough() {
     }
     test_race(vehicle::Paving::Asphalt, "mean asphalt 8", true, 1.0);
     test_race(vehicle::Paving::Snow, "mean snow 8", true, 1.0);
+    test_race(vehicle::Paving::Asphalt, "mean wet asph 8", true, 1.0, true);
 }
 
 // Windows: a windscreen, a side window on each side and one in the back.
@@ -550,6 +631,11 @@ void test_spray() {
     check(mark_left(wheel).cover == 0.0, "rolling on asphalt leaves a mark");
     wheel.slip_angle = 0.6;
     check(mark_left(wheel).cover > 0.3 && mark_left(wheel).half_width > 0.15, "sliding on asphalt leaves no skid mark");
+    wheel.water = 0.7;
+    check(mark_left(wheel).cover < 0.2, "it leaves as much of one in the wet");
+    const auto in_rain = [](Surface s, double speed) { return thrown_up(static_cast<int>(s), speed, 0.05, 0.6, 0.6); };
+    check(in_rain(Surface::Asphalt, 20.0).water > 0.5 && in_rain(Surface::Asphalt, 20.0).smoke < 0.4 && in_rain(Surface::Asphalt, 2.0).water < 0.05, "wet asphalt throws up the wrong things");
+    check(in_rain(Surface::LooseDirt, 20.0).dust == 0.0 && in_rain(Surface::LooseDirt, 20.0).mud > 0.3 && in_rain(Surface::LooseDirt, 20.0).water > 0.1, "wet clay is dusty");
     wheel = {true, {}, static_cast<int>(Surface::DeepSnow), 0.02, 0.02};
     check(mark_left(wheel).depth > 0.9, "no track in deep snow");
 
@@ -731,7 +817,14 @@ int main() {
     test_laps(vehicle::Paving::Clay, "clay 8", 22.0, 34.0, true);
     test_laps(vehicle::Paving::Asphalt, "asphalt 8", 20.0, 32.0, true);
     test_laps(vehicle::Paving::Snow, "snow 8", 28.0, 44.0, true);
+    test_rain();
+    test_laps(vehicle::Paving::Clay, "wet clay", 23.0, 36.0, false, true);
+    test_laps(vehicle::Paving::Asphalt, "wet asph", 22.0, 35.0, false, true);
+    test_laps(vehicle::Paving::Clay, "wet clay 8", 23.0, 38.0, true, true);
+    test_laps(vehicle::Paving::Asphalt, "wet asph 8", 22.0, 37.0, true, true);
     test_race_rules();
+    test_race(vehicle::Paving::Clay, "wet clay", false, 0.0, true);
+    test_race(vehicle::Paving::Asphalt, "wet asph", false, 0.0, true);
     test_race(vehicle::Paving::Clay, "clay");
     test_race(vehicle::Paving::Asphalt, "asphalt");
     test_race(vehicle::Paving::Snow, "snow");

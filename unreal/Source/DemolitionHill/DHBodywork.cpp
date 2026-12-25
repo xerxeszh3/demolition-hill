@@ -257,6 +257,67 @@ void UDHBodywork::Dirty(const FLinearColor& Dirt)
 	}
 }
 
+TArray<FVector> UDHBodywork::Headlamps()
+{
+	FVector Sum[2] = {FVector::ZeroVector, FVector::ZeroVector};
+	int32 Count[2] = {0, 0}, Most[2] = {0, 0};
+	for (const FDHPart& Part : Parts)
+	{
+		const int32 Before[2] = {Count[0], Count[1]};
+		const TSharedPtr<const FDHPartShape> Shape = Part.Shape ? Part.Shape : ReadShape(Part.Whole->GetStaticMesh());
+		for (const FDHPartShape::FSection& Section : Shape->Sections)
+		{
+			for (int32 i = Section.First; Section.bGlass && i < Section.First + Section.Count; ++i)
+			{
+				const FColor& Color = Shape->Colors[i];
+				const Float3& At = Shape->Sheet->points[i];
+				if (Color.A > 50 && FMath::Min3(Color.R, Color.G, Color.B) > 90 && At.z < -1.0f && FMath::Abs(At.x) > 0.2f)
+				{
+					const int32 Side = At.x < 0.0f ? 0 : 1;
+					Sum[Side] += FVector(-At.z, At.x, At.y) * 100.0;
+					++Count[Side];
+				}
+			}
+		}
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			if (Count[Side] - Before[Side] > Most[Side])
+			{
+				Most[Side] = Count[Side] - Before[Side];
+				LampPieces[Side] = Part.Piece;
+			}
+		}
+	}
+	if (Count[0] == 0 || Count[1] == 0)
+	{
+		return {};
+	}
+	return {Sum[0] / Count[0], Sum[1] / Count[1]};
+}
+
+bool UDHBodywork::Wired(int32 Side) const
+{
+	const int32 Piece = LampPieces[Side];
+	return Piece == INDEX_NONE || Wreck.pieces()[Piece].state != dh::port::Wreck::State::Gone;
+}
+
+void UDHBodywork::Shine(const FLinearColor& Burn)
+{
+	Burning = Burn;
+	for (const FDHPart& Part : Parts)
+	{
+		// Off the car, its wires are torn.
+		const bool bGone = Part.Piece != INDEX_NONE && Wreck.pieces()[Part.Piece].state == dh::port::Wreck::State::Gone;
+		for (int32 Slot = 0; Slot < Part.Whole->GetNumMaterials(); ++Slot)
+		{
+			if (UMaterialInstanceDynamic* Skin = Cast<UMaterialInstanceDynamic>(Part.Whole->GetMaterial(Slot)))
+			{
+				Skin->SetVectorParameterValue(TEXT("Burn"), bGone ? FLinearColor::Black : Burn);
+			}
+		}
+	}
+}
+
 void UDHBodywork::Touch(uint64 Other, const FVector& At, const FVector& Push, double Impulse)
 {
 	const FTransform Car = GetComponentTransform();
@@ -349,6 +410,10 @@ void UDHBodywork::Step(float DeltaSeconds, const dh::port::SprayCar& Trace, dh::
 				Bend(Part);
 			}
 		}
+	}
+	if (!Wreck.broken_off().empty())
+	{
+		Shine(Burning);
 	}
 }
 
@@ -584,4 +649,5 @@ void UDHBodywork::Repair()
 		}
 	}
 	Debris.Reset();
+	Shine(Burning);
 }

@@ -275,7 +275,7 @@ vehicle::DriverInput DerbyDriver::attack(const OvalTrack& arena, const BodyState
     const double distance = std::max(std::hypot(at.x, at.z), 2.0);
     // As fast as the bend that leads there allows.
     const double bend = 2.0 * std::sin(std::min(std::abs(angle), 0.5 * kPi)) / distance;
-    const double grip = arena.paving == vehicle::Paving::Snow ? 4.0 : arena.paving == vehicle::Paving::Asphalt ? 7.0 : 5.2;
+    const double grip = arena.paving == vehicle::Paving::Snow ? 4.0 : (arena.paving == vehicle::Paving::Asphalt ? 7.0 : 5.2) * arena.weather_grip();
     const double desired = std::clamp(std::sqrt(grip / std::max(bend, 1e-3)), 4.0, kTopSpeed * mix(0.6, 1.0, rough));
     out.steer = std::clamp(angle * kSteerGain, -1.0, 1.0);
     out.throttle = std::clamp((desired - speed) * 0.6, 0.0, std::min(pedal, pedal_));

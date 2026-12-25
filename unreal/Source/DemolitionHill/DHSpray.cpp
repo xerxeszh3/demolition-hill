@@ -42,6 +42,8 @@ namespace
 			return {FLinearColor(1.0f, 0.28f, 0.05f), FLinearColor(1.0f, 0.65f, 0.28f), 0.5f};
 		case Muck::Glass:
 			return {FLinearColor(0.2f, 0.27f, 0.25f), FLinearColor(0.75f, 0.85f, 0.82f), 0.06f};
+		case Muck::Water:
+			return {FLinearColor(0.16f, 0.17f, 0.18f), FLinearColor(0.5f, 0.52f, 0.54f), 0.08f};
 		case Muck::Splinter:
 			return {FLinearColor(0.012f, 0.012f, 0.013f), FLinearColor(0.5f, 0.5f, 0.52f), 0.35f};
 		default:
@@ -59,6 +61,8 @@ namespace
 			return FLinearColor(0.4f, 0.31f, 0.23f);
 		case Muck::Smoke:
 			return FLinearColor(0.72f, 0.72f, 0.74f);
+		case Muck::Water:
+			return FLinearColor(0.62f, 0.65f, 0.68f);
 		case Muck::Steam:
 			return FLinearColor(0.9f, 0.9f, 0.92f);
 		case Muck::Soot:
@@ -205,11 +209,11 @@ void ADHSpray::DrawClods()
 		// The mesh is 1 cm in radius. Shrinks away at the end of its time.
 		const double Left = FMath::Clamp((Clod.life - Clod.age) * 2.0, 0.0, 1.0);
 		FVector Scale = FVector(1.0, 0.75 + 0.4 * Clod.shade, 0.8) * (Clod.size * 100.0 * Left);
-		if (Clod.muck == Muck::Spark)
+		if (Clod.muck == Muck::Spark || Clod.muck == Muck::Water)
 		{
 			// A streak along the way it's flying.
 			Turn = FRotationMatrix::MakeFromX(DHConvert::Direction(Clod.velocity)).ToQuat();
-			Scale.X *= 3.0 + Clod.velocity.length() * 1.5;
+			Scale.X *= Clod.muck == Muck::Water ? 1.0 + Clod.velocity.length() * 0.5 : 3.0 + Clod.velocity.length() * 1.5;
 		}
 		else if (Clod.muck == Muck::Splinter)
 		{

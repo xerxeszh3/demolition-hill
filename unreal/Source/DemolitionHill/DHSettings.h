@@ -37,7 +37,9 @@ struct FDHChoices
 	UPROPERTY()
 	int32 Rough = 1;  // how they drive: polite, rough, mean
 	UPROPERTY()
-	bool bDay = false;
+	int32 Time = 0;  // dh::port::Daytime
+	UPROPERTY()
+	int32 Weather = 0;  // dh::port::Weather
 	UPROPERTY()
 	int32 Game = 0;  // EDHGame
 	UPROPERTY()

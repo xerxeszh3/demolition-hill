@@ -91,6 +91,7 @@ namespace
 					++Missing;
 				}
 			}
+			New->add(dh::port::kRain, dh::port::rain_noise());
 			if (Missing > 0)
 			{
 				UE_LOG(LogDemolitionHill, Warning, TEXT("%d recordings are missing; run import_art.py"), Missing);
@@ -143,6 +144,7 @@ void ADHSound::Follow(const ADHTrack* Track, const TArray<TObjectPtr<ADHCar>>& I
 {
 	Cars = InCars;
 	bTruck = bInTruck;
+	bRaining = Track->Shape().raining;
 	std::vector<double> Gearings;
 	for (int32 i = 0; i < Cars.Num(); ++i)
 	{
@@ -180,6 +182,7 @@ void ADHSound::Tick(float DeltaSeconds)
 	dh::port::RoundNoise Round;
 	const ADHGameMode* Mode = GetWorld()->GetAuthGameMode<ADHGameMode>();
 	Round.racing = true;
+	Round.rain = bRaining ? 1.0 : 0.0;
 	Round.finished = Mode && Mode->Decided();
 	Round.last_lap = Mode ? Mode->LastLap() : 0.0;
 	for (int32 i = 0; i < Cars.Num(); ++i)

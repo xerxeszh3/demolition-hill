@@ -33,6 +33,11 @@ private:
     std::map<std::string, std::shared_ptr<const Clip>> clips_;
 };
 
+// Rain on the ground all round, and on a car's roof: a few seconds that go on
+// for ever. There's no recording of it, so add it to the bank as kRain.
+constexpr const char* kRain = "rain";
+Clip rain_noise();
+
 // The same seed always gives the same engine.
 EngineMake engine_for(BodyStyle style, std::uint32_t seed);
 EngineMake truck_engine(std::uint32_t seed);
@@ -64,6 +69,7 @@ struct RoundNoise {
     bool finished = false;
     std::vector<double> holds;  // 0..1 per car; not on the trailer = below 0
     double last_lap = 0.0;      // 0..1 of a race's
+    double rain = 0.0;          // 0..1
 };
 
 // 0..1, as the sliders have it.
@@ -92,7 +98,7 @@ private:
         double start = 0.0;
     };
     struct Car {
-        enum { Roll, Slide, Gravel, Squeal, Deck, Scrape, Loops };
+        enum { Roll, Slide, Gravel, Squeal, Deck, Scrape, Hiss, Loops };
         std::array<Loop, Loops> loops;
         double engine_db = -40.0;
         double pack_db = 0.0;

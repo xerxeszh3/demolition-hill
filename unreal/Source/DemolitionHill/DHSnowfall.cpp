@@ -18,9 +18,22 @@ namespace
 		int32 Count;
 	};
 	// Many close by, and the odd one further off.
-	constexpr FLayer FlakeLayers[] = {{16.0f, 14000}, {64.0f, 36000}};
+	constexpr FLayer LightLayers[] = {{16.0f, 14000}, {64.0f, 36000}};
+	constexpr FLayer HeavyLayers[] = {{16.0f, 26000}, {64.0f, 70000}};
+	constexpr FLayer RainLayers[] = {{16.0f, 11000}, {32.0f, 22000}};
 	constexpr double Biggest = 64.0;
-	constexpr float FlakeSize = 0.013f;  // m from the middle to the edge of a big one: clumps, to be seen at speed
+	/** As FLAKE has it. */
+	struct FFall
+	{
+		float Size;     // m from the middle to the edge of a big one
+		float Fall;     // m/s, of the slowest
+		float Sway;     // 0..1
+		float Shutter;  // s that each is drawn out over
+		float Dense;    // how much of what's behind it covers
+	};
+	constexpr FFall Snow{0.013f, 1.0f, 1.0f, 0.004f, 1.0f};  // clumps, to be seen at speed
+	constexpr FFall Snowstorm{0.013f, 1.7f, 1.0f, 0.004f, 1.0f};
+	constexpr FFall Rain{0.0016f, 7.5f, 0.0f, 0.016f, 1.1f};
 	// The light that comes through and round them, which the lamps' own doesn't cover.
 	constexpr float NightGlow = 0.09f;
 	constexpr float DayGlow = 0.6f;
@@ -58,7 +71,7 @@ void ADHSnowfall::BeginPlay()
 	TArray<int32> Triangles;
 	FRandomStream Dice(24);
 	const auto Roll = [&Dice] { return FMath::FloorToFloat(Dice.FRand() * Grain) / Grain; };
-	for (const FLayer& Layer : FlakeLayers)
+	for (const FLayer& Layer : bRain ? MakeArrayView(RainLayers) : bHeavy ? MakeArrayView(HeavyLayers) : MakeArrayView(LightLayers))
 	{
 		for (int32 i = 0; i < Layer.Count; ++i)
 		{
@@ -79,8 +92,13 @@ void ADHSnowfall::BeginPlay()
 	}
 	Flakes->CreateMeshSection(0, Vertices, Triangles, Normals, Places, More, Boxes, Corners, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
 	Material = UMaterialInstanceDynamic::Create(Look, this);
-	Material->SetScalarParameterValue(TEXT("Size"), FlakeSize);
-	Material->SetScalarParameterValue(TEXT("Glow"), bNight ? NightGlow : DayGlow);
+	const FFall& Way = bRain ? Rain : bHeavy ? Snowstorm : Snow;
+	Material->SetScalarParameterValue(TEXT("Size"), Way.Size);
+	Material->SetScalarParameterValue(TEXT("Fall"), Way.Fall);
+	Material->SetScalarParameterValue(TEXT("Sway"), Way.Sway);
+	Material->SetScalarParameterValue(TEXT("Shutter"), Way.Shutter);
+	Material->SetScalarParameterValue(TEXT("Dense"), Way.Dense);
+	Material->SetScalarParameterValue(TEXT("Glow"), FMath::Lerp(NightGlow, DayGlow, Daylight));
 	Flakes->SetMaterial(0, Material);
 }
 

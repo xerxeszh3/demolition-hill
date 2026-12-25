@@ -28,6 +28,7 @@ namespace
 	constexpr double ArenaTowers[] = {0.12, 0.5, 0.88};  // of the way round each of its turns: the stands fill its sides
 	constexpr double ArenaStand = 36.0;  // m
 	constexpr double TowerHeight = 18.2;
+	constexpr float TowerCandelas = 3500.0f;  // each; any more and nobody needs headlights
 	constexpr double FenceHeight = 2.8;
 	constexpr double FencePostSpacing = 3.0;
 	constexpr double GantryHeight = 6.4;
@@ -102,12 +103,12 @@ void ADHFair::Tick(float DeltaSeconds)
 	BigWheel->AddLocalRotation(FQuat(FVector::ForwardVector, WheelSpin * DeltaSeconds));
 }
 
-void ADHFair::Build(const ADHTrack* Track, bool bNight)
+void ADHFair::Build(const ADHTrack* Track, float Lamps)
 {
 	Oval = Track->Shape();
-	bLit = bNight;
+	bLit = Lamps > 0.0f;
 	bSnowy = Oval.paving == dh::vehicle::Paving::Snow;
-	LampShare = bSnowy ? SnowLight : 1.0f;
+	LampShare = Lamps * (bSnowy ? SnowLight : 1.0f);
 	BuildTowers();
 	BuildFence();
 	BuildStringLights();
@@ -200,10 +201,10 @@ void ADHFair::BuildTowers()
 		{
 			// Round lamps in two rows, facing the track.
 			const Pose At = In(Head, {-1.2 + 0.8 * (Lamp % 4), Lamp < 4 ? 0.36 : -0.36, -0.16}, Right, UE_DOUBLE_HALF_PI);
-			Pipes.Add(Place(At, {0.6, 0.12, 0.6}), FLinearColor(1.0f, 0.94f, 0.82f), 0.3f, 0.0f, bLit ? 30.0f : 0.0f);
+			Pipes.Add(Place(At, {0.6, 0.12, 0.6}), FLinearColor(1.0f, 0.94f, 0.82f), 0.3f, 0.0f, bLit ? 30.0f * FMath::Min(LampShare * 1.5f, 1.0f) : 0.0f);
 		}
 		if (USpotLightComponent* Light = AddSpot(Tower.origin + Up * (TowerHeight - 0.4) - Tower.back * 0.6, Oval.point_at(Along, -2.0 * Loop.side),
-				FLinearColor(1.0f, 0.93f, 0.8f), 4300.0f, 95.0f, 62.0f, true))
+				FLinearColor(1.0f, 0.93f, 0.8f), TowerCandelas, 95.0f, 62.0f, true))
 		{
 			Light->SetSourceRadius(60.0f);
 			Light->SetVolumetricScatteringIntensity(1.6f);

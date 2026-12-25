@@ -10,7 +10,7 @@ class UMaterialInstanceDynamic;
 class UProceduralMeshComponent;
 
 /**
- * Snow falling round whoever's looking. The flakes stand still in one mesh,
+ * Snow or rain falling round whoever's looking. The flakes stand still in one mesh,
  * and the graphics card works out where each is (FLAKE in import_art.py):
  * they fall through a box of the world that goes along with the camera, and
  * come in on the other side as they leave it.
@@ -23,7 +23,10 @@ class ADHSnowfall : public AActor
 public:
 	ADHSnowfall();
 
-	bool bNight = true;  // before BeginPlay
+	// Before BeginPlay.
+	bool bRain = false;
+	bool bHeavy = false;
+	float Daylight = 0.0f;  // 0..1
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;

@@ -14,6 +14,8 @@ constexpr double kClodsPerSecond = 230.0;  // a wheel at full throw
 constexpr double kPuffsPerSecond = 24.0;
 constexpr double kSmokePerSecond = 40.0;
 constexpr double kMistPerSecond = 9.0;
+constexpr double kWaterPerSecond = 26.0;
+constexpr double kDropsPerSecond = 150.0;
 constexpr double kLieFor = 9.0;           // s a lump stays where it fell
 constexpr double kLiesAbove = 0.018;      // m; anything smaller is gone on landing
 constexpr double kOwnGrime = 1.0 / 75.0;  // per second at full throw
@@ -46,8 +48,17 @@ double sliding(const WheelTrace& wheel, double spin, double skid) {
 
 }  // namespace
 
-Thrown thrown_up(int surface, double speed, double slip_ratio, double slip_angle) {
+Thrown thrown_up(int surface, double speed, double slip_ratio, double slip_angle, double water) {
     const double slide = std::abs(slip_ratio) * 0.8 + std::abs(slip_angle) * 1.8;
+    if (water > 0.0) {
+        // Rain lays the dust, and keeps the rubber cool.
+        Thrown wet = thrown_up(surface, speed, slip_ratio, slip_angle);
+        wet.dust = 0.0;
+        wet.smoke *= 1.0 - 0.8 * std::min(water * 1.5, 1.0);
+        const bool hard = static_cast<Surface>(surface) == Surface::Asphalt;
+        wet.water = std::clamp((speed - 3.0) / 17.0 + slide * 0.25 * std::min(speed / 8.0, 1.0), 0.0, 1.0) * water * (hard ? 1.0 : 0.45);
+        return wet;
+    }
     double muddy = 0.0, dusty = 0.0;
     switch (static_cast<Surface>(surface)) {
         case Surface::Asphalt:
@@ -77,6 +88,7 @@ TyreMark mark_left(const WheelTrace& wheel) {
         case Surface::Asphalt:
             // Rolling tyres leave next to nothing on tarmac; sliding ones, black lines.
             mark.slide = smoothstep(0.22, 0.8, mark.slide);
+            mark.slide *= 1.0 - 0.7 * std::min(wheel.water * 1.5, 1.0);  // and hardly any in the wet
             mark.cover = mark.slide * 0.45;
             return mark;
         case Surface::PackedDirt: mark.depth = 0.35; mark.cover = 0.45; break;
@@ -113,33 +125,39 @@ void Spray::throw_up(const SprayCar& car, std::uint8_t index, double dt) {
         if (!wheel.down) {
             continue;
         }
-        const Thrown thrown = thrown_up(wheel.surface, speed, wheel.slip_ratio, wheel.slip_angle);
+        const Thrown thrown = thrown_up(wheel.surface, speed, wheel.slip_ratio, wheel.slip_angle, wheel.water);
         const Muck muck = muck_of(static_cast<Surface>(wheel.surface));
         const bool front = w < 2;
         grime_[index].low += thrown.mud * kOwnGrime * dt * 0.25;
         // Mud leaves the tread at the speed the tread is turning.
         const double spin = std::abs(wheel.slip_ratio);
         const double tread = std::clamp(std::max(speed * (1.0 + std::min(spin, 1.0)), std::min(spin, 1.5) * 6.0), 1.5, kFastestThrow);
-        int count = 0;
-        if (thrown.mud > 0.05 && chance(thrown.mud * kClodsPerSecond * (front ? 0.6 : 1.2) * dt, count)) {
-            for (; count > 0 && clods_.size() < kMostClods; --count) {
+        const auto fling = [&](double rate, Muck of) {
+            int count = 0;
+            for (chance(rate * (front ? 0.6 : 1.2) * dt, count); count > 0 && clods_.size() < kMostClods; --count) {
                 Clod c;
                 const double turn = roll(0.4, 1.4);  // round the back of the tyre from the ground up
                 c.at = wheel.at + car.pose.right * roll(-0.11, 0.11) + car.pose.back * (way * std::sin(turn) * 0.34) +
                        car.pose.up * (0.05 + (1.0 - std::cos(turn)) * 0.34);
                 const Vec3 out = (car.pose.back * way + car.pose.up * roll(0.05, 0.62) + car.pose.right * (roll(-0.24, 0.24) + roll(-0.1, 0.1))).normalized();
                 c.velocity = car.velocity + out * (tread * roll(0.15, 0.75));
-                c.size = 0.006 + (muck == Muck::Dirt ? 0.02 : 0.034) * std::pow(roll(), 3.5);
+                c.size = of == Muck::Water ? roll(0.003, 0.008) : 0.006 + (of == Muck::Dirt ? 0.02 : 0.034) * std::pow(roll(), 3.5);
                 c.life = 3.0;
                 c.shade = static_cast<float>(roll());
                 c.owner = index;
-                c.muck = muck;
+                c.muck = of;
                 // Spread over the step, or they'd fly in clumps.
                 const double since = roll() * dt;
                 c.at += (c.velocity - car.velocity) * since;
                 c.before = c.at;
                 clods_.push_back(c);
             }
+        };
+        if (thrown.mud > 0.05) {
+            fling(thrown.mud * kClodsPerSecond, muck);
+        }
+        if (thrown.water > 0.05) {
+            fling(thrown.water * kDropsPerSecond, Muck::Water);
         }
         const auto cloud = [&](double rate, Muck of, double strength, double size, double growth, double life) {
             int puffs = 0;
@@ -159,6 +177,9 @@ void Spray::throw_up(const SprayCar& car, std::uint8_t index, double dt) {
         };
         if (thrown.smoke > 0.05) {
             cloud(kSmokePerSecond * thrown.smoke, Muck::Smoke, 0.3 * thrown.smoke, 0.3, 1.5, 2.2);
+        }
+        if (thrown.water > 0.05) {
+            cloud(kWaterPerSecond * (0.4 + 0.6 * thrown.water), Muck::Water, 0.05 + 0.3 * thrown.water, 0.26, 1.7, 0.9);
         }
         if (thrown.dust > 0.05) {
             cloud(kPuffsPerSecond * thrown.dust, muck, 0.34 * thrown.dust + 0.05, 0.3, 1.4, 1.5);
@@ -292,7 +313,7 @@ void Spray::fly(const OvalTrack& track, const std::vector<SprayCar>& cars, doubl
                 }
                 const Vec3 in = cars[k].pose.to_local_direction(off);
                 if (std::abs(in.x) < 0.92 && std::abs(in.z) < 2.45 && in.y > -0.45 && in.y < 0.75) {
-                    grime_[k].front += kHitGrime * std::pow(c.size / 0.02, 2.0);
+                    grime_[k].front += c.muck == Muck::Water ? 0.0 : kHitGrime * std::pow(c.size / 0.02, 2.0);
                     gone = true;
                 }
             }

@@ -191,9 +191,10 @@ void test_parked() {
     check(std::abs(stopped) < 3.0 && car.chassis.sim().telemetry().gear > 0 && std::abs(car.chassis.ground_speed()) < 0.1, "braking from a roll backs it up");
 }
 
-void test_tows(vehicle::Paving paving, const char* name) {
+void test_tows(vehicle::Paving paving, const char* name, bool raining = false) {
     OvalTrack track;
     track.paving = paving;
+    track.raining = raining;
     double worst_fold = 0.0, strayed = 0.0, apart = 0.0, slowest = 99.0;
     int resets = 0;
     constexpr int kTrucks = 4;
@@ -232,9 +233,10 @@ struct Mishaps {
 };
 
 // `most`: what may go wrong in it.
-Mishaps test_round(vehicle::Paving paving, const char* name, double rough = 0.0, std::uint32_t truck = 4242, Mishaps most = {1, 3}) {
+Mishaps test_round(vehicle::Paving paving, const char* name, double rough = 0.0, std::uint32_t truck = 4242, Mishaps most = {1, 3}, bool raining = false) {
     OvalTrack track;
     track.paving = paving;
+    track.raining = raining;
     constexpr int kCars = 4;
     TestRig rig(&track, kTruckStart);
     TruckDriver driver(track, truck);
@@ -342,9 +344,13 @@ int main(int argc, char**) {
     test_tows(vehicle::Paving::Clay, "clay");
     test_tows(vehicle::Paving::Asphalt, "asphalt");
     test_tows(vehicle::Paving::Snow, "snow");
+    test_tows(vehicle::Paving::Clay, "wet clay", true);
+    test_tows(vehicle::Paving::Asphalt, "wet asph", true);
     test_round(vehicle::Paving::Clay, "clay");
     test_round(vehicle::Paving::Asphalt, "asphalt");
     test_round(vehicle::Paving::Snow, "snow");
+    test_round(vehicle::Paving::Clay, "wet clay", 0.0, 4242, {1, 3}, true);
+    test_round(vehicle::Paving::Asphalt, "wet asph", 0.0, 4242, {1, 3}, true);
     test_rough_rounds("rough", 0.7);
     test_rough_rounds("mean", 1.0);
     std::printf(failures == 0 ? "all hill checks passed\n" : "%d checks failed\n", failures);

@@ -16,8 +16,10 @@ struct Thrown {
     double mud = 0.0;
     double dust = 0.0;
     double smoke = 0.0;
+    double water = 0.0;
 };
-Thrown thrown_up(int surface, double speed, double slip_ratio, double slip_angle);
+// `water` as in TrackGround::water.
+Thrown thrown_up(int surface, double speed, double slip_ratio, double slip_angle, double water = 0.0);
 
 // One wheel on the ground, for everything it leaves behind.
 struct WheelTrace {
@@ -26,6 +28,7 @@ struct WheelTrace {
     int surface = 0;
     double slip_ratio = 0.0;
     double slip_angle = 0.0;  // rad
+    double water = 0.0;       // 0..1 of rain on the ground
 };
 
 struct SprayCar {
@@ -46,7 +49,7 @@ struct TyreMark {
 };
 TyreMark mark_left(const WheelTrace& wheel);
 
-enum class Muck : std::uint8_t { Mud, Dirt, Snow, Smoke, Steam, Soot, Spark, Splinter, Glass };
+enum class Muck : std::uint8_t { Mud, Dirt, Snow, Smoke, Steam, Soot, Spark, Splinter, Glass, Water };
 
 // A lump of mud, a stone or a bit of snow in the air, or lying where it fell.
 struct Clod {

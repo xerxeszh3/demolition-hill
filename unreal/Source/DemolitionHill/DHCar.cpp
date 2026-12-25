@@ -6,9 +6,11 @@
 
 #include "Camera/CameraComponent.h"
 #include "Components/BoxComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/PlayerController.h"
+#include "Materials/MaterialInterface.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 
 #include "DHBody.h"
@@ -28,6 +30,15 @@ namespace
 	constexpr double CameraSharpness = 6.0;
 	constexpr double CameraFov = 70.0;  // up and down, as Godot has it
 	constexpr double CameraFovPerSpeed = 0.4;
+
+	// The headlights.
+	constexpr float BeamLux = 210.0f;  // of your own, where it's brightest
+	constexpr float BeamReach = 6500.0f;
+	constexpr float OtherCandelas = 260.0f;  // so that you can tell yours, and a pack doesn't bleach the track
+	constexpr float BeamAngle = 32.0f;  // degrees from its middle to its edge; BEAM in import_art.py knows this
+	constexpr double BeamDip = -4.0;    // and this
+	constexpr double BeamOut = 2.5;
+	constexpr double LensGlow = 9.0;
 
 	constexpr double RideHeight = 0.72;  // m from the ground to the body's origin
 }
@@ -315,6 +326,10 @@ void ADHCar::Wear(float DeltaSeconds, const dh::port::SprayCar& Now, dh::port::S
 	PiecesOff += int32(State.broken_off().size());
 	GlassBroken.insert(GlassBroken.end(), Body->GlassBroken().begin(), Body->GlassBroken().end());
 	bDragging |= !State.dragging().empty();
+	dh::port::Headlamps Lamps = dh::port::headlamps_left(State.health(dh::damage::kFront), State.alive());
+	Lamps.left *= Body->Wired(0);
+	Lamps.right *= Body->Wired(1);
+	Shine(Lamps);
 	FScopeLock Hold(&Lock);
 	Handling = State.handling();
 	bAlive = State.alive();
@@ -339,10 +354,73 @@ void ADHCar::BeginPlay()
 	{
 		Body->Paint(Color_);
 	}
+	AddHeadlights();
 	DHBody::Start(this, {Lower, Cabin}, Spec);
 	Heading = GetActorForwardVector();
 	Handle = Lower->BodyInstance.GetBodyInstanceAsyncPhysicsTickHandle();
 	PlaceWheels();
+}
+
+void ADHCar::AddHeadlights()
+{
+	const TArray<FVector> Lenses = Body->Headlamps();
+	for (int32 i = 0; bHeadlights && i < Lenses.Num(); ++i)
+	{
+		USpotLightComponent* Beam = NewObject<USpotLightComponent>(this);
+		Beam->SetMobility(EComponentMobility::Movable);
+		Beam->SetupAttachment(Body);
+		// Just clear of the glass, dipped, and each a little to its own side.
+		Beam->SetRelativeLocationAndRotation(Lenses[i] + FVector(12.0, 0.0, 0.0), FRotator(BeamDip, i == 0 ? -BeamOut : BeamOut, 0.0));
+		if (bOwnView)
+		{
+			// It reaches further than a real one would, against all the fair's lamps.
+			Beam->SetUseInverseSquaredFalloff(false);
+			Beam->SetLightFalloffExponent(2.0f);
+			Beam->SetIntensity(BeamLux);
+			Beam->SetLightFunctionMaterial(LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Art/Materials/M_Beam.M_Beam")));
+		}
+		else
+		{
+			Beam->SetIntensityUnits(ELightUnits::Candelas);
+			Beam->SetIntensity(OtherCandelas);
+		}
+		Beam->SetLightColor(FLinearColor(1.0f, 0.86f, 0.66f));
+		Beam->SetAttenuationRadius(bOwnView ? BeamReach : 3500.0f);
+		Beam->SetOuterConeAngle(BeamAngle);
+		Beam->SetInnerConeAngle(BeamAngle * 0.25f);
+		Beam->SetSourceRadius(6.0f);
+		// Shadows run ahead of your own; for everybody's there's no time.
+		Beam->SetCastShadows(bOwnView);
+		Beam->SetVolumetricScatteringIntensity(bOwnView ? 0.03f : 0.8f);
+		if (!bOwnView)
+		{
+			Beam->SetAffectGlobalIllumination(false);
+			Beam->SetIndirectLightingIntensity(0.0f);
+			Beam->SetMaxDrawDistance(11000.0f);
+			Beam->SetMaxDistanceFadeRange(3000.0f);
+		}
+		Beam->RegisterComponent();
+		Beams.Add(Beam);
+	}
+	LampsLeft = {-1.0, -1.0};  // so that the next is news
+	Shine({1.0, 1.0});
+}
+
+void ADHCar::Shine(const dh::port::Headlamps& Left)
+{
+	if (Left == LampsLeft)
+	{
+		return;
+	}
+	LampsLeft = Left;
+	const double Share[] = {Left.left, Left.right};
+	for (int32 i = 0; i < Beams.Num(); ++i)
+	{
+		Beams[i]->SetVisibility(Share[i] > 0.0);
+	}
+	// Off, they're only glass.
+	const double Head = bHeadlights ? LensGlow : 0.06, Tail = bHeadlights ? 1.2 : 0.25;
+	Body->Shine(FLinearColor(float(Left.left * Head), float(Left.right * Head), float(Left.left + Left.right > 0.0 ? Tail : 0.0)));
 }
 
 dh::port::BodyState ADHCar::Read()
@@ -650,7 +728,7 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		for (int32 i = 0; i < dh::vehicle::kWheelCount; ++i)
 		{
 			const dh::vehicle::WheelOutput& Wheel = Chassis.sim().wheels()[i];
-			SharedTrace.wheels[i] = {Hits[i].hit, Hits[i].point, Hits[i].ground.surface, Wheel.slip_ratio, Wheel.slip_angle};
+			SharedTrace.wheels[i] = {Hits[i].hit, Hits[i].point, Hits[i].ground.surface, Wheel.slip_ratio, Wheel.slip_angle, OnTrailer > 0 ? 0.0 : Ground.water(Hits[i].point.x, Hits[i].point.z)};
 			WheelPoses[i] = DHBody::Wheel(Chassis, i, bWheelsFaceOut);
 		}
 	}

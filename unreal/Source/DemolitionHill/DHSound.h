@@ -71,6 +71,7 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<ADHCar>> Cars;
 	bool bTruck = false;
+	bool bRaining = false;
 	std::unique_ptr<dh::port::SoundScene> Scene;
 	dh::port::MixCue Last;
 	std::vector<dh::port::CarNoise> Noises;

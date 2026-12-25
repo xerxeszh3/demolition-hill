@@ -11,6 +11,7 @@
 
 #include "dh/port/car_specs.hpp"
 #include "dh/port/chassis.hpp"
+#include "dh/port/conditions.hpp"
 #include "dh/port/driving_aids.hpp"
 #include "dh/port/hill.hpp"
 #include "dh/port/line_driver.hpp"
@@ -28,6 +29,7 @@ class ADHTrack;
 class ADHTrailer;
 class UBoxComponent;
 class UCameraComponent;
+class USpotLightComponent;
 class UDHBodywork;
 class UStaticMeshComponent;
 
@@ -229,6 +231,9 @@ public:
 	void Board(double Ahead, double Rolling = 0.0) { BoardAt = Ahead; BoardSpeed = Rolling; bBoard = true; }
 	/** Only Steer drives it, not the keys. For tests. */
 	bool bScripted = false;
+	// Before BeginPlay: with its headlights on; and the player's own, which light the road properly.
+	bool bHeadlights = false;
+	bool bOwnView = false;
 	/** Pulls the handbrake now and then, to see it slide. For tests. */
 	bool bShowOff = false;
 
@@ -259,6 +264,9 @@ private:
 	void ReadControls();
 	void PlaceWheels();
 	void MoveCamera(float DeltaSeconds);
+	void AddHeadlights();
+	/** What's left of them. */
+	void Shine(const dh::port::Headlamps& Left);
 
 	UPROPERTY()
 	TObjectPtr<UBoxComponent> Lower;
@@ -270,6 +278,9 @@ private:
 	TArray<TObjectPtr<UStaticMeshComponent>> Wheels;
 	UPROPERTY()
 	TObjectPtr<UCameraComponent> Camera;
+	UPROPERTY()
+	TArray<TObjectPtr<USpotLightComponent>> Beams;  // left and right, or none
+	dh::port::Headlamps LampsLeft;
 	int32 Style_ = 0;
 	FLinearColor Color_ = FLinearColor::White;
 	bool bPainted = false;

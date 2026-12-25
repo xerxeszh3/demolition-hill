@@ -6,6 +6,7 @@
 #include "Misc/Parse.h"
 
 #include "dh/port/car_specs.hpp"
+#include "dh/port/conditions.hpp"
 #include "dh/port/session.hpp"
 
 #include "DHNet.h"
@@ -16,6 +17,8 @@ void FDHChoices::Clamp()
 	Car = FMath::Clamp(Car, 0, int32(dh::port::BodyStyle::Count) - 1);
 	Paint = FMath::Clamp(Paint, 0, Paints().Num() - 1);
 	Paving = FMath::Clamp(Paving, 0, 2);
+	Time = FMath::Clamp(Time, 0, int32(dh::port::Daytime::Count) - 1);
+	Weather = FMath::Clamp(Weather, 0, int32(dh::port::Weather::Count) - 1);
 	Game = FMath::Clamp(Game, 0, int32(EDHGame::Count) - 1);
 	Bots = FMath::Clamp(Bots, 0, MostBots);
 	Rough = FMath::Clamp(Rough, 0, 2);
@@ -132,7 +135,9 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	FParse::Value(Line, TEXT("-car="), Choices.Car);
 	FParse::Value(Line, TEXT("-paint="), Choices.Paint);
 	FParse::Value(Line, TEXT("-paving="), Choices.Paving);
-	Choices.bDay |= FParse::Param(Line, TEXT("day"));
+	Choices.Time = FParse::Param(Line, TEXT("day")) ? int32(dh::port::Daytime::Afternoon) : Choices.Time;
+	FParse::Value(Line, TEXT("-time="), Choices.Time);
+	FParse::Value(Line, TEXT("-weather="), Choices.Weather);
 	Choices.Game = int32(FParse::Param(Line, TEXT("derby")) ? EDHGame::Derby : FParse::Param(Line, TEXT("eight")) ? EDHGame::Eight : FParse::Param(Line, TEXT("race")) ? EDHGame::Race : EDHGame(Choices.Game));
 	int32 Laps = 0;
 	const bool bAlone = Choices.Racing() || FParse::Param(Line, TEXT("slide")) || FParse::Param(Line, TEXT("crash"));

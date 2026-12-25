@@ -32,7 +32,8 @@ struct LoopKind {
 };
 // In the order of Car's loops.
 const LoopKind kLoops[] = {{"roll_dirt", {6.0, 80.0}}, {"slide_dirt", {8.0, 110.0}}, {"gravel_spray", {6.0, 80.0}},
-                           {"squeal", {8.0, 100.0}},   {"roll_steel", {7.0, 90.0}},  {"scrape_metal", {9.0, 120.0}}};
+                           {"squeal", {8.0, 100.0}},   {"roll_steel", {7.0, 90.0}},  {"scrape_metal", {9.0, 120.0}},
+                           {kRain, {5.0, 90.0}}};
 constexpr Reach kEngineReach{9.0, 200.0};
 constexpr Reach kImpactReach{10.0, 260.0};
 
@@ -189,7 +190,9 @@ constexpr double kBusTrim[kBusCount] = {0.0, -10.5, -8.0, -2.0, -6.0};
 
 // Ids: loops first, then whatever goes off once.
 constexpr std::uint32_t kCrowdIds = 1u << 16;
+constexpr std::uint32_t kRainId = kCrowdIds - 1;
 constexpr std::uint32_t kShotIds = 1u << 20;
+constexpr Reach kRainReach{9.0, 200.0, -8.0, 9000.0, 0.0};  // all round, so as loud as it gets
 
 double toward(double from, double to, double step) {
     return from < to ? std::min(from + step, to) : std::max(from - step, to);
@@ -216,7 +219,9 @@ const std::vector<std::string>& SoundBank::names() {
     static const std::vector<std::string> all = [] {
         std::vector<std::string> out{"crowd_murmur", "crowd_excited", "horn"};
         for (const LoopKind& loop : kLoops) {
-            out.push_back(loop.clip);
+            if (loop.clip != kRain) {
+                out.push_back(loop.clip);
+            }
         }
         for (const Takes& each : kTakes) {
             for (int i = 1; i <= each.count; ++i) {
@@ -226,6 +231,43 @@ const std::vector<std::string>& SoundBank::names() {
         return out;
     }();
     return all;
+}
+
+Clip rain_noise() {
+    constexpr double kSeconds = 5.0, kSeam = 0.4;
+    Clip out;
+    const auto length = static_cast<std::size_t>(kSeconds * out.rate), seam = static_cast<std::size_t>(kSeam * out.rate);
+    std::vector<double> raw(length + seam);
+    std::uint32_t state = 2463534242u;
+    const auto roll = [&state] {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        return static_cast<double>(state) / 4294967296.0;
+    };
+    // A steady hiss, from 500 Hz up and falling off from 5 kHz...
+    double low = 0.0, dull = 0.0;
+    const double low_step = 1.0 - std::exp(-2.0 * kPi * 500.0 / out.rate), dull_step = 1.0 - std::exp(-2.0 * kPi * 5000.0 / out.rate);
+    for (double& sample : raw) {
+        const double noise = roll() * 2.0 - 1.0;
+        low += (noise - low) * low_step;
+        dull += (noise - low - dull) * dull_step;
+        sample = dull * 0.42;
+    }
+    // ... and single drops that hit something close by.
+    for (std::size_t at = 0; at < raw.size(); at += static_cast<std::size_t>((0.0008 + 0.0085 * roll()) * out.rate)) {
+        const double pitch = 2.0 * kPi * (900.0 + 3400.0 * roll()) / out.rate, loud = 0.04 + 0.3 * std::pow(roll(), 5.0), fades = out.rate * (0.0012 + 0.003 * roll());
+        for (std::size_t i = 0; i < 700 && at + i < raw.size(); ++i) {
+            raw[at + i] += std::sin(pitch * static_cast<double>(i)) * loud * std::exp(-static_cast<double>(i) / fades);
+        }
+    }
+    // What would come after the end fades into the beginning.
+    out.samples.resize(length);
+    for (std::size_t i = 0; i < length; ++i) {
+        const double t = i < seam ? static_cast<double>(i) / static_cast<double>(seam) * 0.5 * kPi : 0.5 * kPi;
+        out.samples[i] = static_cast<float>(raw[i] * std::sin(t) + (i < seam ? raw[length + i] * std::cos(t) : 0.0));
+    }
+    return out;
 }
 
 void SoundBank::add(const std::string& name, Clip clip) {
@@ -407,7 +449,7 @@ void SoundScene::drive(Loop& loop, double level, double trim, double dt) {
 
 void SoundScene::tyres(Car& car, const CarNoise& now, double dt) {
     const double speed = now.velocity.length();
-    double dirt = 0.0, hard = 0.0, asphalt = 0.0, skid = 0.0, spin = 0.0;
+    double dirt = 0.0, hard = 0.0, asphalt = 0.0, skid = 0.0, spin = 0.0, water = 0.0;
     for (const WheelTrace& wheel : now.wheels) {
         if (!wheel.down) {
             continue;
@@ -418,6 +460,7 @@ void SoundScene::tyres(Car& car, const CarNoise& now, double dt) {
             hard += 0.25;
             asphalt += wheel.surface == static_cast<int>(vehicle::Surface::Asphalt) ? 0.25 : 0.0;
         }
+        water += wheel.water * 0.25;
         spin = std::max(spin, std::abs(wheel.slip_ratio));
         // Slip angle is meaningless at a crawl.
         skid = std::max(skid, std::abs(wheel.slip_angle) * 2.2 * std::clamp(speed / 5.0, 0.0, 1.0));
@@ -429,7 +472,9 @@ void SoundScene::tyres(Car& car, const CarNoise& now, double dt) {
     drive(car.loops[Car::Slide], dirt * slide, -5.0, dt);
     car.loops[Car::Slide].pitch = 0.8 + 0.4 * rolling;
     drive(car.loops[Car::Gravel], dirt * std::clamp(spin * 0.8 + slide * rolling - 0.2, 0.0, 1.0), -7.0, dt);
-    drive(car.loops[Car::Squeal], hard * slide, -8.0, dt);
+    drive(car.loops[Car::Squeal], hard * slide * (1.0 - 0.75 * std::min(water * 1.5, 1.0)), -8.0, dt);  // rubber hardly squeals in the wet
+    drive(car.loops[Car::Hiss], std::sqrt(water) * std::clamp((speed - 2.0) / 18.0, 0.0, 1.0), -4.0, dt);
+    car.loops[Car::Hiss].pitch = 0.6 + 0.35 * rolling;
     drive(car.loops[Car::Deck], (hard - asphalt) * std::clamp(speed / 8.0, 0.0, 1.0), -3.0, dt);
     car.scraping = toward(car.scraping, 0.0, dt * 3.0);
     drive(car.loops[Car::Scrape], car.scraping, -5.0, dt);
@@ -571,6 +616,9 @@ MixCue SoundScene::update(double dt, const Ear& ear, const std::vector<CarNoise>
     }
 
     watch(dt, cars, round);
+    if (round.rain > 0.0) {
+        voice(kRainId, bank_->find(kRain), true, Bus::Effects, ear.at, 0.0, kRainReach, 1.0, 0.0);
+    }
     for (std::size_t i = 0; i < seats_.size(); ++i) {
         const double start = static_cast<double>(i) / static_cast<double>(seats_.size());
         const auto id = kCrowdIds + static_cast<std::uint32_t>(i) * 2;

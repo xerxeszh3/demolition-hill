@@ -254,7 +254,7 @@ void ADHTrailer::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	for (int32 i = 0; i < dh::vehicle::kWheelCount; ++i)
 	{
 		const dh::vehicle::WheelOutput& Wheel = Chassis.sim().wheels()[i];
-		SharedTrace.wheels[i] = {Hits[i].hit, Hits[i].point, Hits[i].ground.surface, Wheel.slip_ratio, Wheel.slip_angle};
+		SharedTrace.wheels[i] = {Hits[i].hit, Hits[i].point, Hits[i].ground.surface, Wheel.slip_ratio, Wheel.slip_angle, Ground.water(Hits[i].point.x, Hits[i].point.z)};
 		WheelPoses[i] = DHBody::Wheel(Chassis, i, true);
 	}
 }
