@@ -90,18 +90,22 @@ struct TestRig {
 int stand(TestCar& car, TestRig& rig) {
     car.find_ground();
     int on = 0;
+    std::array<bool, vehicle::kWheelCount> aboard{};
     const TrailerState deck = rig.state().trailer;
     for (int i = 0; i < vehicle::kWheelCount; ++i) {
         WheelHit& hit = car.hits[static_cast<std::size_t>(i)];
         const WheelHit up = land_on_trailer(car.chassis, i, car.body.pose, deck);
         if (up.hit && (!hit.hit || up.compression > hit.compression)) {
             hit = up;
+            aboard[static_cast<std::size_t>(i)] = true;
             ++on;
         }
     }
-    for (const WheelForce& w : car.wheels(kStep).wheels) {
-        if (w.active && on > 0) {
-            rig.trailer.push(-w.force, w.point);
+    // Only what stands on the trailer weighs on it.
+    const ChassisForces did = car.wheels(kStep);
+    for (std::size_t i = 0; i < aboard.size(); ++i) {
+        if (did.wheels[i].active && aboard[i]) {
+            rig.trailer.push(-did.wheels[i].force, did.wheels[i].point);
         }
     }
     car.speed_up(kStep);
@@ -334,8 +338,8 @@ Mishaps test_round(vehicle::Paving paving, const char* name, double rough, std::
 }
 
 // One round says little, as the smallest difference has it go another way, so
-// this goes by several with different trucks. Measured over 40 rounds each:
-// 0.2 to 0.8 bots stuck a round and 0.2 to 0.5 resets.
+// this goes by several with different trucks. Measured over 12 rounds each:
+// up to 0.2 bots stuck a round and 0.4 resets.
 void test_rounds(vehicle::Paving paving, const char* name, double rough = 0.0, bool raining = false) {
     constexpr int kRounds = 12;
     Mishaps all;
@@ -345,7 +349,7 @@ void test_rounds(vehicle::Paving paving, const char* name, double rough = 0.0, b
         all.stuck += one.stuck;
     }
     check(all.resets <= kRounds, std::string(name) + " rounds: the rig keeps folding up");
-    check(all.stuck <= 2 * kRounds, std::string(name) + " rounds: bots get stuck");
+    check(all.stuck <= kRounds, std::string(name) + " rounds: bots get stuck");
 }
 
 }  // namespace
