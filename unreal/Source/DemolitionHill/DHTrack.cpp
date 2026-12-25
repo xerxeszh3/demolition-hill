@@ -37,6 +37,7 @@ namespace
 		TArray<int32> Triangles;
 		TArray<FVector> Normals;
 		TArray<FVector2D> UVs;
+		TArray<FVector2D> Grooves;  // only for the track
 		TArray<FProcMeshTangent> Tangents;
 
 		int32 Add(const Vec3& Point, const Vec3& Normal, const Vec3& Tangent, const FVector2D& UV)
@@ -64,7 +65,7 @@ namespace
 
 		void Commit(UProceduralMeshComponent* Mesh, int32 Section, UMaterialInterface* Material)
 		{
-			Mesh->CreateMeshSection(Section, Vertices, Triangles, Normals, UVs, TArray<FColor>(), Tangents, true);
+			Mesh->CreateMeshSection(Section, Vertices, Triangles, Normals, UVs, Grooves, TArray<FVector2D>(), TArray<FVector2D>(), TArray<FColor>(), Tangents, true);
 			Mesh->SetMaterial(Section, Material);
 		}
 	};
@@ -98,29 +99,44 @@ ADHTrack::ADHTrack()
 	Walls = Part(TEXT("Walls"));
 }
 
-void ADHTrack::Build(int32 Paving)
+void ADHTrack::Build(int32 Paving, bool bEight)
 {
-	Oval.paving = static_cast<dh::vehicle::Paving>(FMath::Clamp(Paving, 0, 2));
+	const auto On = static_cast<dh::vehicle::Paving>(FMath::Clamp(Paving, 0, 2));
+	Oval = bEight ? dh::port::OvalTrack::figure_eight(On) : dh::port::OvalTrack();
+	Oval.paving = On;
 	BuildSurface();
 	BuildGround();
 	const double Middle = (Oval.track_width + Oval.wall_thickness) * 0.5;
-	BuildWall(0, Middle);
-	BuildWall(1, -Middle);
+	int32 Section = 0;
+	for (const double Lateral : {Middle, -Middle})
+	{
+		for (const dh::port::Outline& Line : dh::port::outlines(Oval, Lateral))
+		{
+			BuildWall(Section++, Line);
+		}
+	}
 }
 
 void ADHTrack::BuildSurface()
 {
 	FMeshBuffers Mesh;
 	const double Half = Oval.track_width * 0.5;
+	// The eight's first road runs on over the crossing, and its second stops at its edges.
+	const double Second = Oval.eight ? (Oval.straight_length + Oval.lap_length()) * 0.5 + Half : 0.0;
+	const double Length = Oval.lap_length() - (Oval.eight ? Oval.track_width : 0.0);
 	for (int32 Row = 0; Row <= AlongSteps; ++Row)
 	{
-		const double Along = Oval.lap_length() * Row / AlongSteps;
+		const double Along = Second + Length * Row / AlongSteps;
+		const double Swing = Oval.swing(Along);
+		const double Paint = FMath::Clamp((FMath::Abs(Oval.past_crossing(Along)) - Half - 5.0) / 2.0, 0.0, 1.0);
 		for (int32 Column = 0; Column <= AcrossSteps; ++Column)
 		{
 			const double Lateral = FMath::Lerp(-Half, Half, double(Column) / AcrossSteps);
 			const dh::port::Pose At = Oval.pose_at(Along, Lateral);
 			// Metres across from the inner wall and along the lap.
 			const int32 Index = Mesh.Add(At.origin, At.up, At.right, FVector2D(Lateral + Half, Along));
+			// The same, from the inside of the turn, where the groove is; and where there are painted lines.
+			Mesh.Grooves.Add(FVector2D(Lateral * Swing + Half, Paint));
 			if (Row > 0 && Column > 0)
 			{
 				Mesh.Quad(Index - AcrossSteps - 2, Index - AcrossSteps - 1, Index - 1, Index);
@@ -131,7 +147,7 @@ void ADHTrack::BuildSurface()
 	UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Art(Names[int32(Oval.paving)]), this);
 
 	// The damp patches the tyres feel, for the material to show.
-	const dh::vehicle::OvalGround Grip = Oval.ground();
+	const dh::port::TrackGround Grip = Oval.ground();
 	if (!Grip.damp.empty())
 	{
 		UTexture2D* Damp = UTexture2D::CreateTransient(Grip.damp_columns, Grip.damp_rows, PF_G8);
@@ -277,12 +293,15 @@ void ADHTrack::BuildGround()
 	}
 	// The bare earth behind the outer wall, down to the foot of the slope.
 	const double Half = Oval.track_width * 0.5;
-	for (int32 Row = 0; Row <= AlongSteps; ++Row)
+	const dh::port::Outline Edge = dh::port::outlines(Oval, Half)[0];
+	const dh::port::Outline Crest = dh::port::outlines(Oval, Oval.crest())[0];
+	const std::vector<double> EdgeStops = Edge.stops();
+	const std::vector<double> CrestStops = Crest.stops();
+	for (int32 Row = 0; Row < int32(EdgeStops.size()); ++Row)
 	{
-		const double Along = Oval.lap_length() * Row / AlongSteps;
-		const double Height = Oval.height_at(Along, Oval.crest());
-		Vec3 Points[] = {Oval.point_at(Along, Half), Oval.point_at(Along, Oval.crest()),
-		                 Oval.point_at(Along, Oval.crest() + Height * EmbankmentRun)};
+		const dh::port::Pose Top = Crest.at(CrestStops[Row]);
+		const Vec3 Away = Vec3{Top.right.x, 0.0, Top.right.z}.normalized();
+		Vec3 Points[] = {Edge.at(EdgeStops[Row]).origin, Top.origin, Top.origin + Away * FMath::Max(Top.origin.y * EmbankmentRun, 0.01)};
 		Points[2].y = -GroundDrop;
 		const Vec3 Outward = (Points[2] - Points[1]).normalized();
 		const Vec3 Normals[] = {Up, (Up + Outward).normalized(), (Up * EmbankmentRun + Outward).normalized()};
@@ -300,22 +319,25 @@ void ADHTrack::BuildGround()
 
 	// Grass in the middle, up to the foot of the inner wall.
 	FMeshBuffers Infield;
-	const double Edge = -Half - Oval.wall_thickness;
-	const int32 Middle = Infield.Add({0.0, 0.02, 0.0}, Up, Right, FVector2D::ZeroVector);
-	for (int32 Row = 0; Row <= AlongSteps; ++Row)
+	for (const dh::port::Outline& Line : dh::port::outlines(Oval, -Half - Oval.wall_thickness))
 	{
-		Vec3 Point = Oval.point_at(Oval.lap_length() * Row / AlongSteps, Edge);
-		Point.y = 0.02;
-		const int32 Index = Infield.Add(Point, Up, Right, FVector2D(Point.x, Point.z));
-		if (Row > 0)
+		const Vec3 Centre = Line.middle + Up * 0.02;
+		const int32 Middle = Infield.Add(Centre, Up, Right, FVector2D(Centre.x, Centre.z));
+		for (const double Stop : Line.stops())
 		{
-			Infield.Triangle(Middle, Index - 1, Index);
+			Vec3 Point = Line.at(Stop).origin;
+			Point.y = 0.02;
+			const int32 Index = Infield.Add(Point, Up, Right, FVector2D(Point.x, Point.z));
+			if (Index > Middle + 1)
+			{
+				Infield.Triangle(Middle, Index - 1, Index);
+			}
 		}
 	}
 	Infield.Commit(Ground, 1, Art(bSnow ? TEXT("M_SnowGround") : TEXT("M_Infield")));
 }
 
-void ADHTrack::BuildWall(int32 Section, double Lateral)
+void ADHTrack::BuildWall(int32 Section, const dh::port::Outline& Line)
 {
 	FMeshBuffers Mesh;
 	const double Half = Oval.wall_thickness * 0.5;
@@ -331,10 +353,11 @@ void ADHTrack::BuildWall(int32 Section, double Lateral)
 		{Half, Oval.wall_height, {1.0, 0.0, 0.0}}, {Half, -WallFoot, {1.0, 0.0, 0.0}},
 	};
 	constexpr int32 Count = UE_ARRAY_COUNT(Corners);
-	for (int32 Row = 0; Row <= AlongSteps; ++Row)
+	const std::vector<double> Stops = Line.stops();
+	for (int32 Row = 0; Row < int32(Stops.size()); ++Row)
 	{
-		const double Along = Oval.lap_length() * Row / AlongSteps;
-		const dh::port::Pose At = Oval.pose_at(Along, Lateral);
+		const double Along = Stops[Row];
+		const dh::port::Pose At = Line.at(Along);
 		for (int32 i = 0; i < Count; ++i)
 		{
 			const FCorner& Corner = Corners[i];

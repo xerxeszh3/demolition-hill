@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <vector>
+
 #include "dh/port/vec.hpp"
 #include "dh/vehicle/surface.hpp"
 
@@ -8,13 +10,22 @@ namespace dh::port {
 
 struct TrackCoords {
     double along = 0.0;    // m along the lap from the start line
-    double lateral = 0.0;  // m off the centreline, + = outside, measured on the map
+    double lateral = 0.0;  // m off the centreline, + = to the right, measured on the map; that's outside on the oval
 };
+
+struct TrackGround;
 
 // The shape of the oval: two straights joined by banked half circles, run
 // counter-clockwise. The same maths as game/scripts/track/oval_track.gd.
+//
+// With `eight` the straights cross in the middle, level and at a right angle,
+// and each leads round three quarters of a circle: the first to the right, the
+// second to the left. Its lap is as long as the oval's.
 class OvalTrack {
 public:
+    static OvalTrack figure_eight(vehicle::Paving paving = vehicle::Paving::Clay);
+
+    bool eight = false;
     vehicle::Paving paving = vehicle::Paving::Clay;
     double straight_length = 100.0;
     double turn_radius = 32.0;
@@ -23,7 +34,8 @@ public:
     double wall_height = 1.1;
     double wall_thickness = 0.7;
 
-    double lap_length() const { return 2.0 * straight_length + 2.0 * kPi * turn_radius; }
+    double turn_length() const { return (eight ? 1.5 : 1.0) * kPi * turn_radius; }
+    double lap_length() const { return 2.0 * straight_length + 2.0 * turn_length(); }
     double banking() const;                 // degrees on this surface
     double bank_slope(double along) const;  // metres up per metre outward
     double crest() const { return track_width * 0.5 + wall_thickness + 0.2; }
@@ -32,14 +44,80 @@ public:
     // On the ground facing the direction of travel, tilted with the slope.
     Pose pose_at(double along, double lateral = 0.0) const;
     TrackCoords coords(const Vec3& point) const;
+    // Where the eight crosses a point is on two pieces of the lap at once: the
+    // one nearest to `near_along`, or the one that leads the way `ahead` points.
+    TrackCoords coords(const Vec3& point, double near_along) const;
+    TrackCoords coords_facing(const Vec3& point, const Vec3& ahead) const;
+
+    // The rest is for the eight; on the oval outside is always to the right.
+    // Which way is outside of the turn this piece belongs to (+1 = right), and
+    // of the turn it leads to: they differ from the crossing to the turn.
+    double side(double along) const;
+    double turn_side(double along) const;
+    // The same, but fading to 0 over the crossing, where the groove goes from
+    // one side to the other.
+    double swing(double along) const;
+    double past_crossing(double along) const;  // m past the nearest one, - before it; far off on the oval
+    // As if the straight went on for ever: 0 is the first, 1 the second.
+    TrackCoords on_straight(const Vec3& point, int which) const;
+    bool by_crossing(const Vec3& point) const;
+    bool walled(double along) const;  // not on the crossing
+    // The pieces of the lap that keep `edge` metres away from the crossing's
+    // middle: the whole lap, or the eight's two loops.
+    struct Loop {
+        double from, to;  // m along; `to` may be past the end of the lap
+        double side;
+    };
+    std::vector<Loop> loops(double edge) const;
+    double reach_ahead() const;  // m from the middle to the centreline's furthest point north or south
     double distance_to_turn(double along) const;
     double corner_speed_limit(double along, double lateral = 0.0, double grip = 0.6, double braking = 5.0) const;
 
     // Where the grip is (packed groove, loose cushion, damp patches).
-    vehicle::OvalGround ground() const;
+    TrackGround ground() const;
 
 private:
     Vec3 flat_point_at(double along, double lateral) const;
+    std::vector<TrackCoords> pieces_under(const Vec3& point) const;
+};
+
+// A line right round, for whatever stands along the track: walls, fences,
+// lights. At the eight's crossing it cuts the corners.
+class Outline {
+public:
+    double length() const { return length_; }
+    // Standing on the ground, x pointing away from what the line goes round.
+    Pose at(double s) const;
+    // About a metre apart, with every corner among them. The lines of one
+    // track all have as many, side by side.
+    std::vector<double> stops() const;
+    Vec3 middle;  // of what it goes round
+
+private:
+    friend std::vector<Outline> outlines(const OvalTrack& track, double lateral);
+    struct Piece {
+        double from = 0.0, length = 0.0;
+        double side = 0.0;  // 0 cuts a corner, from `a` to `b`
+        bool backwards = false;
+        Pose a, b;
+    };
+    void cut(const Pose& a, const Pose& b);
+    Pose on(const Piece& piece, double s) const;
+
+    OvalTrack track_;
+    double off_ = 0.0;
+    double length_ = 0.0;
+    std::vector<Piece> pieces_;
+};
+// The line `lateral` metres outside the centreline, or the ones (the eight has
+// two) that far inside.
+std::vector<Outline> outlines(const OvalTrack& track, double lateral);
+
+// native/core only knows the oval, so the eight asks it about the spot that
+// lies at the same place in the lap there.
+struct TrackGround : vehicle::OvalGround {
+    OvalTrack shape;
+    vehicle::GroundSample sample(double x, double z) const;
 };
 
 }  // namespace dh::port

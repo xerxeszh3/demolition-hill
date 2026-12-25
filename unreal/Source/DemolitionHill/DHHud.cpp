@@ -295,4 +295,8 @@ void ADHHud::DrawHUD()
 	{
 		Announce(TEXT("GO"), Amber, 0.28f, 7.0f);
 	}
+	else if (Now.bAstray && !Mode->OnTheHill())
+	{
+		Announce(TEXT("Straight on at the crossing! R puts you back"), Alarm, 0.3f, 2.5f);
+	}
 }

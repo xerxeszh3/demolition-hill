@@ -226,6 +226,7 @@ void test_session() {
     plan.hill = false;
     plan.paving = 2;
     plan.laps = 10;
+    plan.eight = true;
     net.host.set_plan(plan);
     net.run(2.0);
     check(a.plan() == plan && net.host.player(b.id())->look == Look{5, 9} && c.players() == net.host.players(), "changes get round");

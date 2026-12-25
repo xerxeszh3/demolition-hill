@@ -18,6 +18,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
@@ -35,6 +36,7 @@
 #include "DHShowroom.h"
 #include "DHSound.h"
 #include "DHSpray.h"
+#include "DHSnowfall.h"
 #include "DHTrack.h"
 #include "DHTrailer.h"
 #include "DemolitionHill.h"
@@ -73,7 +75,7 @@ void ADHGameMode::StartPlay()
 		const dh::port::RoundConfig& Round = *Net().Round;
 		Chosen.Paving = Round.plan.paving;
 		Chosen.bDay = Round.plan.day;
-		Chosen.bRace = !Round.plan.hill;
+		Chosen.Game = int32(Round.plan.hill ? EDHGame::Hill : Round.plan.eight ? EDHGame::Eight : EDHGame::Race);
 		Chosen.Laps = Round.plan.laps;
 		Chosen.Bots = int32(Round.cars.size()) - 1;
 	}
@@ -105,13 +107,19 @@ void ADHGameMode::StartPlay()
 	{
 		LightDay(Paving == 2);
 	}
-	ADHTrack* Track = World->SpawnActor<ADHTrack>();
-	Track->Build(Paving);
-	World->SpawnActor<ADHFair>()->Build(Track, bNight);
-
 	const bool bShowOff = FParse::Param(Line, TEXT("slide"));
 	const bool bRunAmok = FParse::Param(Line, TEXT("crash"));
-	const bool bHill = bShow || (!bShowOff && !bRunAmok && !Chosen.bRace);
+	ADHTrack* Track = World->SpawnActor<ADHTrack>();
+	Track->Build(Paving, Chosen.Eight() && !bShow);  // the trailer goes round behind the menu, whatever's chosen
+	World->SpawnActor<ADHFair>()->Build(Track, bNight);
+	if (Paving == 2)
+	{
+		ADHSnowfall* Snowfall = World->SpawnActorDeferred<ADHSnowfall>(ADHSnowfall::StaticClass(), FTransform::Identity);
+		Snowfall->bNight = bNight;
+		Snowfall->FinishSpawning(FTransform::Identity);
+	}
+
+	const bool bHill = bShow || (!bShowOff && !bRunAmok && Chosen.Hill());
 	const int32 Bots = bShow ? 7 : Chosen.Bots;
 	bDeckTest = TestLaps > 0 && FParse::Param(Line, TEXT("deck"));
 	const bool bSelf = !bDeckTest && (bShow || TestLaps > 0 || FParse::Param(Line, TEXT("drive")));
@@ -357,6 +365,10 @@ void ADHGameMode::LightNight(bool bSnow)
 	Shell->SetRelativeScale3D(FVector(20000.0));
 	Shell->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
 	Shell->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Art/Materials/M_NightSky.M_NightSky")));
+	if (UMaterialInstanceDynamic* Stars = bSnow ? Shell->CreateDynamicMaterialInstance(0) : nullptr)
+	{
+		Stars->SetScalarParameterValue(TEXT("Cloud"), 6.0f);  // it doesn't snow out of a clear sky
+	}
 	Shell->SetCastShadow(false);
 	Shell->SetVisibleInRayTracing(false);
 	Dome->SetRootComponent(Shell);
@@ -712,11 +724,25 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 			++Views;
 			if (Views == 1)
 			{
-				Look(FVector(-9500.0, 3000.0, 1500.0), FVector(3000.0, 0.0, 0.0));
+				if (Session->Choices.Eight())
+				{
+					Look(FVector(-2000.0, -11500.0, 9500.0), FVector(0.0, 600.0, 0.0));
+				}
+				else
+				{
+					Look(FVector(-9500.0, 3000.0, 1500.0), FVector(3000.0, 0.0, 0.0));
+				}
 			}
 			else
 			{
-				Look(FVector(-1500.0, -3400.0, 220.0), FVector(500.0, -5000.0, 380.0));
+				if (Session->Choices.Eight())
+				{
+					Look(FVector(600.0, -4300.0, 520.0), FVector(0.0, 0.0, 0.0));  // the crossing, from the stand
+				}
+				else
+				{
+					Look(FVector(-1500.0, -3400.0, 220.0), FVector(500.0, -5000.0, 380.0));
+				}
 			}
 		}
 		if (Elapsed > Moments[Pictures])

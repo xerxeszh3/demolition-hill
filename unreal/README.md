@@ -8,7 +8,7 @@ measured against.
 | Folder | What it is | State |
 | --- | --- | --- |
 | `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, a race's rules, the truck and trailer with the hill's rules and bots, what tyres throw up and leave behind, everything you hear, and what goes over the network, in plain C++, on top of `native/core` | Matches the Godot game (see below) |
-| `Source/DemolitionHill/DH*` | The Unreal side: cars, the truck and its trailer, track, the county fair round it, flying dirt and tyre tracks, light, camera, menus, sound output, self-test | King of the hill against seven others, at night or by day |
+| `Source/DemolitionHill/DH*` | The Unreal side: cars, the truck and its trailer, track, the county fair round it, flying dirt and tyre tracks, falling snow, light, camera, menus, sound output, self-test | King of the hill, a race or a figure 8 against seven others, at night or by day |
 | `Art` | The cars and their textures (from `Scripts/fit_car.py`), the driver, a wheel and noise from the Godot game, and a lump of mud | |
 | `Scripts/fit_car.py` | Turns a downloaded car model into one of ours: size, wheels, panels that come off. All six cars and the truck are ([ASSETS.md](../ASSETS.md)) | Works |
 | `Scripts/fit_trailer.py` | The same for the trailer and its ramp | Works |
@@ -53,7 +53,9 @@ Get up the ramp onto the trailer and stay there for one lap of the truck to win.
 once you've stopped and you back up. To get somebody else off, put your nose against their tail with your foot down and turn the
 wheel: that sweeps them aside, the heavier your car the harder. With your own foot down you're harder to shift. Enter (Start on a gamepad) begins
 another round; in the middle of one, press it twice.
-In a plain race whoever has done the laps first wins, and the others are home when they next cross the line.
+In a race whoever has done the laps first wins, and the others are home when they next cross the line. The figure 8 is a
+race too, on a track of the same length that crosses itself on the level: go straight on there, and look both ways. Turning
+off onto the other road gains nothing, as laps stop counting until you're back where you left yours; R takes you there.
 Esc pauses, with the settings and the way out; so do Back and Start on a gamepad, but once it's over Start begins another. Add any of these:
 
 | Option | What it does |
@@ -62,6 +64,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-paving=0..2` | Clay, asphalt, snow |
 | `-bots=0..15` | How many others there are (7 without it) |
 | `-race` | A plain race, without the truck |
+| `-eight` | A race on the figure 8 |
 | `-laps=1..50` | How long the race is (5 without it) |
 | `-day` | Late afternoon in place of night |
 | `-paint=0..10` | The colour of your car |
@@ -70,7 +73,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-crash` | With `-test`: your car drives into the wall, is hit until it falls apart, and is repaired |
 | `-deck` | With `-test -bots=1`: your car is put on the trailer, drives to and fro there and shoves the other one off |
 | `-drive` | Your car drives itself |
-| `-test=2` | It drives itself for two rounds, or a `-race` over two laps (alone unless `-bots` says so), leaves a report and pictures in `Saved/Test` and quits |
+| `-test=2` | It drives itself for two rounds, or a `-race` or `-eight` over two laps (alone unless `-bots` says so), leaves a report and pictures in `Saved/Test` and quits |
 | `-name=X` | With `-test`: leaves them in `Saved/Test/X` |
 | `-seed=N` | With `-test`: other bots |
 | `-record=N` | With `-test`: also leaves the first N seconds of sound there |
@@ -93,7 +96,7 @@ cmake -S unreal/Tests -B build/port-tests -DCMAKE_BUILD_TYPE=Release
 cmake --build build/port-tests && ctest --test-dir build/port-tests --output-on-failure
 ```
 
-It also sends eight cars round together on every surface and checks that they pass, keep off the walls and get
+It also sends eight cars round together on every surface, on the oval and the figure 8, and checks that they pass, keep off the walls and get
 home, that the right one wins, and that wheels throw up mud that lands and dirties the car behind. `Tests/test_hill.cpp` parks and tows the
 trailer and has bots play whole rounds on every surface. `Tests/test_sound.cpp` checks what is heard when and how
 loud it comes out; `sound_tests out.wav` also writes half a minute to listen to. `Tests/test_net.cpp` has a host and

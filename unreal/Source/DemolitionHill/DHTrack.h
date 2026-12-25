@@ -23,7 +23,7 @@ public:
 	ADHTrack();
 
 	/** Paving: 0 clay, 1 asphalt, 2 snow. */
-	void Build(int32 Paving);
+	void Build(int32 Paving, bool bEight = false);
 
 	const dh::port::OvalTrack& Shape() const { return Oval; }
 
@@ -36,7 +36,7 @@ private:
 	void MakeMarksMap();
 	void BuildSurface();
 	void BuildGround();
-	void BuildWall(int32 Section, double Lateral);
+	void BuildWall(int32 Section, const dh::port::Outline& Line);
 
 	dh::port::OvalTrack Oval;
 

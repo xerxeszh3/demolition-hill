@@ -46,6 +46,7 @@ struct FDHCarStatus
 	int32 Resets = 0;       // times it had to be put back on the track
 	double Engine = 1.0;  // health, 0 = dead
 	double Lateral = 0.0;   // m off the centreline
+	bool bAstray = false;   // on the wrong one of the eight's two roads
 	double Sideways = 0.0;  // degrees between heading and travel
 	double Lean = 0.0;      // degrees
 	int64 Steps = 0;
@@ -281,7 +282,7 @@ private:
 
 	// Physics thread only once play has begun.
 	dh::port::OvalTrack Oval;
-	dh::vehicle::OvalGround Ground;
+	dh::port::TrackGround Ground;
 	dh::port::CarSetup Spec;
 	dh::port::Chassis Chassis;
 	dh::port::DrivingAids Aids;

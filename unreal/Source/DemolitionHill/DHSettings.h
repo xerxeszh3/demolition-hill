@@ -7,6 +7,15 @@
 
 #include "DHSettings.generated.h"
 
+/** What's played. */
+enum class EDHGame : int32
+{
+	Hill,
+	Race,
+	Eight,  // a race too, on the figure eight
+	Count
+};
+
 /** A round, as the menu puts it together. */
 USTRUCT()
 struct FDHChoices
@@ -27,7 +36,7 @@ struct FDHChoices
 	UPROPERTY()
 	bool bDay = false;
 	UPROPERTY()
-	bool bRace = false;  // no trailer
+	int32 Game = 0;  // EDHGame
 	UPROPERTY()
 	int32 Laps = 5;  // of a race
 	UPROPERTY()
@@ -35,6 +44,8 @@ struct FDHChoices
 	UPROPERTY()
 	FString Address;  // of the game last joined
 
+	bool Hill() const { return Game == int32(EDHGame::Hill); }
+	bool Eight() const { return Game == int32(EDHGame::Eight); }
 	void Clamp();
 
 	struct FPaint

@@ -61,17 +61,17 @@ bool read(Reader& in, Look& look) {
 }
 
 void write(Writer& w, const Plan& plan) {
-    w.u8(static_cast<std::uint8_t>((plan.hill ? 1 : 0) | (plan.day ? 2 : 0)));
+    w.u8(static_cast<std::uint8_t>((plan.hill ? 1 : 0) | (plan.day ? 2 : 0) | (plan.eight ? 4 : 0)));
     w.u8(static_cast<std::uint8_t>(plan.paving));
     w.u8(static_cast<std::uint8_t>(plan.laps));
     w.u8(static_cast<std::uint8_t>(plan.bots));
 }
 bool read(Reader& in, Plan& plan) {
     std::uint8_t bits = 0, paving = 0, laps = 0, bots = 0;
-    if (!in.u8(bits) || !in.u8(paving) || !in.u8(laps) || !in.u8(bots) || bits > 3 || paving > 2 || laps < 1 || bots >= kMostCars) {
+    if (!in.u8(bits) || !in.u8(paving) || !in.u8(laps) || !in.u8(bots) || bits > 6 || (bits & 5) == 5 || paving > 2 || laps < 1 || bots >= kMostCars) {
         return false;
     }
-    plan = {(bits & 1) != 0, (bits & 2) != 0, paving, laps, bots};
+    plan = {(bits & 1) != 0, (bits & 2) != 0, paving, laps, bots, (bits & 4) != 0};
     return true;
 }
 

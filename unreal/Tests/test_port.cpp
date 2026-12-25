@@ -65,7 +65,7 @@ std::string text(const char* format, double a, double b, double c, double d = 0.
 void test_track() {
     int other_surface = 0;
     const auto rows = read_csv("track.csv");
-    std::map<int, vehicle::OvalGround> grounds;
+    std::map<int, TrackGround> grounds;
     for (const auto& r : rows) {
         OvalTrack track;
         track.paving = static_cast<vehicle::Paving>(static_cast<int>(r[0]));
@@ -147,9 +147,77 @@ void test_drive(const char* name, int surface) {
     }
 }
 
-void test_laps(vehicle::Paving paving, const char* name, double fastest, double slowest) {
+// The eight joins up with itself, crosses level and once, finds its way back
+// from any point, and everything round it stays off it.
+void test_eight() {
+    const OvalTrack track = OvalTrack::figure_eight();
+    const double lap = track.lap_length();
+    check(std::abs(lap - OvalTrack().lap_length()) < 1e-9, "the eight's lap isn't as long as the oval's");
+    double turned = 0.0;
+    for (double along = 0.0; along < lap; along += 0.25) {
+        const std::string where = text(" (eight, along %.2f%.0s%.0s)", along, 0, 0);
+        const Pose here = track.pose_at(along), next = track.pose_at(along + 0.25);
+        check(std::abs((next.origin - here.origin).length() - 0.25) < 0.002, "a jump" + where);
+        check(here.right.dot(next.right) > 0.999 && here.up.dot(next.up) > 0.999, "a kink" + where);
+        turned += here.back.cross(next.back).y;
+        for (const double lateral : {-9.0, -4.0, 0.0, 6.0, 9.0}) {
+            const Vec3 at = track.point_at(along, lateral);
+            const TrackCoords back = track.coords(at, along);
+            check(std::abs(std::remainder(back.along - along, lap)) < 1e-6 && std::abs(back.lateral - lateral) < 1e-6, "coords" + where);
+            const TrackCoords faced = track.coords_facing(at, -here.back);
+            check(std::abs(std::remainder(faced.along - along, lap)) < 1e-6, "coords by heading" + where);
+            // Whichever road it's taken for, the ground is as high.
+            check(std::abs(ground_under(track, at).point.y - at.y) < 1e-6, "two heights in one place" + where);
+        }
+        // Steeper towards the outside of its turn, whichever side that is.
+        check(track.height_at(along, 8.0 * track.side(along)) >= track.height_at(along, -8.0 * track.side(along)), "banked the wrong way" + where);
+    }
+    check(std::abs(turned) < 0.01, "as much to the left as to the right");
+    check((track.point_at(track.straight_length * 0.5) - track.point_at(track.straight_length * 0.5 + lap * 0.5)).length() < 1e-9 &&
+              std::abs(std::abs(track.past_crossing(lap * 0.5)) - track.straight_length * 0.5) < 1e-9, "the crossing isn't where it should be");
+    // Walls: closed, never on the road, and nothing across the crossing.
+    for (const double lateral : {9.35, -9.35, 16.0}) {
+        for (const Outline& line : outlines(track, lateral)) {
+            const std::vector<double> stops = line.stops();
+            check((line.at(stops.front()).origin - line.at(stops.back()).origin).length() < 1e-3, "a wall with a gap");
+            for (std::size_t i = 0; i < stops.size(); ++i) {
+                const Pose at = line.at(stops[i]);
+                check(i == 0 || (at.origin - line.at(stops[i - 1]).origin).length() < 1.6, "a wall with a jump");
+                check(std::abs(track.coords(at.origin).lateral) > 9.3 - 1e-6 || std::abs(lateral) > 10.0, "a wall on the track");
+                check(at.right.cross(at.up).dot(at.back) > 0.999, "a wall inside out");
+                const Vec3 out = at.origin + at.right * 0.5;
+                const bool away = std::abs(track.coords(out).lateral) > std::abs(track.coords(at.origin).lateral);
+                check(std::abs(lateral) > 10.0 || away == (lateral > 0.0) || !track.walled(track.coords(at.origin).along), "a wall facing the wrong way");
+            }
+        }
+    }
+    const Outline oval = outlines(OvalTrack(), 9.35)[0];
+    check((oval.at(77.0).origin - OvalTrack().point_at(77.0, 9.35)).length() < 1e-9 && oval.length() == lap, "the oval's outline isn't the oval");
+    // The ground: the same as the oval's at the same place, packed in the middle.
+    const TrackGround eight = track.ground(), round = OvalTrack().ground();
+    for (double along = 0.0; along < lap; along += 3.7) {
+        if (std::abs(track.past_crossing(along)) > 25.0) {
+            const Vec3 a = track.point_at(along, 5.0 * track.side(along)), b = OvalTrack().point_at(along, 5.0);
+            check(std::abs(eight.sample(a.x, a.z).grip.mu - round.sample(b.x, b.z).grip.mu) < 1e-9, "other ground than the oval's");
+        }
+    }
+    check(eight.sample(0.0, 0.0).surface != static_cast<int>(vehicle::Surface::LooseDirt), "loose dirt on the crossing");
+    // Who leaves by the other road gets nothing for it, until they're back.
+    LapClock clock;
+    const double crossing = track.straight_length * 0.5;
+    int laps = 0;
+    for (double driven = 0.0; driven < lap * 2.0; driven += 0.1) {
+        const double along = driven < lap + crossing ? driven : driven + lap * 0.5;
+        laps += clock.update(std::fmod(along, lap), lap, 0.01) ? 1 : 0;
+        const double since = driven - lap - crossing;
+        check(clock.astray() == (since > 0.0 && since < lap * 0.5 - 20.0) || std::abs(since) < 0.3 || std::abs(since - lap * 0.5 + 20.0) < 0.3, "astray or not");
+    }
+    check(laps == 1, "half the eight counts as a lap");
+}
+
+void test_laps(vehicle::Paving paving, const char* name, double fastest, double slowest, bool eight = false) {
     constexpr double kStep = 1.0 / 120.0;
-    OvalTrack track;
+    OvalTrack track = eight ? OvalTrack::figure_eight(paving) : OvalTrack();
     track.paving = paving;
     for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
         TestCar car(static_cast<BodyStyle>(style), 1);
@@ -165,17 +233,17 @@ void test_laps(vehicle::Paving paving, const char* name, double fastest, double 
         double lean = 0.0;
         for (int i = 0; i < 120 * 150 && clock.laps() < 3; ++i) {
             car.tick(driver.update(track, car.chassis, car.body), kStep);
-            const TrackCoords at = track.coords(car.body.pose.origin);
+            const TrackCoords at = track.coords(car.body.pose.origin, clock.along());
             clock.update(at.along, track.lap_length(), kStep);
             strayed = std::max(strayed, std::abs(at.lateral));
-            lean = std::max(lean, car.body.pose.right.y);
+            lean = std::max(lean, std::abs(car.body.pose.right.y));
             if (car.chassis.ground_speed() > 5.0) {
                 sideways = std::max(sideways, std::abs(std::atan2(car.body.linear_velocity.dot(car.body.pose.right), car.chassis.ground_speed())));
             }
         }
         std::printf("%-8s %-7s lap %.1f s, %.1f m off the centreline, %.0f deg sideways, %.1f deg lean at most\n", name, car.setup.name,
                     clock.last_lap(), strayed, sideways * 180.0 / kPi, std::asin(lean) * 180.0 / kPi);
-        const std::string who = std::string(car.setup.name) + " round the " + name + " oval";
+        const std::string who = std::string(car.setup.name) + " round the " + name + (eight ? " eight" : " oval");
         check(clock.laps() == 3, who + ": didn't finish");
         check(clock.last_lap() > fastest && clock.last_lap() < slowest, who + text(": lap of %.1f s%.0s%.0s", clock.last_lap(), 0, 0));
         check(strayed < track.track_width * 0.5 - 1.0, who + ": into the wall");
@@ -272,10 +340,10 @@ void test_race_rules() {
 // Eight cars of all kinds and paces race together, the quickest from the
 // back. Nothing here stops them driving through each other, so it counts how
 // often they would have bumped.
-void test_race(vehicle::Paving paving, const char* name) {
+void test_race(vehicle::Paving paving, const char* name, bool eight = false) {
     constexpr double kStep = 1.0 / 120.0;
     constexpr int kCars = 8;
-    OvalTrack track;
+    OvalTrack track = eight ? OvalTrack::figure_eight(paving) : OvalTrack();
     track.paving = paving;
     std::vector<TestCar> cars;
     std::vector<RaceDriver> drivers(kCars);
@@ -286,7 +354,7 @@ void test_race(vehicle::Paving paving, const char* name) {
         TestCar& car = cars.emplace_back(static_cast<BodyStyle>(i % static_cast<int>(BodyStyle::Count)), 1);
         car.track = &track;
         car.track_ground = track.ground();
-        const TrackCoords slot = grid_slot(i, kCars);
+        const TrackCoords slot = grid_slot(track, i, kCars);
         car.body.pose = track.pose_at(slot.along, slot.lateral);
         car.body.pose.origin += car.body.pose.up * 0.72;
         car.body.center_of_mass = car.body.pose.to_world(car.setup.center_of_mass);
@@ -309,7 +377,7 @@ void test_race(vehicle::Paving paving, const char* name) {
             TestCar& car = cars[i];
             drivers[i].top_speed = race.home(static_cast<int>(i)) ? kCoolDownSpeed : std::numeric_limits<double>::infinity();
             car.tick(drivers[i].update(track, car.chassis, car.body, others, kStep), kStep);
-            const TrackCoords at = track.coords(car.body.pose.origin);
+            const TrackCoords at = track.coords(car.body.pose.origin, clocks[i].along());
             clocks[i].update(at.along, track.lap_length(), kStep);
             race.update(static_cast<int>(i), clocks[i], true, kStep);
             progress[i] = clocks[i].progress(track.lap_length());
@@ -562,10 +630,17 @@ int main() {
     test_laps(vehicle::Paving::Clay, "clay", 22.0, 32.0);
     test_laps(vehicle::Paving::Asphalt, "asphalt", 20.0, 30.0);
     test_laps(vehicle::Paving::Snow, "snow", 28.0, 42.0);
+    test_eight();
+    test_laps(vehicle::Paving::Clay, "clay 8", 22.0, 34.0, true);
+    test_laps(vehicle::Paving::Asphalt, "asphalt 8", 20.0, 32.0, true);
+    test_laps(vehicle::Paving::Snow, "snow 8", 28.0, 44.0, true);
     test_race_rules();
     test_race(vehicle::Paving::Clay, "clay");
     test_race(vehicle::Paving::Asphalt, "asphalt");
     test_race(vehicle::Paving::Snow, "snow");
+    test_race(vehicle::Paving::Clay, "clay 8", true);
+    test_race(vehicle::Paving::Asphalt, "asphalt 8", true);
+    test_race(vehicle::Paving::Snow, "snow 8", true);
     test_turns_round();
     test_spray();
     test_wreck();

@@ -36,7 +36,7 @@ dh::port::Pose FDHField::Start(const dh::port::OvalTrack& Oval, int32 Index) con
 {
 	const int32 Count = Actors.Num();
 	const int32 Slot = Index < Humans ? Count - 1 - Index : Index - Humans;
-	const dh::port::TrackCoords At = Trailer ? dh::port::hill_slot(Oval, Slot, Count) : dh::port::grid_slot(Slot, Count);
+	const dh::port::TrackCoords At = Trailer ? dh::port::hill_slot(Oval, Slot, Count) : dh::port::grid_slot(Oval, Slot, Count);
 	dh::port::Pose Pose = Oval.pose_at(At.along, At.lateral);
 	Pose.origin += Pose.up * RideHeight;
 	return Pose;
@@ -150,6 +150,7 @@ void ADHCar::SetTemper(double Pace, double Lane)
 {
 	Racer.pace = Pace;
 	Racer.favourite_lane = Lane;
+	Racer.nerve = FMath::Clamp((Pace - 0.82) / 0.13, 0.0, 1.0);  // the quick ones don't wait for anybody
 }
 
 void ADHCar::SetHunter(double Aggression, double Side, double Lane)
@@ -474,7 +475,7 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	{
 		Chassis.left_alone_for = 0.0;
 	}
-	const dh::port::TrackCoords At = Oval.coords(State.pose.origin);
+	dh::port::TrackCoords At = Oval.coords(State.pose.origin, Clock.along());
 	bool bRuns;
 	{
 		FScopeLock Hold(&Lock);
@@ -490,6 +491,10 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	}
 	else if (bWantsReset.exchange(false) || bStuck)
 	{
+		if (Oval.eight && Clock.astray())
+		{
+			At.along = Clock.along();  // back on its own road
+		}
 		PutBackOnTrack(At);
 		FScopeLock Hold(&Lock);
 		++Shared.Resets;
@@ -566,6 +571,7 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		Shared.bWaiting = bHeld && Field->Go == FDHField::Never;
 		Shared.HeldFor = !bHeld ? 0.0 : Shared.bWaiting ? FDHField::Countdown : (Field->Go - Field->Tick) / FDHField::StepsPerSecond;
 		Shared.Lateral = At.lateral;
+		Shared.bAstray = Clock.astray();
 		Shared.Sideways = Chassis.ground_speed() > 5.0
 			? FMath::RadiansToDegrees(FMath::Atan2(State.linear_velocity.dot(State.pose.right), Chassis.ground_speed())) : 0.0;
 		Shared.Lean = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(State.pose.right.y, -1.0, 1.0)));

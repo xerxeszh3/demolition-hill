@@ -21,7 +21,7 @@ struct TestCar {
     dh::port::KeyboardThrottle foot;
     dh::vehicle::GroundSample ground;
     const dh::port::OvalTrack* track = nullptr;  // flat and all one surface without
-    dh::vehicle::OvalGround track_ground;
+    dh::port::TrackGround track_ground;
     std::array<dh::port::WheelHit, dh::vehicle::kWheelCount> hits;
     Vec3 force, torque;
 

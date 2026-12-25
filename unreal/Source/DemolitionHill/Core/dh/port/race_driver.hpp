@@ -37,6 +37,11 @@ public:
     // the wheel it takes just to follow the bend: easing off less than that
     // would send us into the outside wall instead.
     double guard_steer(double steer, double hold) const;
+    // `desired`, held down to let the ones on the eight's other road over the
+    // crossing first when they'd be there before us. `nerve` 0 leaves them
+    // room, 1 just goes.
+    static double mind_crossing(const OvalTrack& track, const TrackCoords& here, double speed, const std::vector<SeenCar>& others,
+                                double nerve, double desired);
 
 private:
     struct Near {
@@ -61,7 +66,8 @@ private:
 // track when neither helps. Gives raw pedals and wheel, like LineDriver.
 class RaceDriver {
 public:
-    double favourite_lane = -2.16;  // m off the centreline
+    double favourite_lane = -2.16;  // m off the centreline, + = outside
+    double nerve = 0.0;             // 0..1, at the eight's crossing
     double pace = 0.95;             // share of the track's sensible corner speed
     double top_speed = std::numeric_limits<double>::infinity();  // m/s, for now
     double keep_off = std::nan("");  // see Traffic::pick_lane
@@ -91,6 +97,7 @@ private:
     double stuck_for_ = 0.0;
     double no_progress_for_ = 0.0;
     double progress_at_ = 0.0;
+    double along_ = 0.0;
     double blocked_for_ = 0.0;
     double reverse_left_ = 0.0;
     double reverse_steer_ = 0.0;
@@ -103,6 +110,9 @@ constexpr double kCoolDownSpeed = 9.0;  // m/s, for a RaceDriver that has finish
 // Where car `slot` of `count` lines up (0 is in front): two by two on the
 // front straight.
 TrackCoords grid_slot(int slot, int count);
+// The same on any track. On the eight they stand behind the line, round the
+// bend, and not on the crossing.
+TrackCoords grid_slot(const OvalTrack& track, int slot, int count);
 
 // The lane with the most room round `along`, to put a car back on the track.
 double clearest_lane(const OvalTrack& track, double along, const std::vector<SeenCar>& others);

@@ -46,7 +46,7 @@ dh::port::Look ADHGameMode::MyLook() const
 dh::port::Plan ADHGameMode::MyPlan() const
 {
 	const FDHChoices& It = Session->Choices;
-	return {!It.bRace, It.bDay, It.Paving, It.Laps, It.Bots};
+	return {It.Hill(), It.bDay, It.Paving, It.Laps, It.Bots, It.Eight()};
 }
 
 /** Host: puts a round together from whoever is here, and tells them. */

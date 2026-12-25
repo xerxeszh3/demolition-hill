@@ -95,6 +95,17 @@ class Graph:
 
     def finish(self, code, outputs):
         """outputs: name -> (type, material property). BaseColor comes back from the code itself."""
+        # What isn't lit only glows.
+        unlit = self.material.get_editor_property("shading_model") == unreal.MaterialShadingModel.MSM_UNLIT
+        self.block(code, outputs, P.MP_EMISSIVE_COLOR if unlit else P.MP_BASE_COLOR)
+        for error in mel.recompile_material(self.material) or []:
+            problems.append("%s: %s" % (self.name, error))
+        assets.save_loaded_asset(self.material)
+        return self.material
+
+    def block(self, code, outputs, returned):
+        """What moves the corners has to be a block of its own that returns it: Unreal
+        leaves a block out, further outputs and all, wherever what it returns isn't used."""
         custom = mel.create_material_expression(self.material, unreal.MaterialExpressionCustom, -300, 0)
         custom.set_editor_property("description", self.name)
         custom.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
@@ -115,17 +126,11 @@ class Graph:
         for name, node, output in self.inputs:
             if not mel.connect_material_expressions(node, output, custom, name):
                 problems.append("%s: input %s not connected" % (self.name, name))
-        # What isn't lit only glows.
-        unlit = self.material.get_editor_property("shading_model") == unreal.MaterialShadingModel.MSM_UNLIT
-        if not mel.connect_material_property(custom, "return" if outputs else "", P.MP_EMISSIVE_COLOR if unlit else P.MP_BASE_COLOR):
-            problems.append(self.name + ": base colour not connected")
+        if not mel.connect_material_property(custom, "return" if outputs else "", returned):
+            problems.append(self.name + ": what the code returns not connected")
         for name, (_, prop) in outputs.items():
             if not mel.connect_material_property(custom, name, prop):
                 problems.append("%s: output %s not connected" % (self.name, name))
-        for error in mel.recompile_material(self.material) or []:
-            problems.append("%s: %s" % (self.name, error))
-        assets.save_loaded_asset(self.material)
-        return self.material
 
 
 F1 = unreal.CustomMaterialOutputType.CMOT_FLOAT1
@@ -173,7 +178,7 @@ float3 loose = lerp(TEX(LooseC, l).rgb, TEX(LooseC, l.yx * 0.61).rgb, turn);
 float3 looseR = TEX(LooseR, l).rgb;
 float3 looseN = BUMP(LooseN, l);
 
-float u = across / 18.0;
+float u = Groove.x / 18.0;
 float cushion = smoothstep(0.82, 0.98, u) + (1.0 - smoothstep(0.0, 0.06, u)) * 0.6;
 float off = abs(u - 0.38) / 0.32 + (macro - 0.5) * 0.7;
 float groove = saturate(1.0 - smoothstep(0.55, 1.05, off)) * (1.0 - cushion);
@@ -232,7 +237,7 @@ float3 color = lerp(TEX(BaseC, a).rgb, TEX(BaseC, b).rgb, turn) * float3(0.58, 0
 float3 orh = lerp(TEX(BaseR, a).rgb, TEX(BaseR, b).rgb, turn);
 float3 n = lerp(BUMP(BaseN, a), BUMP(BaseN, b), turn);
 float rough = saturate(orh.g * 1.05);
-float u = across / 18.0;
+float u = Groove.x / 18.0;
 float groove = 1.0 - smoothstep(0.35, 1.1, abs(u - 0.4) / 0.3 + (macro - 0.5) * 0.5);
 color *= 1.0 - groove * 0.28;
 rough -= groove * 0.04;
@@ -245,8 +250,8 @@ float tar = max(seam * 0.7, crack * 0.75);
 color = lerp(color, 0.018, tar * 0.8);
 rough = lerp(rough, 0.45, tar * 0.7);
 float kept = smoothstep(0.2, 0.55, detail * 0.5 + (1.0 - orh.b) * 0.35 + 0.15 - slid * driven * 0.4);
-color = lerp(color, float3(0.55, 0.34, 0.03), STRIPE(0.75, 0.16) * kept * 0.85);
-color = lerp(color, float3(0.6, 0.6, 0.57), STRIPE(17.4, 0.16) * kept * 0.85);
+color = lerp(color, float3(0.55, 0.34, 0.03), STRIPE(0.75, 0.16) * Groove.y * kept * 0.85);
+color = lerp(color, float3(0.6, 0.6, 0.57), STRIPE(17.4, 0.16) * Groove.y * kept * 0.85);
 float from = along > 200.0 ? along - 401.06 : along;
 if (abs(from) < 1.0)
 {
@@ -292,7 +297,7 @@ return color;
 # game/shaders/track_snow.gdshader: packed groove, deep snow by the walls, ice.
 SNOW_TRACK = SNOW + "float across = UV.x, along = UV.y;" + MARKS + """
 float macro = TEX(Noise, w * 0.011).r;
-float u = across / 18.0;
+float u = Groove.x / 18.0;
 float cushion = saturate(smoothstep(0.82, 0.98, u) + smoothstep(0.06, 0.0, u) * 0.6);
 float off = abs(u - 0.38) / 0.32 + (macro - 0.5) * 0.5;
 float packed = saturate((1.0 - smoothstep(0.55, 1.05, off)) * (1.0 - cushion) + saturate(press) * 0.55);
@@ -391,6 +396,37 @@ Opacity = saturate(body * Strength * 1.6) * Fade * saturate(Depth / 180.0 - 0.4)
 return Color;
 """
 
+# Falling snow (ADHSnowfall). In metres, from the camera. Every flake has its
+# place in a box of the world, and falls through it for ever; the quad is
+# turned to the camera and drawn out the way the flake crosses the picture.
+FLAKE = """
+float3 base = float3(Place, More.x);
+float seed = More.y, box = Box.x;
+float3 fall = float3(float2(1.1, 0.5) * (0.6 + 0.8 * seed), -(1.0 + 0.8 * frac(seed * 7.13)));
+float3 sway = 0.12 * float3(sin(Clock * (1.0 + seed) + seed * 40.0), cos(Clock * (1.2 + frac(seed * 3.7)) + seed * 70.0), 0.0);
+float3 at = (frac(base + (fall * Clock + sway - Eye) / box) - 0.5) * box;
+float away = max(length(at), 0.01);
+float3 look = at / away;
+float3 move = fall - Going;
+move -= look * dot(move, look);
+float pace = length(move);
+float3 a = move / max(pace, 0.001);
+float3 b = cross(look, a);
+// Never thinner than a pixel, or they'd flicker: fainter instead.
+float pixel = away * 2.0 / (ResolvedView.ViewToClip[1][1] * ResolvedView.ViewSizeAndInvSize.y);
+float real = lerp(0.55, 1.0, frac(seed * 5.31)) * Size;
+float wide = max(real, pixel * 0.9);
+float reach = wide + pace * 0.004;
+"""
+FLAKE_PLACE = FLAKE + "return (at + a * Corner.x * reach + b * Corner.y * wide - (base - 0.5) * box) * 100.0;"
+FLAKE_LOOK = FLAKE + """
+float2 q = float2(max(abs(Corner.x) * reach - (reach - wide), 0.0) / wide, Corner.y);
+float edge = (0.5 * box - max(max(abs(at.x), abs(at.y)), abs(at.z))) / (0.12 * box);
+Opacity = saturate(1.6 - 1.6 * length(q)) * sqrt(real / wide) * pow(wide / reach, 0.4) * saturate(edge) * saturate((away - 0.9) / 1.2);
+Emit = float3(0.86, 0.92, 1.0) * Glow;
+return float3(0.86, 0.9, 0.95);
+"""
+
 # The nearest of the three flat ways to lay a picture on a box.
 BOXED = "(abs(Facing.z) > 0.6 ? World.xy : (abs(Facing.x) > 0.6 ? World.yz : World.xz)) * 0.01"
 
@@ -419,15 +455,20 @@ return float3(0.5, 0.51, 0.52);
 """
 
 # The Godot game's night sky, turned the same way (see ADHGameMode::LightNight).
+# Cloud: how small a copy of the picture to look at above the treetops, which leaves no stars.
 SKY = {
     "cube": """
 float3 d = -Parameters.CameraVector;
-return min(TextureCubeSampleLevel(Sky, SkySampler, float3(-d.y, d.x, d.z), 0).rgb, 60.0) * Energy;
+float3 clear = TextureCubeSampleLevel(Sky, SkySampler, float3(-d.y, d.x, d.z), 0).rgb;
+float3 dull = TextureCubeSampleLevel(Sky, SkySampler, float3(-d.y, d.x, d.z), Cloud).rgb;
+return min(lerp(clear, dull, smoothstep(0.05, 0.16, d.z)), 60.0) * Energy;
 """,
     "flat": """
 float3 d = -Parameters.CameraVector;
 float2 at = float2(frac(atan2(d.y, d.x) / 6.2831853), acos(clamp(d.z, -1.0, 1.0)) / 3.1415927);
-return min(Texture2DSampleLevel(Sky, SkySampler, at, 0).rgb, 60.0) * Energy;
+float3 clear = Texture2DSampleLevel(Sky, SkySampler, at, 0).rgb;
+float3 dull = Texture2DSampleLevel(Sky, SkySampler, at, Cloud).rgb;
+return min(lerp(clear, dull, smoothstep(0.05, 0.16, d.z)), 60.0) * Energy;
 """,
 }
 
@@ -445,6 +486,8 @@ def ground(name, base, noise, uv, tile, tint, rough="orh.g"):
 def track(name, base, noise, code, outputs=SURFACE, **more):
     graph = Graph(name)
     graph.feed("UV", graph.node(unreal.MaterialExpressionTextureCoordinate))
+    # Metres from the inside of the turn, fading to the middle over the crossing; where there are painted lines.
+    graph.feed("Groove", graph.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1))
     graph.feed("World", graph.node(unreal.MaterialExpressionWorldPosition))
     graph.feed("Depth", graph.node(unreal.MaterialExpressionPixelDepth))
     if base:
@@ -468,6 +511,20 @@ def puff(noise):
     graph.feed("Fade", graph.node(unreal.MaterialExpressionDepthFade, fade_distance_default=35.0))
     graph.textures(Noise=noise)
     graph.finish(PUFF, {"Opacity": (F1, P.MP_OPACITY)})
+
+
+def snowfall():
+    graph = Graph("M_Snowfall", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=True,
+                  translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL)
+    for index, name in enumerate(["Place", "More", "Box", "Corner"]):
+        graph.feed(name, graph.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=index))
+    for name in ("Eye", "Going"):
+        graph.feed(name, graph.node(unreal.MaterialExpressionVectorParameter, parameter_name=name, default_value=unreal.LinearColor(0, 0, 0, 0)))
+    graph.feed("Clock", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Clock", default_value=0.0))
+    graph.feed("Size", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Size", default_value=0.012))
+    graph.feed("Glow", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Glow", default_value=0.0))
+    graph.block(FLAKE_PLACE, {}, P.MP_WORLD_POSITION_OFFSET)
+    graph.finish(FLAKE_LOOK, {"Emit": (F3, P.MP_EMISSIVE_COLOR), "Opacity": (F1, P.MP_OPACITY)})
 
 
 def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb * Tint", scars=1.0, pictures=None, cut_out=False):
@@ -592,6 +649,7 @@ def sky():
     graph.feed("Sky", graph.node(unreal.MaterialExpressionTextureObjectParameter, parameter_name="Sky", texture=picture,
                                  sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR))
     graph.feed("Energy", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Energy", default_value=0.2))
+    graph.feed("Cloud", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Cloud", default_value=0.0))
     graph.finish(SKY["cube" if cube else "flat"], {})
 
 
@@ -668,6 +726,7 @@ def main():
 
     dirt = Graph("M_Dirt")
     dirt.feed("UV", dirt.node(unreal.MaterialExpressionTextureCoordinate))
+    dirt.feed("Groove", dirt.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1))
     dirt.feed("World", dirt.node(unreal.MaterialExpressionWorldPosition))
     dirt.feed("Depth", dirt.node(unreal.MaterialExpressionPixelDepth))
     packed, loose = sets["muddytracks"], sets["ground112"]
@@ -688,6 +747,7 @@ def main():
     track("M_Snow", None, noise, SNOW_TRACK, snowy, Damp=noise, Marks=noise)
     track("M_SnowGround", None, noise, SNOW_GROUND, snowy)
     puff(noise)
+    snowfall()
 
     color = unreal.LinearColor
     slots = dict(car_slots(noise), **trailer_slots(noise), **{

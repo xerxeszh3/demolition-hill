@@ -86,7 +86,7 @@ private:
 
 	// Physics thread only once play has begun.
 	dh::port::OvalTrack Oval;
-	dh::vehicle::OvalGround Ground;
+	dh::port::TrackGround Ground;
 	dh::port::Chassis Chassis;
 	double Raise = 0.0;  // rad
 

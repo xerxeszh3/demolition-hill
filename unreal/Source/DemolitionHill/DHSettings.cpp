@@ -16,6 +16,7 @@ void FDHChoices::Clamp()
 	Car = FMath::Clamp(Car, 0, int32(dh::port::BodyStyle::Count) - 1);
 	Paint = FMath::Clamp(Paint, 0, Paints().Num() - 1);
 	Paving = FMath::Clamp(Paving, 0, 2);
+	Game = FMath::Clamp(Game, 0, int32(EDHGame::Count) - 1);
 	Bots = FMath::Clamp(Bots, 0, MostBots);
 	Laps = FMath::Clamp(Laps, 1, MostLaps);
 	Name = UTF8_TO_TCHAR(dh::port::clean_name(TCHAR_TO_UTF8(*Name)).c_str());
@@ -131,9 +132,9 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	FParse::Value(Line, TEXT("-paint="), Choices.Paint);
 	FParse::Value(Line, TEXT("-paving="), Choices.Paving);
 	Choices.bDay |= FParse::Param(Line, TEXT("day"));
-	Choices.bRace |= FParse::Param(Line, TEXT("race"));
+	Choices.Game = int32(FParse::Param(Line, TEXT("eight")) ? EDHGame::Eight : FParse::Param(Line, TEXT("race")) ? EDHGame::Race : EDHGame(Choices.Game));
 	int32 Laps = 0;
-	const bool bNoHill = Choices.bRace || FParse::Param(Line, TEXT("slide")) || FParse::Param(Line, TEXT("crash"));
+	const bool bNoHill = !Choices.Hill() || FParse::Param(Line, TEXT("slide")) || FParse::Param(Line, TEXT("crash"));
 	if (FParse::Value(Line, TEXT("-test="), Laps) && bNoHill)
 	{
 		Choices.Bots = 0;
@@ -143,7 +144,7 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	FParse::Value(Line, TEXT("-bots="), Choices.Bots);
 	FParse::Value(Line, TEXT("-player="), Choices.Name);
 	Choices.Clamp();
-	for (const TCHAR* Straight : {TEXT("play"), TEXT("drive"), TEXT("race"), TEXT("slide"), TEXT("crash")})
+	for (const TCHAR* Straight : {TEXT("play"), TEXT("drive"), TEXT("race"), TEXT("eight"), TEXT("slide"), TEXT("crash")})
 	{
 		bInMenu &= !FParse::Param(Line, Straight);
 	}

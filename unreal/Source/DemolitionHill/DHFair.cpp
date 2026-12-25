@@ -177,10 +177,13 @@ USpotLightComponent* ADHFair::AddSpot(const Vec3& From, const Vec3& To, const FL
 void ADHFair::BuildTowers()
 {
 	const double Outside = Oval.track_width * 0.5 + 7.0;
+	const std::vector<dh::port::OvalTrack::Loop> Loops = Oval.loops(Oval.track_width * 0.5);
+	const int32 Each = TowerCount / int32(Loops.size());
 	for (int32 i = 0; i < TowerCount; ++i)
 	{
-		const double Along = Oval.lap_length() * (i + 0.5) / TowerCount;
-		const Vec3 Base = Oval.point_at(Along, Outside);
+		const dh::port::OvalTrack::Loop& Loop = Loops[i / Each];
+		const double Along = Loop.from + (Loop.to - Loop.from) * (i % Each + 0.5) / Each;
+		const Vec3 Base = Oval.point_at(Along, Outside * Loop.side);
 		const Pose Tower = Facing(Base, Oval.point_at(Along) - Base);
 		const FLinearColor Mast(0.3f, 0.3f, 0.32f);
 		Boxes.Add(Place(In(Tower, {0.0, TowerHeight * 0.5 - 0.5, 0.0}), {0.4, TowerHeight + 1.0, 0.4}), Mast, 0.6f, 0.6f);
@@ -192,7 +195,7 @@ void ADHFair::BuildTowers()
 			const Pose At = In(Head, {-1.2 + 0.8 * (Lamp % 4), Lamp < 4 ? 0.36 : -0.36, -0.16}, Right, UE_DOUBLE_HALF_PI);
 			Pipes.Add(Place(At, {0.6, 0.12, 0.6}), FLinearColor(1.0f, 0.94f, 0.82f), 0.3f, 0.0f, bLit ? 30.0f : 0.0f);
 		}
-		if (USpotLightComponent* Light = AddSpot(Tower.origin + Up * (TowerHeight - 0.4) - Tower.back * 0.6, Oval.point_at(Along, -2.0),
+		if (USpotLightComponent* Light = AddSpot(Tower.origin + Up * (TowerHeight - 0.4) - Tower.back * 0.6, Oval.point_at(Along, -2.0 * Loop.side),
 				FLinearColor(1.0f, 0.93f, 0.8f), 4300.0f, 95.0f, 62.0f, true))
 		{
 			Light->SetSourceRadius(60.0f);
@@ -205,17 +208,17 @@ void ADHFair::BuildTowers()
 
 void ADHFair::BuildFence()
 {
-	const double Lateral = (Oval.track_width + Oval.wall_thickness) * 0.5;
+	const dh::port::Outline Wall = dh::port::outlines(Oval, (Oval.track_width + Oval.wall_thickness) * 0.5)[0];
 	const double Bottom = Oval.wall_height;
-	const int32 Steps = FMath::RoundToInt(Oval.lap_length() / 2.0);
+	const int32 Steps = FMath::RoundToInt(Wall.length() / 2.0);
 	TArray<FVector> Vertices;
 	TArray<FVector> Normals;
 	TArray<FVector2D> UVs;
 	TArray<int32> Triangles;
 	for (int32 i = 0; i <= Steps; ++i)
 	{
-		const double Along = Oval.lap_length() * i / Steps;
-		const Pose At = Oval.pose_at(Along, Lateral);
+		const double Along = Wall.length() * i / Steps;
+		const Pose At = Wall.at(Along);
 		for (const double Height : {0.0, FenceHeight})
 		{
 			Vertices.Add(DHConvert::Position(At.origin + At.up * (Bottom + Height)));
@@ -238,11 +241,11 @@ void ADHFair::BuildFence()
 	Mesh->CreateMeshSection(0, Vertices, Triangles, Normals, UVs, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
 	Mesh->SetMaterial(0, Art(TEXT("M_Fence")));
 
-	const int32 Posts = FMath::FloorToInt(Oval.lap_length() / FencePostSpacing);
+	const int32 Posts = FMath::FloorToInt(Wall.length() / FencePostSpacing);
 	for (int32 i = 0; i < Posts; ++i)
 	{
-		const Pose At = Oval.pose_at(Oval.lap_length() * i / Posts, Lateral);
-		const Pose Next = Oval.pose_at(Oval.lap_length() * (i + 1) / Posts, Lateral);
+		const Pose At = Wall.at(Wall.length() * i / Posts);
+		const Pose Next = Wall.at(Wall.length() * (i + 1) / Posts);
 		const Vec3 Top = At.origin + At.up * (Bottom + FenceHeight);
 		const Vec3 NextTop = Next.origin + Next.up * (Bottom + FenceHeight);
 		Pipes.Add(Place(In(At, {0.0, Bottom + FenceHeight * 0.5, 0.0}), {0.07, FenceHeight + 0.1, 0.07}), Steel, 0.4f, 0.8f);
@@ -254,14 +257,14 @@ void ADHFair::BuildStringLights()
 {
 	const FLinearColor Fair[] = {{1.0f, 0.12f, 0.06f}, {1.0f, 0.6f, 0.14f}, {0.12f, 0.8f, 0.16f}, {0.12f, 0.28f, 1.0f}, {1.0f, 0.24f, 0.7f}};
 	const FLinearColor Christmas[] = {{1.0f, 0.05f, 0.03f}, {0.06f, 0.8f, 0.08f}, {1.0f, 0.65f, 0.2f}, {1.0f, 0.05f, 0.03f}, {0.1f, 0.25f, 1.0f}};
-	const double Lateral = (Oval.track_width + Oval.wall_thickness) * 0.5;
+	const dh::port::Outline Wall = dh::port::outlines(Oval, (Oval.track_width + Oval.wall_thickness) * 0.5)[0];
 	const double Top = Oval.wall_height + FenceHeight - 0.05;
-	const int32 Count = FMath::FloorToInt(Oval.lap_length());
+	const int32 Count = FMath::FloorToInt(Wall.length());
 	Vec3 Last;
 	for (int32 i = 0; i <= Count; ++i)
 	{
-		const double Along = Oval.lap_length() * i / Count;
-		const Pose At = Oval.pose_at(Along, Lateral);
+		const double Along = Wall.length() * i / Count;
+		const Pose At = Wall.at(Along);
 		const double Sag = 0.32 * FMath::Sin(UE_DOUBLE_PI * FMath::Fmod(Along, FencePostSpacing) / FencePostSpacing);
 		const Vec3 Here = At.origin + At.up * (Top - Sag);
 		if (i > 0)
@@ -279,13 +282,11 @@ void ADHFair::BuildStringLights()
 
 void ADHFair::BuildGrandstand()
 {
-	// Along the back straight, outside the wall.
-	const double Middle = Oval.straight_length * 1.5 + UE_DOUBLE_PI * Oval.turn_radius;
+	// Along the back straight, outside the wall; on the eight, looking into the crossing.
 	const double Length = Oval.straight_length * 0.7;
 	const double First = Oval.track_width * 0.5 + 3.0;
-	const Pose Track = Oval.pose_at(Middle);
 	// x away from the track, -z the way the cars go.
-	const Pose Stand = Facing({Track.origin.x, 0.0, Track.origin.z}, -Track.back);
+	const Pose Stand = Facing({-Oval.turn_radius, 0.0, 0.0}, Back);
 	for (int32 Tier = 0; Tier < Tiers; ++Tier)
 	{
 		const double Seat = SeatHeight(Tier);
@@ -374,7 +375,7 @@ void ADHFair::BuildBooths()
 	constexpr int32 Count = 5;
 	constexpr int32 Stripes = 9;
 	const FLinearColor Signs[Count] = {{1.0f, 0.1f, 0.05f}, {1.0f, 0.65f, 0.05f}, {0.1f, 0.55f, 1.0f}, {0.8f, 0.12f, 1.0f}, {0.15f, 1.0f, 0.15f}};
-	const double TurnStart = 2.0 * Oval.straight_length + UE_DOUBLE_PI * Oval.turn_radius;
+	const double TurnStart = Oval.lap_length() - (Oval.turn_length() + UE_DOUBLE_PI * Oval.turn_radius) * 0.5;  // its middle half circle
 	for (int32 i = 0; i < Count; ++i)
 	{
 		const double Along = TurnStart + UE_DOUBLE_PI * Oval.turn_radius * (i + 0.5) / Count;
@@ -410,7 +411,7 @@ void ADHFair::BuildBooths()
 
 void ADHFair::BuildFerrisWheel()
 {
-	const Pose Stand = Facing({0.0, 0.0, -Oval.straight_length * 0.5 - Oval.turn_radius - 45.0}, -Back);
+	const Pose Stand = Facing({0.0, 0.0, -Oval.reach_ahead() - 45.0}, -Back);
 	const Vec3 Hub{0.0, WheelRadius + 2.0, 0.0};
 	const FLinearColor Frame(0.4f, 0.4f, 0.45f);
 	for (const double Side : {-1.0, 1.0})
@@ -505,7 +506,7 @@ void ADHFair::BuildParking()
 			}
 			// Rows along the front straight, outside the fence, facing in and out by turns.
 			const double Yaw = (Row % 2 == 0 ? UE_DOUBLE_HALF_PI : -UE_DOUBLE_HALF_PI) + Dice.FRandRange(-0.08f, 0.08f);
-			const Pose Car = In({{Out + Row * 7.0, BodyHeight, -Oval.straight_length * 0.5 + 6.0 + i * 3.2 + Dice.FRandRange(-0.3f, 0.3f)}}, {}, Up, Yaw);
+			const Pose Car = In({{Out + Row * 7.0, BodyHeight, -44.0 + i * 3.2 + Dice.FRandRange(-0.3f, 0.3f)}}, {}, Up, Yaw);
 			const int32 Style = Dice.RandRange(0, UE_ARRAY_COUNT(Styles) - 1);
 			const FTransform At = DHConvert::Transform(Car);
 			Bodies[Style][Dice.RandRange(0, PaintCount - 1)].Add(FTransform(At.GetRotation() * MeshTurn, At.GetLocation()));
@@ -561,10 +562,17 @@ void ADHFair::BuildTyresAndBales()
 	// Tyres stacked by hand along the inside: a little off-centre and tilted.
 	TArray<FTransform> Tyres;
 	const double Inside = -Oval.track_width * 0.5 - Oval.wall_thickness - 0.6;
-	const int32 Stacks = FMath::FloorToInt(Oval.lap_length() / 5.0);
-	for (int32 i = 0; i < Stacks; ++i)
+	TArray<Vec3> Stacks;
+	for (const dh::port::Outline& Line : dh::port::outlines(Oval, Inside))
 	{
-		const Vec3 Base = Oval.point_at(Oval.lap_length() * i / Stacks, Inside);
+		const int32 Count = FMath::FloorToInt(Line.length() / 5.0);
+		for (int32 i = 0; i < Count; ++i)
+		{
+			Stacks.Add(Line.at(Line.length() * i / Count).origin);
+		}
+	}
+	for (const Vec3& Base : Stacks)
+	{
 		for (int32 Level = 0; Level < 4; ++Level)
 		{
 			Pose Tyre;
@@ -588,14 +596,14 @@ void ADHFair::BuildTyresAndBales()
 	// Hay bales behind the inner wall through both turns, some stacked.
 	for (int32 Turn = 0; Turn < 2; ++Turn)
 	{
-		const double Start = Oval.straight_length + Turn * (Oval.straight_length + UE_DOUBLE_PI * Oval.turn_radius);
-		for (double Along = 4.0; Along < UE_DOUBLE_PI * Oval.turn_radius - 4.0; Along += 1.35 * Oval.turn_radius / (Oval.turn_radius + Inside - 0.9))
+		const double Start = Oval.straight_length + Turn * Oval.lap_length() * 0.5;
+		for (double Along = 4.0; Along < Oval.turn_length() - 4.0; Along += 1.35 * Oval.turn_radius / (Oval.turn_radius + Inside - 0.9))
 		{
 			if (Dice.FRand() > 0.72f)
 			{
 				continue;
 			}
-			const Pose At = Oval.pose_at(Start + Along, Inside - 0.9);
+			const Pose At = Oval.pose_at(Start + Along, (Inside - 0.9) * Oval.side(Start + Along));
 			const auto Straw = [&Dice] { return FLinearColor(0.42f, 0.29f, 0.11f) * Dice.FRandRange(0.7f, 1.15f); };
 			Boxes.Add(Place(In(At, {0.0, 0.24, 0.0}, Up, Dice.FRandRange(-0.12f, 0.12f)), {0.5, 0.48, 1.05}), Straw(), 1.0f);
 			if (Dice.FRand() < 0.3f)

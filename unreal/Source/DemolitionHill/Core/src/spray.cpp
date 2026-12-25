@@ -245,7 +245,7 @@ void Spray::fly(const OvalTrack& track, const std::vector<SprayCar>& cars, doubl
             c.at += c.velocity * dt;
             const TrackCoords here = track.coords(c.at);
             const double ground = track.height_at(here.along, here.lateral);
-            if (!hard && std::abs(here.lateral) > wall - kWallSlack && std::abs(here.lateral) < wall + track.wall_thickness &&
+            if (!hard && track.walled(here.along) && std::abs(here.lateral) > wall - kWallSlack && std::abs(here.lateral) < wall + track.wall_thickness &&
                 c.at.y < ground + track.wall_height) {
                 gone = true;  // stuck to the wall
             } else if (c.at.y < ground + c.size * 0.4) {
