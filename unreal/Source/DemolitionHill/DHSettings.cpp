@@ -18,6 +18,7 @@ void FDHChoices::Clamp()
 	Paving = FMath::Clamp(Paving, 0, 2);
 	Game = FMath::Clamp(Game, 0, int32(EDHGame::Count) - 1);
 	Bots = FMath::Clamp(Bots, 0, MostBots);
+	Rough = FMath::Clamp(Rough, 0, 2);
 	Laps = FMath::Clamp(Laps, 1, MostLaps);
 	Name = UTF8_TO_TCHAR(dh::port::clean_name(TCHAR_TO_UTF8(*Name)).c_str());
 	Address = Address.Left(24);
@@ -142,6 +143,7 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	FParse::Value(Line, TEXT("-laps="), Choices.Laps);
 	FParse::Value(Line, TEXT("-bots="), Choices.Bots);
+	FParse::Value(Line, TEXT("-rough="), Choices.Rough);
 	FParse::Value(Line, TEXT("-player="), Choices.Name);
 	Choices.Clamp();
 	for (const TCHAR* Straight : {TEXT("play"), TEXT("drive"), TEXT("race"), TEXT("eight"), TEXT("slide"), TEXT("crash")})

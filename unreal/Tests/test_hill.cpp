@@ -224,12 +224,17 @@ void test_tows(vehicle::Paving paving, const char* name) {
     check(apart < 0.15, who + ": the hitch comes apart");
 }
 
-void test_round(vehicle::Paving paving, const char* name) {
+struct Mishaps {
+    int resets = 0, stuck = 0;
+};
+
+// `most`: what may go wrong in it.
+Mishaps test_round(vehicle::Paving paving, const char* name, double rough = 0.0, std::uint32_t truck = 4242, Mishaps most = {1, 3}) {
     OvalTrack track;
     track.paving = paving;
     constexpr int kCars = 4;
     TestRig rig(&track, kTruckStart);
-    TruckDriver driver(track, 4242);
+    TruckDriver driver(track, truck);
     std::vector<TestCar> cars;
     std::vector<HillDriver> bots(kCars);
     std::vector<SeenCar> seen(kCars);
@@ -243,6 +248,7 @@ void test_round(vehicle::Paving paving, const char* name) {
         car.place(at);
         seen[n] = {at, {}, i};
         bots[n].aggression = 0.2 + 0.25 * i;
+        bots[n].rough = rough;
         bots[n].side = i % 2 ? 1.0 : -1.0;
         bots[n].favourite_lane = -4.0 + 2.0 * i;
     }
@@ -304,8 +310,24 @@ void test_round(vehicle::Paving paving, const char* name) {
     const std::string who = std::string("round on ") + name;
     check(boarded > 0.0 && boarded < 240.0, who + ": nobody gets onto the trailer");
     check(round.finished() && round.winner() >= 0, who + ": nobody wins");
-    check(resets <= 1, who + ": the rig keeps folding up");
-    check(stuck <= 3, who + ": bots get stuck");
+    check(resets <= most.resets, who + ": the rig keeps folding up");
+    check(stuck <= most.stuck, who + ": bots get stuck");
+    return {resets, stuck};
+}
+
+// Rough drivers. There are no walls here, so a car knocked off the trailer can
+// roll away for good, however anybody drives: one round says little, so this
+// goes by several with different trucks.
+void test_rough_rounds(const char* name, double rough) {
+    constexpr int kRounds = 6;
+    Mishaps all;
+    for (int i = 1; i <= kRounds; ++i) {
+        const Mishaps one = test_round(vehicle::Paving::Clay, name, rough, static_cast<std::uint32_t>(i * 7717), {3, 8});
+        all.resets += one.resets;
+        all.stuck += one.stuck;
+    }
+    check(all.resets <= kRounds / 2, std::string(name) + " rounds: the rig keeps folding up");
+    check(all.stuck <= 2 * kRounds, std::string(name) + " rounds: bots get stuck");
 }
 
 }  // namespace
@@ -319,6 +341,8 @@ int main(int argc, char**) {
     test_round(vehicle::Paving::Clay, "clay");
     test_round(vehicle::Paving::Asphalt, "asphalt");
     test_round(vehicle::Paving::Snow, "snow");
+    test_rough_rounds("rough", 0.7);
+    test_rough_rounds("mean", 1.0);
     std::printf(failures == 0 ? "all hill checks passed\n" : "%d checks failed\n", failures);
     return failures == 0 ? 0 : 1;
 }

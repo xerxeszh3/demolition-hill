@@ -51,6 +51,7 @@ LIGHTS = ["Steering", "Headlights", "Blinkers", "Brakelight", "Stoplight", "Reve
 #   seat           x, z of the driver's hips; size against our driver
 #   steering       the wheel comes to the driver's hands: x, y
 #   pieces         meshes that can come off
+#   lid_glass      windows that go with the TrunkPanel
 #   carve, bits    parts of the frame, lamps and badges that go with a piece: the box their
 #                  triangles, or all of a loose bit, lie in. WingF and WingR are for both sides
 CARS = {
@@ -116,6 +117,7 @@ CARS = {
         "seat": (-0.03, -0.34, 0.94), "hip_height": 0.44, "floor": 0.34, "steering": (-0.02, -0.06),
         "pieces": {"FrontBumper": ["Bumper_front", "Numberplate_Front"], "RearBumper": ["Bumper_Rear"], "HoodPanel": ["LT84_Hood"],
                    "TrunkPanel": ["Trunkdoor", "Trunk_door_inner", "trunk_door_Badges", "Numberplate_Rear"]},
+        "lid_glass": "Glass_Rear",
         "carve": {"MirrorL": ((0.37, 0.86, -0.94), (0.70, 1.0, -0.79))},
         "bits": {
             "Exhaust": [((-2.40, 0.20, -0.45), (1.30, 0.41, -0.08))],
@@ -132,6 +134,7 @@ CARS = {
         "nose": 1.79, "tail": -1.87, "inner": (0.605, 0.60), "wing_top": 0.80,
         "seat": (0.16, -0.355, 0.94), "hip_height": 0.37, "floor": 0.24, "steering": (-0.02, -0.03),
         "pieces": {"FrontBumper": ["Bumper_Front", "Numberplate_Front"], "RearBumper": ["Bumper_rear"], "HoodPanel": ["83_Hood"], "TrunkPanel": ["Trunkdoor"]},
+        "lid_glass": "Trunkdoor_Glass",
         "carve": {"MirrorL": ((0.40, 0.79, -0.88), (0.66, 0.97, -0.675))},
         "bits": {
             "Exhaust": [((-2.10, 0.14, -0.50), (1.33, 0.41, -0.05))],
@@ -222,7 +225,7 @@ class Model:
         length = struct.unpack_from("<I", self.data, 12)[0]
         self.json = json.loads(self.data[20:20 + length])
         self.start = 28 + length
-        self.parts = []
+        self.parts, self.windows = [], []
         for root in self.json["scenes"][self.json.get("scene", 0)]["nodes"]:
             self.walk(root, np.eye(4))
 
@@ -267,9 +270,11 @@ class Model:
                 corners = np.hstack([points, normals, uvs, colors])
                 corners[:, 2] -= self.middle
                 material = self.json["materials"][p["material"]]["name"]
-                if "Transp" in material and not self.lenses:
-                    continue
-                self.parts.append((node["name"], material, corners[self.accessor(p["indices"]).reshape(-1, 3)]))
+                part = (node["name"], material, corners[self.accessor(p["indices"]).reshape(-1, 3)])
+                if "Transp" in material and "light" not in node["name"].lower().split("ucb_")[0]:
+                    self.windows.append(part)
+                elif "Transp" not in material or self.lenses:
+                    self.parts.append(part)
         for child in node.get("children", []):
             self.walk(child, matrix)
 
@@ -712,6 +717,11 @@ def main():
             placed[:, :, 1] += car["cage"]
         pieces.add("Inside", slot_of(material), placed)
     pieces.add("Inside", "Cab", driver(car, fit))
+    for label, material, triangles in model.windows:
+        # Meshes of their own: Nanite only draws what can't be seen through.
+        placed = fit.place(split(triangles, 0.16))
+        placed[:, :, 8:12] = (0.0, 0.0, 0.0, 1.0)  # not cracked yet
+        pieces.add("TrunkPanel_Glass" if car.get("lid_glass", "-") in label else "Glass", "Glass", placed)
 
     # One wheel, facing right; the car turns it round for its left side.
     label, material, wheel = model.find(car["wheel"])[0]
@@ -738,7 +748,7 @@ def main():
         for piece, surfaces in pieces.items():
             for slot, parts in surfaces.items():
                 for part in parts:
-                    whole.add(piece if piece in ("Inside", "Wheel") else "", slot, part)
+                    whole.add(piece if piece in ("Inside", "Wheel", "Glass") else "", slot, part)
         write(os.path.join(ROOT, "Art", name + ".glb"), name, whole)
         return
     write(os.path.join(ROOT, "Art", name + ".glb"), name, pieces)

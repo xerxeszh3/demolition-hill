@@ -153,6 +153,12 @@ void ADHCar::SetTemper(double Pace, double Lane)
 	Racer.nerve = FMath::Clamp((Pace - 0.82) / 0.13, 0.0, 1.0);  // the quick ones don't wait for anybody
 }
 
+void ADHCar::SetRough(double Rough)
+{
+	Racer.rough = Rough;
+	Hunter.rough = Rough;
+}
+
 void ADHCar::SetHunter(double Aggression, double Side, double Lane)
 {
 	Hunter.aggression = Aggression;
@@ -271,6 +277,7 @@ void ADHCar::Wear(float DeltaSeconds, const dh::port::SprayCar& Now, dh::port::S
 		}
 	}
 	PiecesOff += int32(State.broken_off().size());
+	GlassBroken.insert(GlassBroken.end(), Body->GlassBroken().begin(), Body->GlassBroken().end());
 	bDragging |= !State.dragging().empty();
 	FScopeLock Hold(&Lock);
 	Handling = State.handling();
@@ -647,6 +654,7 @@ dh::port::CarNoise ADHCar::TakeNoise()
 	dh::port::CarNoise Noise;
 	Noise.knocks.swap(Knocks);
 	Noise.pieces_off = PiecesOff;
+	Noise.glass.swap(GlassBroken);
 	Noise.dragging = bDragging;
 	PiecesOff = 0;
 	bDragging = false;

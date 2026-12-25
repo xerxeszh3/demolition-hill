@@ -50,7 +50,7 @@ namespace
 			FDHPartShape::FSection& Mine = Shape->Sections.AddDefaulted_GetRef();
 			Mine.First = int32(Points.size());
 			Mine.Slot = Section.MaterialIndex;
-			Mine.bGlass = From->GetStaticMaterials()[Section.MaterialIndex].MaterialSlotName.ToString().StartsWith(TEXT("Lamps"));
+			Mine.bGlass = From->GetStaticMaterials()[Section.MaterialIndex].MaterialSlotName.ToString().StartsWith(TEXT("Lamps"));  // that breaks where it's hit; windows are Panes
 			TMap<uint32, int32> Placed;
 			for (uint32 i = 0; i < Section.NumTriangles * 3; ++i)
 			{
@@ -129,12 +129,13 @@ void ADHDebris::Take(UPrimitiveComponent* Part, const TArray<FVector>& Points, c
 	Hull->SetPhysicsAngularVelocityInRadians(Spin);
 }
 
-void UDHBodywork::AddPart(const FString& Name, int32 Piece, bool bBends)
+FDHPart* UDHBodywork::AddPart(const FString& Name, int32 Piece, bool bBends)
 {
-	UStaticMesh* From = DHBody::Mesh(Name, Piece == INDEX_NONE && bBends);
+	const bool bGlass = Name.EndsWith(TEXT("_Glass"));
+	UStaticMesh* From = DHBody::Mesh(Name, Piece == INDEX_NONE && bBends && !bGlass);
 	if (!From)
 	{
-		return;
+		return nullptr;
 	}
 	FDHPart& Part = Parts.AddDefaulted_GetRef();
 	Part.Piece = Piece;
@@ -147,10 +148,25 @@ void UDHBodywork::AddPart(const FString& Name, int32 Piece, bool bBends)
 	{
 		Skins.Add(Part.Whole->CreateDynamicMaterialInstance(Slot));
 	}
+	if (bGlass)
+	{
+		Part.Whole->SetCastShadow(false);
+		Part.Whole->SetVisibleInRayTracing(false);
+	}
 	Part.Whole->RegisterComponent();
 	if (bBends)
 	{
 		Part.Shape = ReadShape(From);
+	}
+	return &Part;
+}
+
+void UDHBodywork::AddWindows(const FString& Name, int32 Piece, bool bBreaks, uint32 Seed)
+{
+	FDHPart* Part = AddPart(Name, Piece, bBreaks);
+	if (Part && Part->Shape)
+	{
+		Part->Panes = MakeShared<dh::port::Glazing>(*Part->Shape->Sheet, Seed);
 	}
 }
 
@@ -159,12 +175,58 @@ void UDHBodywork::Build(const dh::port::CarSetup& Car, int32 Style, uint32 Seed)
 	Dice.Initialize(int32(Seed));
 	Wreck = dh::port::Wreck(Car, static_cast<dh::port::BodyStyle>(Style), Seed);
 	const FString Name(UTF8_TO_TCHAR(Car.name));
-	Parts.Reserve(int32(Wreck.pieces().size()) + 2);
+	Parts.Reserve(int32(Wreck.pieces().size()) + 4);
 	AddPart(Name, INDEX_NONE, !Car.indestructible);
 	AddPart(Name + TEXT("_Inside"), INDEX_NONE, false);
 	for (int32 i = 0; i < int32(Wreck.pieces().size()); ++i)
 	{
 		AddPart(Name + TEXT("_") + UTF8_TO_TCHAR(Wreck.pieces()[i].spec.name), i, true);
+	}
+	// After all that, so that a piece itself is found before its windows.
+	AddWindows(Name + TEXT("_Glass"), INDEX_NONE, !Car.indestructible, Seed);
+	for (int32 i = 0; i < int32(Wreck.pieces().size()); ++i)
+	{
+		AddWindows(Name + TEXT("_") + UTF8_TO_TCHAR(Wreck.pieces()[i].spec.name) + TEXT("_Glass"), i, true, Seed + 1);
+	}
+}
+
+int32 UDHBodywork::PanesLost() const
+{
+	int32 Count = 0;
+	for (const FDHPart& Part : Parts)
+	{
+		if (Part.Panes)
+		{
+			for (const dh::port::Glazing::Pane& Pane : Part.Panes->panes())
+			{
+				Count += Pane.state == dh::port::Glazing::State::Gone;
+			}
+		}
+	}
+	return Count;
+}
+
+void UDHBodywork::Shatter(FDHPart& Part, const std::vector<int>& Which, const dh::port::SprayCar& Trace, dh::port::Spray* Spray)
+{
+	for (const int Index : Which)
+	{
+		const dh::port::Glazing::Pane& Pane = Part.Panes->panes()[Index];
+		Part.bPanesChanged = true;
+		Broken.push_back(Pane.middle);
+		if (!Spray || Pane.state != dh::port::Glazing::State::Gone)
+		{
+			continue;
+		}
+		// Where the metal took it, as far as that's been worked out.
+		const std::vector<Float3>& Now = Part.Metal && !Part.bWorking ? Part.Metal->points() : Part.Shape->Sheet->points;
+		std::vector<Vec3> Corners;
+		Corners.reserve(Pane.corners.size());
+		for (const int Corner : Pane.corners)
+		{
+			const Float3& At = Now[Corner];
+			Corners.push_back(Trace.pose.to_world({At.x, At.y, At.z}));
+		}
+		Spray->shatter(Corners, Trace.velocity);
 	}
 }
 
@@ -219,6 +281,7 @@ void UDHBodywork::Step(float DeltaSeconds, const dh::port::SprayCar& Trace, dh::
 			Ground = FMath::Min(Ground, Trace.pose.to_local_direction(Wheel.at - Trace.pose.origin).y);
 		}
 	}
+	Broken.clear();
 	Wreck.step(DeltaSeconds, Trace.pose, Trace.velocity, Trace.speed, Ground);
 	for (const dh::port::Impact& Impact : Wreck.impacts())
 	{
@@ -237,6 +300,10 @@ void UDHBodywork::Step(float DeltaSeconds, const dh::port::SprayCar& Trace, dh::
 				if (Part.Shape && !bGone)
 				{
 					Part.Waiting.push_back(Dent);
+					if (Part.Panes)
+					{
+						Shatter(Part, Part.Panes->hit(Impact), Trace, Spray);
+					}
 				}
 			}
 		}
@@ -274,6 +341,14 @@ void UDHBodywork::Step(float DeltaSeconds, const dh::port::SprayCar& Trace, dh::
 		{
 			BreakOff(*Part, Trace);
 		}
+		for (FDHPart& Part : Parts)
+		{
+			if (Part.Piece == Index && Part.Panes)
+			{
+				Shatter(Part, Part.Panes->smash(), Trace, Spray);
+				Bend(Part);
+			}
+		}
 	}
 }
 
@@ -302,13 +377,17 @@ void UDHBodywork::Bend(FDHPart& Part)
 		}
 		Spent += FPlatformTime::Seconds() - From;
 	}
+	if (!Part.Metal && (Part.bPanesChanged || !Part.Waiting.empty()))
+	{
+		Part.Metal = MakeShared<dh::port::Sheet>(Part.Shape->Sheet);
+	}
+	if (Part.bPanesChanged)
+	{
+		Show(Part);
+	}
 	if (Part.Waiting.empty())
 	{
 		return;
-	}
-	if (!Part.Metal)
-	{
-		Part.Metal = MakeShared<dh::port::Sheet>(Part.Shape->Sheet);
 	}
 	Part.bWorking = true;
 	Part.Work = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Metal = Part.Metal, Dents = MoveTemp(Part.Waiting)] { return Metal->take(Dents); });
@@ -324,7 +403,13 @@ void UDHBodywork::Show(FDHPart& Part)
 		Part.Bent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Part.Bent->SetupAttachment(Part.Whole->GetAttachParent());
 		Part.Bent->SetRelativeTransform(Part.Whole->GetRelativeTransform());
+		if (Part.Panes)
+		{
+			Part.Bent->SetCastShadow(false);
+			Part.Bent->SetVisibleInRayTracing(false);
+		}
 	}
+	Part.bPanesChanged = false;
 	const dh::port::Sheet& Metal = *Part.Metal;
 	for (int32 s = 0; s < Part.Shape->Sections.Num(); ++s)
 	{
@@ -346,6 +431,19 @@ void UDHBodywork::Show(FDHPart& Part)
 			if (Section.bGlass && Metal.shattered()[At])
 			{
 				Colors[i] = FColor(6, 6, 7, 0);
+			}
+			if (Part.Panes)
+			{
+				// Gone is all of it in one spot; cracked is how badly, and where from.
+				const int Pane = Part.Panes->pane_of(At);
+				const dh::port::Glazing::Pane& Its = Part.Panes->panes()[Pane];
+				if (Its.state == dh::port::Glazing::State::Gone)
+				{
+					Points[i] = ToMesh(Metal.points()[Its.corners[0]], 100.0);
+				}
+				const std::array<double, 2> From = Part.Panes->from_crack(At);
+				Hurt[i] = FVector2D(From[0], From[1]);
+				Colors[i] = FColor(uint8(FMath::RoundToInt(Part.Panes->cracked(Pane) * 255.0)), 0, 0, 255);
 			}
 		}
 		const TArray<FVector2D> None;
@@ -457,6 +555,11 @@ void UDHBodywork::Repair()
 		}
 		Part.Waiting.clear();
 		Part.Metal.Reset();
+		if (Part.Panes)
+		{
+			Part.Panes->repair();
+			Part.bPanesChanged = false;
+		}
 		if (Part.Bent)
 		{
 			Part.Bent->DestroyComponent();

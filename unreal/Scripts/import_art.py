@@ -386,6 +386,54 @@ return color;
 """
 
 
+# A car's window: a little green, dusty, muddy, and cracked from a point on
+# (UDHBodywork::Show): Crack how badly, From where we are from it, in metres.
+GLASS = SAMPLE + """
+float3 p = Local * 0.01;
+float2 flat = p.yz + p.x * float2(0.45, 0.8);
+float grime = TEX(Noise, flat * 0.9).r;
+float speck = TEX(Noise, flat * 12.0 + 0.6).r * 0.55 + TEX(Noise, flat * 5.0 + 0.3).r * 0.45;
+float cover = saturate(Dirt.g * 0.8 + Dirt.r * 0.25);
+float splat = smoothstep(0.74 - 0.34 * cover, 0.77 - 0.28 * cover, speck) * step(0.01, cover);
+float dust = saturate(0.03 + (grime - 0.5) * 0.08 + Dirt.r * 0.1 + cover * 0.14);
+float3 color = lerp(float3(0.26, 0.19, 0.13), float3(0.6, 0.64, 0.7), Dirt.a) * dust;
+color = lerp(color, lerp(float3(0.10, 0.065, 0.04), float3(0.58, 0.62, 0.69), Dirt.a), splat * 0.93);
+float film = lerp(dust, 1.0, splat * 0.93);
+
+float cracks = 0.0;
+if (Crack > 0.01)
+{
+    // Rays that wander, rings between them that don't quite meet, and crushed
+    // white in the middle. Never thinner than a pixel: fainter instead.
+    float r = length(From);
+    float wander = TEX(Noise, From * 0.55 + 0.21).r - 0.5;
+    float pixel = max(Depth * 0.0000075, 0.0009);
+    float turn = (atan2(From.y, From.x) / 6.2832 + 0.5) * 17.0 + wander * 1.1;
+    float ray = floor(turn);
+    float odd = frac(sin(ray * 12.9898) * 43758.5453);
+    float reach = Crack * (0.35 + 1.5 * odd) * (1.0 + Crack);
+    float away = abs(frac(turn) - 0.5) / 17.0 * 6.2832 * r;
+    float lines = saturate(1.5 - away / pixel) * step(r, reach);
+    float ring = (pow(r, 0.7) * 8.0 + odd * 0.7 + wander * 0.5);
+    float across = abs(frac(ring) - 0.5) / 8.0 * 1.43 * pow(max(r, 0.01), 0.3);
+    lines = max(lines, saturate(1.5 - across / pixel) * step(r, reach * 0.62) * step(0.25, frac(odd * 7.3 + floor(ring) * 0.37)));
+    lines *= saturate(0.0014 / pixel + 0.25);
+    float crushed = smoothstep(0.16 * Crack, 0.02, r + (speck - 0.5) * 0.12);
+    float craze = smoothstep(0.55, 0.8, speck) * Crack * smoothstep(reach, 0.0, r) * 0.35;
+    cracks = saturate(max(max(lines, crushed * 0.85), craze));
+}
+color = lerp(color, float3(0.62, 0.68, 0.67), cracks * 0.8);
+film = lerp(film, 1.0, cracks * 0.8);
+
+// Seen along it, it shows more of itself.
+float along = 1.0 - saturate(abs(dot(normalize(Facing), Parameters.CameraVector)));
+float tint = lerp(0.16, 0.45, pow(along, 4.0));
+Opacity = 1.0 - (1.0 - tint) * (1.0 - film);
+Rough = lerp(0.03, 0.65, saturate(film * 1.2));
+Spec = lerp(1.0, 0.3, saturate(film * 1.2));
+return color + float3(0.004, 0.009, 0.0075) * tint * (1.0 - film);
+"""
+
 # Dust, powder and smoke: a soft lump of noise that frays as it ages. Every
 # copy brings its colour, strength, seed and age (DHSpray.cpp).
 PUFF = SAMPLE + """
@@ -555,6 +603,21 @@ def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb 
     }, outputs)
 
 
+def car_glass(noise):
+    """Windows. What's mirrored in them shows however clear they are, so the
+    colour comes ready mixed with how much it covers."""
+    graph = Graph("M_CarGlass", two_sided=True, blend_mode=unreal.BlendMode.BLEND_ALPHA_COMPOSITE,
+                  translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+    graph.feed("Local", graph.node(unreal.MaterialExpressionLocalPosition))
+    graph.feed("Facing", graph.node(unreal.MaterialExpressionVertexNormalWS))
+    graph.feed("Depth", graph.node(unreal.MaterialExpressionPixelDepth))
+    graph.feed("Crack", graph.node(unreal.MaterialExpressionVertexColor), "R")
+    graph.feed("From", graph.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1))
+    graph.feed("Dirt", graph.node(unreal.MaterialExpressionVectorParameter, parameter_name="Dirt", default_value=unreal.LinearColor(0, 0, 0, 0)), "RGBA")
+    graph.textures(Noise=noise)
+    return graph.finish(GLASS, {"Rough": (F1, P.MP_ROUGHNESS), "Spec": (F1, P.MP_SPECULAR), "Opacity": (F1, P.MP_OPACITY)})
+
+
 def lamps(noise):
     graph = Graph("M_CarLamps")
     graph.feed("Color", graph.node(unreal.MaterialExpressionVertexColor))
@@ -693,6 +756,8 @@ def import_cars(slots):
                     mesh.set_material(index, material)
             # The game bends a copy of it, so it needs every triangle at hand.
             nanite = mesh.get_editor_property("nanite_settings")
+            if label.endswith("_Glass"):
+                nanite.set_editor_property("enabled", False)
             nanite.set_editor_property("fallback_target", unreal.NaniteFallbackTarget.PERCENT_TRIANGLES)
             nanite.set_editor_property("fallback_percent_triangles", 1.0)
             nanite.set_editor_property("fallback_relative_error", 0.0)
@@ -760,6 +825,7 @@ def main():
         "Tyre": car_part("M_CarTyre", noise, color(0.02, 0.019, 0.018), "0.9", "0.0", "0.5", base="Tint", scars=0.0),
         "Rim": car_part("M_CarRim", noise, color(0.35, 0.35, 0.36), "0.45", "0.6", "0.6", base="Tint"),
         "Lamps": lamps(noise),
+        "Glass": car_glass(noise),
     })
     import_clod()
     import_cars(slots)

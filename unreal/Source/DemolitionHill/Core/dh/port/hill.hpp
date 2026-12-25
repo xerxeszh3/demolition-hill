@@ -81,6 +81,7 @@ class HillDriver {
 public:
     double aggression = 0.5;       // 0..1: how early and how hard it goes after riders
     double side = 1.0;             // which flank it prefers, +1 right
+    double rough = 0.0;            // 0..1: how it treats the others on the way, see RaceDriver
     double favourite_lane = -2.0;  // m off the centreline
 
     // `others` leaves out the car itself.

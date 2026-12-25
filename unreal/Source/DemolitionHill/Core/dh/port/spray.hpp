@@ -46,7 +46,7 @@ struct TyreMark {
 };
 TyreMark mark_left(const WheelTrace& wheel);
 
-enum class Muck : std::uint8_t { Mud, Dirt, Snow, Smoke, Steam, Soot, Spark, Splinter };
+enum class Muck : std::uint8_t { Mud, Dirt, Snow, Smoke, Steam, Soot, Spark, Splinter, Glass };
 
 // A lump of mud, a stone or a bit of snow in the air, or lying where it fell.
 struct Clod {
@@ -94,6 +94,8 @@ public:
     // Metal on metal: sparks away from the car, and splinters if it did damage.
     // `carry` is how fast the car is going.
     void crash(const Vec3& at, const Vec3& away, const Vec3& carry, double impulse, double damage);
+    // A window that had its corners here is crumbs now.
+    void shatter(const std::vector<Vec3>& corners, const Vec3& carry);
     // Something hanging off a car scrapes along.
     void drag(const Vec3& at, const Vec3& carry);
 

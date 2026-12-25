@@ -199,6 +199,29 @@ void Spray::crash(const Vec3& at, const Vec3& away, const Vec3& carry, double im
     }
 }
 
+void Spray::shatter(const std::vector<Vec3>& corners, const Vec3& carry) {
+    if (corners.empty()) {
+        return;
+    }
+    Vec3 low = corners[0], high = corners[0];
+    for (const Vec3& at : corners) {
+        low = {std::min(low.x, at.x), std::min(low.y, at.y), std::min(low.z, at.z)};
+        high = {std::max(high.x, at.x), std::max(high.y, at.y), std::max(high.z, at.z)};
+    }
+    const auto any = [&] { return corners[std::min(static_cast<std::size_t>(roll() * static_cast<double>(corners.size())), corners.size() - 1)]; };
+    for (int left = static_cast<int>(std::clamp((high - low).length() * 80.0, 20.0, 140.0)); left > 0 && clods_.size() < kMostClods; --left) {
+        Clod c;
+        const Vec3 one = any();
+        c.at = c.before = one + (any() - one) * roll();
+        c.velocity = carry * roll(0.6, 1.0) + Vec3{roll(-1.8, 1.8), roll(-0.5, 2.2), roll(-1.8, 1.8)};
+        c.size = roll(0.004, 0.009);
+        c.life = 5.0;
+        c.shade = static_cast<float>(roll());
+        c.muck = Muck::Glass;
+        clods_.push_back(c);
+    }
+}
+
 void Spray::drag(const Vec3& at, const Vec3& carry) {
     sparks(at, {0.0, 1.0, 0.0}, carry, 7);
 }
@@ -237,7 +260,7 @@ void Spray::fly(const OvalTrack& track, const std::vector<SprayCar>& cars, doubl
         c.age += dt;
         c.before = c.at;
         bool gone = c.age > c.life;
-        const bool hard = c.muck == Muck::Spark || c.muck == Muck::Splinter;
+        const bool hard = c.muck == Muck::Spark || c.muck == Muck::Splinter || c.muck == Muck::Glass;
         if (!c.lying && !gone) {
             c.velocity.y -= kGravity * dt;
             // The smaller, the sooner the air stops it.

@@ -55,6 +55,7 @@ struct CarNoise {
     std::array<WheelTrace, vehicle::kWheelCount> wheels;
     std::vector<Impact> knocks;  // since the last frame
     int pieces_off = 0;          // since the last frame
+    std::vector<Vec3> glass;     // where a window cracked or broke since then, car space
     bool dragging = false;       // something hangs down to the ground
 };
 
@@ -99,7 +100,6 @@ private:
         double scraping = 0.0;
         double since_hit = 1e9;
         double last_hit = 0.0;
-        int glass_left = 3;
     };
     struct Shot {
         std::uint32_t id = 0;

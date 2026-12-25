@@ -244,7 +244,9 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 			New->Join(Field.ToSharedRef(), i);
 		}
 		// Somebody who hardly bothers with riders, somebody who's after nothing else, and all between.
-		New->SetHunter(Dice.FRandRange(0.2f, 1.0f), Dice.FRand() < 0.5f ? 1.0 : -1.0, Dice.FRandRange(-5.0f, 3.0f));
+		const int32 Rough = Session->Choices.Rough;
+		const float After[][2] = {{0.05f, 0.5f}, {0.2f, 1.0f}, {0.7f, 1.0f}};
+		New->SetHunter(Dice.FRandRange(After[Rough][0], After[Rough][1]), Dice.FRand() < 0.5f ? 1.0 : -1.0, Dice.FRandRange(-5.0f, 3.0f));
 		New->Title = bBot ? FString::Printf(TEXT("%s %d"), *New->Title, i) : FString(TEXT("You"));
 		if (!bBot)
 		{
@@ -253,6 +255,8 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 		if (bBot)
 		{
 			New->SetTemper(Dice.FRandRange(0.82f, 0.95f), Dice.FRandRange(-3.2f, 0.5f));
+			// All of a kind, but no two the same.
+			New->SetRough(Rough == 0 ? 0.0 : Rough == 1 ? Dice.FRandRange(0.6f, 0.85f) : Dice.FRandRange(0.9f, 1.0f));
 			// Hues a golden angle apart, so no two look alike.
 			New->Paint(FLinearColor(FMath::Fmod(FirstHue + i * 137.5, 360.0), Dice.FRandRange(0.5f, 0.9f), Dice.FRandRange(0.08f, 0.45f)).HSVToLinearRGB());
 		}
@@ -839,7 +843,7 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 	for (const ADHCar* Each : Cars)
 	{
 		const UDHBodywork& Its = Each->Bodywork();
-		Report += FString::Printf(TEXT("  knocks %d, hardest %.0f N s, engine %.0f%%, lost %d pieces\n"), Its.Hits(), Its.HardestHit(), Its.State().health(dh::damage::kEngine), Its.PiecesLost());
+		Report += FString::Printf(TEXT("  knocks %d, hardest %.0f N s, engine %.0f%%, lost %d pieces and %d windows\n"), Its.Hits(), Its.HardestHit(), Its.State().health(dh::damage::kEngine), Its.PiecesLost(), Its.PanesLost());
 	}
 	Finish(Report + Rounds);
 }

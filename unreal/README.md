@@ -56,6 +56,9 @@ another round; in the middle of one, press it twice.
 In a race whoever has done the laps first wins, and the others are home when they next cross the line. The figure 8 is a
 race too, on a track of the same length that crosses itself on the level: go straight on there, and look both ways. Turning
 off onto the other road gains nothing, as laps stop counting until you're back where you left yours; R takes you there.
+*They drive* in the menu sets how rough the others are. Polite ones keep their distance; rough ones lean on whoever is in the
+way and now and then go after somebody; mean ones do it all the time, and don't give way where the eight crosses.
+Side and rear windows burst when hit; a windscreen cracks first, and falls out if it keeps getting hit. A new round mends them.
 Esc pauses, with the settings and the way out; so do Back and Start on a gamepad, but once it's over Start begins another. Add any of these:
 
 | Option | What it does |
@@ -65,6 +68,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-bots=0..15` | How many others there are (7 without it) |
 | `-race` | A plain race, without the truck |
 | `-eight` | A race on the figure 8 |
+| `-rough=0..2` | How the others drive: politely, rough (without it) or mean |
 | `-laps=1..50` | How long the race is (5 without it) |
 | `-day` | Late afternoon in place of night |
 | `-paint=0..10` | The colour of your car |
@@ -96,8 +100,8 @@ cmake -S unreal/Tests -B build/port-tests -DCMAKE_BUILD_TYPE=Release
 cmake --build build/port-tests && ctest --test-dir build/port-tests --output-on-failure
 ```
 
-It also sends eight cars round together on every surface, on the oval and the figure 8, and checks that they pass, keep off the walls and get
-home, that the right one wins, and that wheels throw up mud that lands and dirties the car behind. `Tests/test_hill.cpp` parks and tows the
+It also sends eight cars round together on every surface, on the oval and the figure 8, politely and roughly, and checks that they pass, keep off the walls and get
+home, that the right one wins, and that wheels throw up mud that lands and dirties the car behind, and that glass cracks and breaks where it's hit. `Tests/test_hill.cpp` parks and tows the
 trailer and has bots play whole rounds on every surface. `Tests/test_sound.cpp` checks what is heard when and how
 loud it comes out; `sound_tests out.wav` also writes half a minute to listen to. `Tests/test_net.cpp` has a host and
 guests play over lines with lag, jitter and loss, and feeds them garbage.

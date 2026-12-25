@@ -165,6 +165,13 @@ void ADHGameMode::AddPlanRows(FDHMenuPage& Page, TFunction<FDHMenuPage()> Again)
 		It.Bots = Around(It.Bots, By, FDHChoices::MostBots + 1);
 		Session->Remember();
 	}));
+	Page.Rows.Add(Choice(TEXT("They drive"), TEXT("Politely: they keep off you, and give way where the 8 crosses. Rough: they lean on you, shove now and then, and mostly just go. Mean: they come for you."), [&It] {
+		const TCHAR* Names[] = {TEXT("Politely"), TEXT("Rough"), TEXT("Mean")};
+		return FString(Names[It.Rough]);
+	}, [this, &It](int32 By) {
+		It.Rough = Around(It.Rough, By, 3);
+		Session->Remember();
+	}));
 }
 
 FDHMenuPage ADHGameMode::TogetherPage()

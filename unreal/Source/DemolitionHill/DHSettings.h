@@ -34,6 +34,8 @@ struct FDHChoices
 	UPROPERTY()
 	int32 Bots = 7;
 	UPROPERTY()
+	int32 Rough = 1;  // how they drive: polite, rough, mean
+	UPROPERTY()
 	bool bDay = false;
 	UPROPERTY()
 	int32 Game = 0;  // EDHGame

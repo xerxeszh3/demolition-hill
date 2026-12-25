@@ -40,6 +40,8 @@ namespace
 			return {FLinearColor(0.09f, 0.062f, 0.042f), FLinearColor(0.27f, 0.21f, 0.155f), 0.95f};
 		case Muck::Spark:
 			return {FLinearColor(1.0f, 0.28f, 0.05f), FLinearColor(1.0f, 0.65f, 0.28f), 0.5f};
+		case Muck::Glass:
+			return {FLinearColor(0.2f, 0.27f, 0.25f), FLinearColor(0.75f, 0.85f, 0.82f), 0.06f};
 		case Muck::Splinter:
 			return {FLinearColor(0.012f, 0.012f, 0.013f), FLinearColor(0.5f, 0.5f, 0.52f), 0.35f};
 		default:

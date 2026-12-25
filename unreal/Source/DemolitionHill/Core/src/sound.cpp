@@ -388,10 +388,6 @@ void SoundScene::hit(int index, Car& car, const CarNoise& now, const Impact& imp
     if (impact.impulse >= kWreck * 1.6) {
         shoot("debris", index, impact.point, db - 7.0, pitch);
     }
-    if (impact.damage > 8.0 && car.glass_left > 0 && impact.impulse > kCrash && dice_.roll(0.0, 1.0) < 0.6) {
-        --car.glass_left;
-        shoot("glass", index, impact.point, db - 3.0, 1.0);
-    }
 }
 
 // Eases a loop towards `level` (0..1). Quick to start, slower to die away.
@@ -534,6 +530,9 @@ MixCue SoundScene::update(double dt, const Ear& ear, const std::vector<CarNoise>
         car.since_hit += dt;
         for (const Impact& impact : now.knocks) {
             hit(static_cast<int>(i), car, now, impact);
+        }
+        for (std::size_t k = 0; k < now.glass.size() && k < 2; ++k) {
+            shoot("glass", static_cast<int>(i), now.glass[k], -2.0 - 4.0 * static_cast<double>(k), 1.0);
         }
         if (now.pieces_off > 0) {
             shoot("debris", static_cast<int>(i), {}, 0.0, 1.0);

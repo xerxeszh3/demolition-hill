@@ -42,7 +42,18 @@ constexpr double kPointOfNoReturn = 9.0;   // m; from here on it's best to get i
 constexpr double kClearedBy = 7.0;         // m past it a car is out of the way
 constexpr double kCrossingMargin = 0.85;   // s between two cars' middles
 
+// Rough driving: what `rough` 1 makes of it.
+constexpr double kPush = 3.5;           // m/s faster than the car in front, when up against it
+constexpr double kTightRoom = 2.2;      // m, centre to centre, where it still sees a way past
+constexpr double kReachAhead = 12.0;    // m, nose to tail and some: a car to go after
+constexpr double kReachBeside = 4.0;    // m
+constexpr double kShoveSteer = 0.4;     // wheel, beyond what the bend takes
+constexpr double kShoveFrom = 7.0;      // m/s; crawling about is no time for it
+constexpr double kShoveClear = 3.4;     // m from a wall, heading for it, where it lets go
+
 double sign(double v) { return v > 0.0 ? 1.0 : (v < 0.0 ? -1.0 : 0.0); }
+
+double mix(double a, double b, double t) { return a + (b - a) * t; }
 
 double smoothstep(double from, double to, double x) {
     const double t = std::clamp((x - from) / (to - from), 0.0, 1.0);
@@ -97,6 +108,7 @@ double Traffic::pick_lane(double preferred, double keep_off) {
     lane_left_ = kLaneSeconds;
     const double speed = std::max(my_speed_, 4.0);
     const double before = lane_;
+    const double passing = mix(kPassingRoom, kTightRoom, rough);
     double best = std::numeric_limits<double>::infinity();
     const auto consider = [&](double lane) {
         double cost = std::abs(lane - preferred) * 0.35 + std::abs(lane - my_lateral_) * 0.25 + std::abs(lane - before) * 0.25;
@@ -105,12 +117,12 @@ double Traffic::pick_lane(double preferred, double keep_off) {
             if (std::abs(other.gap) < kCarLength + 1.0) {
                 // Alongside: its lane is taken, and so is everything past it.
                 if (sign(lane - my_lateral_) == sign(other.lateral - my_lateral_) &&
-                    std::abs(lane - my_lateral_) > std::abs(other.lateral - my_lateral_) - kPassingRoom) {
-                    cost += 8.0;
+                    std::abs(lane - my_lateral_) > std::abs(other.lateral - my_lateral_) - passing) {
+                    cost += mix(8.0, 1.5, rough);
                 }
             } else if (other.gap > 0.0) {
                 const double overlap =
-                    std::clamp(1.0 - (std::abs(lane - other.lateral) - kCarWidth) / (kPassingRoom - kCarWidth), 0.0, 1.0);
+                    std::clamp(1.0 - (std::abs(lane - other.lateral) - kCarWidth) / (passing - kCarWidth), 0.0, 1.0);
                 // Only cars we'd reach soon matter; wrecks and strays the most.
                 const double reach = other.gap / std::max(speed - std::max(other.speed, 0.0), 0.5);
                 cost += overlap * std::clamp(6.0 / std::max(reach, 0.6), 0.3, 8.0);
@@ -142,8 +154,12 @@ double Traffic::limit_speed(double desired) const {
             continue;
         }
         // Fast enough to arrive at a car's gap with the brakes comfortably on.
+        // A rough one comes right up to it and leans on it, unless it stands still.
         const double theirs = std::max(seen.speed, 0.0);
-        const double safe = gap > 2.0 ? theirs + std::sqrt(2.0 * braking_ * (gap - 2.0)) : theirs - (2.0 - gap);
+        const double lean = rough * smoothstep(3.0, 7.0, theirs);
+        const double room = 2.0 * (1.0 - lean);
+        const double from = theirs + kPush * lean;
+        const double safe = gap > room ? from + std::sqrt(2.0 * braking_ * (1.0 + lean) * (gap - room)) : from - (room - gap);
         // Keep rolling behind something parked, to be able to steer round it.
         desired = std::min(desired, std::max(safe, 2.5));
     }
@@ -182,15 +198,70 @@ double Traffic::guard_steer(double steer, double hold) const {
         const double side = sign(seen.right);
         // Closing on each other sideways eats the room before we get there.
         const double room = std::abs(seen.right) - kCarWidth + seen.drift * side * 0.4;
-        if (room < 1.5) {
-            const double most = std::clamp(room * 0.25 - 0.08, -0.25, 0.3);
+        if (room < mix(1.5, 0.5, rough)) {
+            const double most = std::clamp(room * 0.25 - 0.08, -0.25, 0.3) + 0.2 * rough;
             steer = side > 0.0 ? std::min(steer, hold + most) : std::max(steer, hold - most);
         }
     }
     return steer;
 }
 
+double RaceDriver::dice() {
+    dice_ ^= dice_ << 13;
+    dice_ ^= dice_ >> 17;
+    dice_ ^= dice_ << 5;
+    return dice_ / 4294967296.0;
+}
+
+// Whoever it shoves now: the nearest just ahead or beside it, for a second or
+// two, and then it lets go for a while.
+const SeenCar* RaceDriver::pick_on(const OvalTrack& track, const BodyState& body, const TrackCoords& here, double speed,
+                                   const std::vector<SeenCar>& others, double dt) {
+    if (dice_ == 0) {
+        // Every driver its own, by its habits.
+        dice_ = 2463534242u ^ static_cast<std::uint32_t>(std::lround(std::abs(favourite_lane) * 100000.0 + pace * 7654321.0));
+        dice_ += dice_ == 0 ? 1 : 0;
+        rest_ = 1.0 + 5.0 * dice();
+    }
+    rest_ -= dt;
+    shoving_for_ -= dt;
+    const SeenCar* found = nullptr;
+    // Not into the wall along with them: where it'll be in half a second counts.
+    const Pose road = track.pose_at(here.along);
+    const double soon = here.lateral + 0.5 * body.linear_velocity.dot(road.right);
+    const bool clear = std::max(std::abs(here.lateral), std::abs(soon)) < track.track_width * 0.5 - kShoveClear;
+    if (rough > 0.0 && clear && speed > kShoveFrom && std::isnan(keep_off) && std::isinf(top_speed) && (victim_ >= 0 ? shoving_for_ > 0.0 : rest_ <= 0.0)) {
+        double nearest = std::numeric_limits<double>::infinity();
+        for (const SeenCar& other : others) {
+            const Vec3 at = body.pose.to_local(other.pose.origin);
+            const bool in_reach = -at.z > -1.5 && -at.z < kReachAhead && std::abs(at.x) < kReachBeside && std::abs(at.y) < 2.0;
+            if (!in_reach || !other.alive || other.id < 0 || (victim_ >= 0 && other.id != victim_) || -other.velocity.dot(body.pose.back) < kShoveFrom * 0.7) {
+                continue;
+            }
+            // Not whoever crosses our way on the eight.
+            const TrackCoords there = track.coords_facing(other.pose.origin, -other.pose.back);
+            if (std::abs(std::remainder(there.along - here.along, track.lap_length())) > 20.0) {
+                continue;
+            }
+            const double distance = at.length();
+            if (distance < nearest) {
+                nearest = distance;
+                found = &other;
+            }
+        }
+    }
+    if (found && victim_ < 0) {
+        victim_ = found->id;
+        shoving_for_ = (1.0 + 1.6 * rough) * (0.7 + 0.6 * dice());
+    } else if (!found && victim_ >= 0) {
+        victim_ = -1;
+        rest_ = mix(14.0, 3.0, rough) * (0.5 + dice());
+    }
+    return found;
+}
+
 void RaceDriver::was_reset() {
+    victim_ = -1;
     stuck_for_ = 0.0;
     no_progress_for_ = 0.0;
     blocked_for_ = 0.0;
@@ -221,7 +292,9 @@ vehicle::DriverInput RaceDriver::update(const OvalTrack& track, const Chassis& c
         no_progress_for_ += dt;
     }
 
+    traffic_.rough = rough;
     traffic_.look(track, body, speed, others, dt);
+    const SeenCar* victim = pick_on(track, body, here, speed, others, dt);
     vehicle::DriverInput out;
     if (!unstick(track, body, here, speed, dt, out)) {
         const double ahead = std::max(speed, 0.0);
@@ -238,12 +311,21 @@ vehicle::DriverInput RaceDriver::update(const OvalTrack& track, const Chassis& c
         if (bends) {
             desired -= std::max((here.lateral - line_) * turn - kWideSlack, 0.0) * kWideLift;
         }
-        desired = Traffic::mind_crossing(track, here, ahead, others, nerve, desired);
-        desired = traffic_.limit_speed(std::min(desired, top_speed));
+        desired = Traffic::mind_crossing(track, here, ahead, others, std::max(nerve, rough), desired);
+        desired = std::min(desired, top_speed);
+        // Quicker than whoever it's after, but no quicker than the bend allows.
+        desired = victim ? std::min(desired, -victim->velocity.dot(body.pose.back) + 3.0 + 4.0 * rough) : traffic_.limit_speed(desired);
         const double spare = desired - ahead;
         const double wide = bends ? kChordCut * turn : 0.0;
         const double hold = std::clamp(bearing(body.pose, track.point_at(look, here.lateral + wide)) * kSteerGain, -1.0, 1.0);
         double steer = traffic_.guard_steer(bearing(body.pose, track.point_at(look, line_)) * kSteerGain, hold);
+        if (victim) {
+            // At their tail, where a push turns them round.
+            const Vec3 at = victim->pose.origin + victim->pose.back * 1.6 + (victim->velocity - body.linear_velocity) * 0.25;
+            const double most = kShoveSteer * (0.5 + 0.5 * rough);
+            steer = std::clamp(bearing(body.pose, at) * kSteerGain, hold - most, hold + most);
+            line_ = here.lateral;
+        }
         // A wall gives less than a neighbour does.
         const double close = std::abs(here.lateral) - (track.track_width * 0.5 - kWallRoom);
         if (close > 0.0) {

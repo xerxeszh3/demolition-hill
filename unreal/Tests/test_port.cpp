@@ -16,6 +16,7 @@
 #include "dh/port/car_specs.hpp"
 #include "dh/port/chassis.hpp"
 #include "dh/port/driving_aids.hpp"
+#include "dh/port/glass.hpp"
 #include "dh/port/line_driver.hpp"
 #include "dh/port/race.hpp"
 #include "dh/port/race_driver.hpp"
@@ -340,7 +341,8 @@ void test_race_rules() {
 // Eight cars of all kinds and paces race together, the quickest from the
 // back. Nothing here stops them driving through each other, so it counts how
 // often they would have bumped.
-void test_race(vehicle::Paving paving, const char* name, bool eight = false) {
+// Returns how often. `rough`: how they drive.
+int test_race(vehicle::Paving paving, const char* name, bool eight = false, double rough = 0.0) {
     constexpr double kStep = 1.0 / 120.0;
     constexpr int kCars = 8;
     OvalTrack track = eight ? OvalTrack::figure_eight(paving) : OvalTrack();
@@ -359,16 +361,17 @@ void test_race(vehicle::Paving paving, const char* name, bool eight = false) {
         car.body.pose.origin += car.body.pose.up * 0.72;
         car.body.center_of_mass = car.body.pose.to_world(car.setup.center_of_mass);
         drivers[static_cast<std::size_t>(i)].pace = 0.8 + 0.15 * i / (kCars - 1);
+        drivers[static_cast<std::size_t>(i)].rough = rough;
     }
     double strayed = 0.0, raced = 0.0;
-    int stuck = 0, passes = 0, bumps = 0;
+    int stuck = 0, passes = 0, bumps = 0, shoves = 0;
     std::map<std::pair<std::size_t, std::size_t>, double> last_touch;
     std::vector<SeenCar> others;
     std::vector<double> before(kCars, 0.0);
     for (int tick = 0; tick < 120 * 260 && !race.finished(); ++tick) {
         std::vector<SeenCar> all;
         for (const TestCar& car : cars) {
-            all.push_back({car.body.pose, car.body.linear_velocity});
+            all.push_back({car.body.pose, car.body.linear_velocity, static_cast<int>(all.size())});
         }
         std::vector<double> progress(kCars);
         for (std::size_t i = 0; i < cars.size(); ++i) {
@@ -376,7 +379,9 @@ void test_race(vehicle::Paving paving, const char* name, bool eight = false) {
             others.erase(others.begin() + static_cast<std::ptrdiff_t>(i));
             TestCar& car = cars[i];
             drivers[i].top_speed = race.home(static_cast<int>(i)) ? kCoolDownSpeed : std::numeric_limits<double>::infinity();
+            const int after = drivers[i].victim();
             car.tick(drivers[i].update(track, car.chassis, car.body, others, kStep), kStep);
+            shoves += drivers[i].victim() >= 0 && drivers[i].victim() != after ? 1 : 0;
             const TrackCoords at = track.coords(car.body.pose.origin, clocks[i].along());
             clocks[i].update(at.along, track.lap_length(), kStep);
             race.update(static_cast<int>(i), clocks[i], true, kStep);
@@ -403,8 +408,8 @@ void test_race(vehicle::Paving paving, const char* name, bool eight = false) {
         fewest = std::min(fewest, clock.laps());
     }
     const std::vector<Standing> end = race.standings();
-    std::printf("%-8s race of %d: won in %.1f s from place %d, the last %.1f s behind with %d laps, %d passes, %d bumps, %.1f m off the centreline, stuck %d times\n",
-                name, kCars, end.front().time, end.front().car + 1, end.back().time - end.front().time, end.back().laps, passes, bumps, strayed, stuck);
+    std::printf("%-8s race of %d: won in %.1f s from place %d, the last %.1f s behind with %d laps, %d passes, %d bumps, %d shoves, %.1f m off the centreline, stuck %d times\n",
+                name, kCars, end.front().time, end.front().car + 1, end.back().time - end.front().time, end.back().laps, passes, bumps, shoves, strayed, stuck);
     const std::string who = std::string("race on ") + name;
     check(fewest >= 2, who + ": someone got left behind");
     check(race.finished() && race.winner() >= 0, who + ": it doesn't finish");
@@ -412,9 +417,11 @@ void test_race(vehicle::Paving paving, const char* name, bool eight = false) {
         check(each.home && each.best > 15.0 && each.best < 45.0, who + ": someone doesn't come home");
     }
     check(passes >= 3, who + ": nobody passes anybody");
-    check(bumps <= 12, who + ": they keep running into each other");
+    check(rough > 0.0 || bumps <= 12, who + ": they keep running into each other");
+    check((rough > 0.0) == (shoves > 0), who + ": the polite ones shove, or the rough ones don't");
     check(strayed < track.track_width * 0.5 - 0.9, who + ": into the wall");
     check(stuck == 0, who + ": someone got stuck");
+    return bumps;
 }
 
 // Facing the wrong way after a spin: turns round and carries on.
@@ -438,6 +445,96 @@ void test_turns_round() {
     const double along = track.coords(car.body.pose.origin).along;
     std::printf("spun round at 30 m: at %.0f m after 12 s, %.1f m off the centreline at most\n", along, strayed);
     check(car.chassis.ground_speed() > 5.0 && along > 45.0, "a car facing the wrong way doesn't turn round");
+}
+
+// The rougher they are, the more they touch; how the menu's three choices do
+// is what the game has them do.
+void test_rough() {
+    for (const bool eight : {false, true}) {
+        const char* where = eight ? "8" : "oval";
+        const int polite = test_race(vehicle::Paving::Clay, (std::string("polite ") + where).c_str(), eight);
+        const int rough = test_race(vehicle::Paving::Clay, (std::string("rough ") + where).c_str(), eight, 0.7);
+        const int mean = test_race(vehicle::Paving::Clay, (std::string("mean ") + where).c_str(), eight, 1.0);
+        check(rough > polite && mean > rough, std::string("being rough makes no difference on the ") + where);
+    }
+    test_race(vehicle::Paving::Asphalt, "mean asphalt 8", true, 1.0);
+    test_race(vehicle::Paving::Snow, "mean snow 8", true, 1.0);
+}
+
+// Windows: a windscreen, a side window on each side and one in the back.
+void test_glass() {
+    namespace damage = dh::damage;
+    std::vector<damage::Float3> points, normals;
+    std::vector<int> triangles;
+    const auto pane = [&](const Vec3& from, const Vec3& across, const Vec3& up) {
+        constexpr int kGrid = 6;
+        const int start = static_cast<int>(points.size());
+        const Vec3 n = across.cross(up).normalized();
+        for (int i = 0; i <= kGrid; ++i) {
+            for (int j = 0; j <= kGrid; ++j) {
+                const Vec3 p = from + across * (double(i) / kGrid) + up * (double(j) / kGrid);
+                points.push_back({float(p.x), float(p.y), float(p.z)});
+                normals.push_back({float(n.x), float(n.y), float(n.z)});
+                if (i < kGrid && j < kGrid) {
+                    const int a = start + i * (kGrid + 1) + j, b = a + kGrid + 1;
+                    triangles.insert(triangles.end(), {a, b, b + 1, a, b + 1, a + 1});
+                }
+            }
+        }
+    };
+    pane({0.7, 0.35, -0.9}, {-1.4, 0.0, 0.0}, {0.0, 0.4, 0.5});   // the windscreen
+    pane({-0.85, 0.35, -0.6}, {0.0, 0.0, 1.0}, {0.1, 0.4, 0.0});  // left
+    pane({0.85, 0.35, 0.4}, {0.0, 0.0, -1.0}, {-0.1, 0.4, 0.0});  // right
+    pane({-0.7, 0.35, 1.5}, {1.4, 0.0, 0.0}, {0.0, 0.4, -0.5});   // the back
+    const SheetShape shape(points, normals, triangles);
+    using State = Glazing::State;
+    Glazing glass(shape, 5);
+    check(glass.panes().size() == 4 && glass.panes()[0].screen && !glass.panes()[1].screen && !glass.panes()[2].screen && !glass.panes()[3].screen,
+          "the windscreen isn't the one in front");
+    const auto states = [&] {
+        std::string out;
+        for (const Glazing::Pane& each : glass.panes()) {
+            out += each.state == State::Whole ? 'w' : each.state == State::Cracked ? 'c' : 'g';
+        }
+        return out;
+    };
+    const Vec3 door{1.0, 0.0, 0.0}, nose{0.0, 0.0, -2.7};
+    check(glass.hit({door, {-1.0, 0.0, 0.0}, 2000.0, 0.0}).empty() && glass.hit({door, {-1.0, 0.0, 0.0}, 4000.0, 2.0}).empty() && states() == "wwww", "a nudge breaks glass");
+    check(glass.hit({door, {-1.0, 0.0, 0.0}, 20000.0, 40.0}).size() >= 1 && glass.panes()[2].state == State::Gone && glass.panes()[1].state == State::Whole,
+          "a hit in the side breaks the wrong window");
+    check(glass.panes()[0].state != State::Gone, "a windscreen falls out at the first hit");
+    glass.repair();
+    check(states() == "wwww", "mended glass is still broken");
+    int hits = 0, cracked = 0;
+    double last = 0.0;
+    for (; glass.panes()[0].state != State::Gone && hits < 40; ++hits) {
+        glass.hit({nose, {0.0, 0.0, 1.0}, 25000.0, 50.0});
+        cracked += glass.panes()[0].state == State::Cracked ? 1 : 0;
+        check(glass.panes()[0].state != State::Cracked || glass.cracked(0) >= last, "cracks heal");
+        last = glass.cracked(0);
+    }
+    check(cracked >= 2 && hits > 3 && hits < 20, "running into things does nothing to the windscreen, or too much");
+    check(glass.panes()[3].state == State::Whole, "running into things breaks the rear window");
+    const std::array<double, 2> off = glass.from_crack(0);
+    const Vec3 d = Vec3{points[0].x, points[0].y, points[0].z} - glass.panes()[0].crack_at;
+    check(std::abs(std::hypot(off[0], off[1]) - d.length()) < 0.02, "cracks are drawn out of proportion");
+    const std::size_t left = static_cast<std::size_t>(std::count_if(glass.panes().begin(), glass.panes().end(), [](const Glazing::Pane& p) { return p.state != State::Gone; }));
+    check(left > 0 && glass.smash().size() == left && glass.smash().empty() && states() == "gggg", "smashing leaves some");
+    // The same for everybody.
+    Glazing one(shape, 9), other(shape, 9);
+    for (int i = 0; i < 12; ++i) {
+        const Impact impact{{i % 2 ? 1.0 : -1.0, 0.1, 0.2 * i - 1.0}, {1.0, 0.0, 0.0}, 9000.0, 6.0 + i};
+        check(one.hit(impact) == other.hit(impact), "two games break different windows");
+    }
+    Spray spray;
+    spray.shatter({{0.0, 1.0, 0.0}, {1.0, 1.0, 0.0}, {1.0, 1.5, 0.0}}, {0.0, 0.0, -10.0});
+    check(spray.clods().size() > 30 && spray.clods()[0].muck == Muck::Glass, "a window leaves no crumbs");
+    OvalTrack track;
+    for (int i = 0; i < 60 * 3; ++i) {
+        spray.step(track, {}, 1.0 / 60.0);
+    }
+    check(!spray.clods().empty() && std::all_of(spray.clods().begin(), spray.clods().end(), [](const Clod& c) { return c.lying; }), "glass never comes to rest");
+    std::printf("glass: a windscreen takes %d hard hits, cracked for %d of them\n", hits, cracked);
 }
 
 // What the wheels throw up and leave behind, following a car with another one
@@ -641,6 +738,8 @@ int main() {
     test_race(vehicle::Paving::Clay, "clay 8", true);
     test_race(vehicle::Paving::Asphalt, "asphalt 8", true);
     test_race(vehicle::Paving::Snow, "snow 8", true);
+    test_rough();
+    test_glass();
     test_turns_round();
     test_spray();
     test_wreck();

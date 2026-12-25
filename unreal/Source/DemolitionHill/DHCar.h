@@ -178,6 +178,8 @@ public:
 	void Join(const TSharedRef<FDHField>& Race, int32 Index);
 	/** How a Racer drives: share of the sensible corner speed, and its favourite line. */
 	void SetTemper(double Pace, double Lane);
+	/** 0..1: how a Racer treats the others, on the track and round the trailer. */
+	void SetRough(double Rough);
 	/** The same with a trailer about: 0..1 how early and hard it goes after riders, the side it prefers, its line. */
 	void SetHunter(double Aggression, double Side, double Lane);
 	/** What to call it. */
@@ -268,6 +270,7 @@ private:
 	std::vector<dh::port::KnockNews> News;  // since the last TakeNews
 	std::atomic<uint8> Wanted{0};
 	int32 PiecesOff = 0;
+	std::vector<dh::port::Vec3> GlassBroken;
 	bool bDragging = false;
 	dh::port::Grime Grime;
 	dh::port::Grime GrimeShown;

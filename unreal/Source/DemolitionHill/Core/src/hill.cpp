@@ -156,6 +156,7 @@ vehicle::DriverInput HillDriver::update(const OvalTrack& track, const Chassis& c
         return out;
     }
     racing_ = false;
+    traffic_.rough = rough;
     traffic_.look(track, body, now.speed, around_, dt);
     if (racer_.unstick(track, body, now.here, now.speed, dt, out)) {
         state_ = "unstick";
@@ -175,6 +176,7 @@ vehicle::DriverInput HillDriver::race(const Now& now, double lateral, double top
         racer_.was_reset();
         racer_.pace = pace;
     }
+    racer_.rough = rough;
     racer_.favourite_lane = lateral;
     racer_.keep_off = past_rig ? now.track.coords(now.deck.origin).lateral : std::nan("");
     racer_.top_speed = top;

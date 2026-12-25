@@ -9,6 +9,7 @@
 #include "GameFramework/Actor.h"
 #include "Tasks/Task.h"
 
+#include "dh/port/glass.hpp"
 #include "dh/port/snapshot.hpp"
 #include "dh/port/spray.hpp"
 #include "dh/port/wreck.hpp"
@@ -51,6 +52,8 @@ struct FDHPart
 	int32 Piece = INDEX_NONE;  // of the Wreck's
 	TSharedPtr<const FDHPartShape> Shape;
 	TSharedPtr<dh::port::Sheet> Metal;
+	TSharedPtr<dh::port::Glazing> Panes;  // if it's windows
+	bool bPanesChanged = false;
 	std::vector<dh::port::Dent> Waiting;
 	UE::Tasks::TTask<bool> Work;
 	bool bWorking = false;
@@ -101,11 +104,17 @@ public:
 
 	const dh::port::Wreck& State() const { return Wreck; }
 	int32 PiecesLost() const { return Lost; }
+	int32 PanesLost() const;
+	/** Where windows cracked or broke in the last Step, in the car's space. */
+	const std::vector<dh::port::Vec3>& GlassBroken() const { return Broken; }
 	int32 Hits() const { return Knocks; }
 	double HardestHit() const { return Hardest; }  // N s
 
 private:
-	void AddPart(const FString& Name, int32 Piece, bool bBends);
+	FDHPart* AddPart(const FString& Name, int32 Piece, bool bBends);
+	void AddWindows(const FString& Name, int32 Piece, bool bBreaks, uint32 Seed);
+	/** Panes of it that cracked or broke. */
+	void Shatter(FDHPart& Part, const std::vector<int>& Which, const dh::port::SprayCar& Trace, dh::port::Spray* Spray);
 	void Bend(FDHPart& Part);
 	void Show(FDHPart& Part);
 	void BreakOff(FDHPart& Part, const dh::port::SprayCar& Trace);
@@ -118,6 +127,7 @@ private:
 	TArray<TWeakObjectPtr<ADHDebris>> Debris;
 
 	dh::port::Wreck Wreck;
+	std::vector<dh::port::Vec3> Broken;
 	FRandomStream Dice;
 	/** Whether this is about the car as it is now, mending it first if need be. */
 	bool CatchUp(uint8 Repairs);

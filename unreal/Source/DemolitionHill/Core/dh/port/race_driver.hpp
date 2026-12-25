@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <vector>
 
@@ -25,6 +26,10 @@ struct SeenCar {
 // into the car in front, don't turn into the one alongside.
 class Traffic {
 public:
+    // 0..1: how much of that sense it leaves out. 0 is as in the Godot game;
+    // from there it brakes later, comes closer, and nudges what's in its way.
+    double rough = 0.0;
+
     // Looks around. `others` leaves out the car itself. Call every step.
     void look(const OvalTrack& track, const BodyState& me, double speed, const std::vector<SeenCar>& others, double dt);
 
@@ -68,6 +73,7 @@ class RaceDriver {
 public:
     double favourite_lane = -2.16;  // m off the centreline, + = outside
     double nerve = 0.0;             // 0..1, at the eight's crossing
+    double rough = 0.0;             // 0..1: see Traffic, and it goes after the others now and then
     double pace = 0.95;             // share of the track's sensible corner speed
     double top_speed = std::numeric_limits<double>::infinity();  // m/s, for now
     double keep_off = std::nan("");  // see Traffic::pick_lane
@@ -86,11 +92,22 @@ public:
                  vehicle::DriverInput& out);
     void drove(const vehicle::DriverInput& input) { last_ = input; started_ = false; }
 
+    // The car it's after right now (SeenCar::id), or -1.
+    int victim() const { return victim_; }
+
 private:
     static constexpr double kStuckSeconds = 4.0;
     static constexpr double kNoProgressSeconds = 8.0;
 
+    const SeenCar* pick_on(const OvalTrack& track, const BodyState& body, const TrackCoords& here, double speed,
+                           const std::vector<SeenCar>& others, double dt);
+    double dice();
+
     Traffic traffic_;
+    int victim_ = -1;
+    double shoving_for_ = 0.0;  // s left
+    double rest_ = 0.0;         // s before it goes after anybody again
+    std::uint32_t dice_ = 0;
     vehicle::DriverInput last_;
     double line_ = 0.0;  // the lane, reached at a pace the tyres can follow
     bool started_ = false;
