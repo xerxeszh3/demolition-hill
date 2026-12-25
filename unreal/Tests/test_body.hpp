@@ -5,9 +5,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <vector>
 
 #include "dh/port/car_specs.hpp"
 #include "dh/port/chassis.hpp"
+#include "dh/port/crash.hpp"
 #include "dh/port/driving_aids.hpp"
 #include "dh/port/line_driver.hpp"
 #include "dh/port/oval_track.hpp"
@@ -76,10 +78,7 @@ struct TestCar {
 
     // What a torque does to the spin.
     Vec3 turned_by(const Vec3& by) const {
-        const Vec3 t = body.pose.to_local_direction(by);
-        const double det = setup.inertia_yy * setup.inertia_zz - setup.inertia_yz * setup.inertia_yz;
-        return body.pose.turn({t.x / setup.inertia_xx, (setup.inertia_zz * t.y - setup.inertia_yz * t.z) / det,
-                               (setup.inertia_yy * t.z - setup.inertia_yz * t.y) / det});
+        return setup.turned_by(body.pose, by);
     }
 
     void speed_up(double dt) {
@@ -118,43 +117,28 @@ struct TestCar {
     double yaw() const { return std::atan2(-body.pose.back.x, body.pose.back.z) * 180.0 / dh::port::kPi; }
 };
 
-// The track's walls: a corner of the car that's beyond one is stopped there,
-// scrapes along it and is eased back. Hardly any bounce, like concrete.
-template <class Felt>
-void meet_walls(TestCar& car, Felt felt) {
-    using dh::port::Vec3;
-    constexpr double kNose = 2.5, kSide = 0.95;  // m from the car's middle
-    constexpr double kScrape = 0.4;              // friction
-    const double half = car.track->track_width * 0.5;
-    for (const Vec3& corner : {Vec3{-kSide, 0.0, -kNose}, Vec3{kSide, 0.0, -kNose}, Vec3{-kSide, 0.0, kNose}, Vec3{kSide, 0.0, kNose}}) {
-        const Vec3 at = car.body.pose.to_world(corner);
-        const dh::port::TrackCoords here = car.track->coords(at);
-        const double beyond = std::abs(here.lateral) - half;
-        if (beyond <= 0.0) {
-            continue;
+// The game's own crashes, between these cars and into the track's walls. There's
+// no engine here to keep the rigid cores apart, but they seldom meet.
+struct CrashTest {
+    dh::port::Crashes all;
+
+    explicit CrashTest(const dh::port::OvalTrack& track) : all(track) {}
+    void add(const dh::port::CarSetup& setup) { all.bodies.push_back(dh::port::CrashBody::car(setup)); }
+
+    // After the wheels, before anything speeds up. `of`: the TestCar in each.
+    template <class Cars, class Of>
+    void press(Cars& cars, double dt, Of of) {
+        for (std::size_t i = 0; i < all.bodies.size(); ++i) {
+            all.bodies[i].state = of(cars[i]).body;
+            all.bodies[i].there = true;
         }
-        const Vec3 out = car.track->pose_at(here.along).right * (here.lateral > 0.0 ? 1.0 : -1.0);
-        const Vec3 arm = at - car.body.center_of_mass;
-        const auto give = [&](const Vec3& way) { return 1.0 / car.setup.mass + car.turned_by(arm.cross(way)).cross(arm).dot(way); };
-        const auto knock = [&](const Vec3& by) {
-            car.body.linear_velocity += by * (1.0 / car.setup.mass);
-            car.body.angular_velocity += car.turned_by(arm.cross(by));
-        };
-        const Vec3 v = car.body.velocity_at(at);
-        const double stop = (v.dot(out) + std::min(beyond * 4.0, 2.0)) / give(out);
-        if (stop <= 0.0) {
-            continue;  // on its way back already
-        }
-        knock(out * -stop);
-        felt(at, -out, stop);
-        const Vec3 along = v - out * v.dot(out);
-        const double slide = along.length();
-        if (slide > 0.01) {
-            const Vec3 way = along * (1.0 / slide);
-            knock(way * -std::min(kScrape * stop, slide / give(way)));
+        all.step(dt);
+        for (std::size_t i = 0; i < all.bodies.size(); ++i) {
+            of(cars[i]).force += all.bodies[i].force;
+            of(cars[i]).torque += all.bodies[i].torque;
         }
     }
-}
-inline void meet_walls(TestCar& car) {
-    meet_walls(car, [](const dh::port::Vec3&, const dh::port::Vec3&, double) {});
-}
+    void press(std::vector<TestCar>& cars, double dt) {
+        press(cars, dt, [](TestCar& car) -> TestCar& { return car; });
+    }
+};

@@ -17,7 +17,7 @@ namespace dh::port {
 
 // Whoever plays together needs the same one: raise it with every change to
 // the packets or to how the cars drive.
-constexpr const char* kNetVersion = "unreal-4";
+constexpr const char* kNetVersion = "unreal-5";
 constexpr std::uint16_t kNetPort = 27015;
 constexpr int kMostPlayers = 16;
 constexpr int kMostCars = 16;

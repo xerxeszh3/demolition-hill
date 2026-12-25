@@ -117,7 +117,8 @@ void test_drive(const char* name, int surface) {
         recorded[static_cast<int>(row[0])].push_back(row);
     }
     for (const auto& [style, rows] : recorded) {
-        TestCar car(static_cast<BodyStyle>(style), surface);
+        TestCar car(godot_setup(static_cast<BodyStyle>(style)), surface);
+        car.chassis.on_edges = true;
         for (int i = 0; i < 360; ++i) {
             car.tick({}, kStep);
         }
@@ -146,6 +147,48 @@ void test_drive(const char* name, int surface) {
         check(off_speed < 0.25, who + text(": speed off by %.2f m/s%.0s%.0s", off_speed, 0, 0));
         check(off_yaw < 2.0, who + text(": heading off by %.1f degrees%.0s%.0s", off_yaw, 0, 0));
         check(off_place < 1.5, who + text(": ends up %.1f m away%.0s%.0s", off_place, 0, 0));
+    }
+}
+
+// Round and round at one speed, turning harder and harder. Leans as far as its
+// springs say: the turn's force times how high the weight sits over the ground,
+// against springs half a track either side. Idea and formula are Jim Smith's.
+void test_lean() {
+    constexpr double kStep = 1.0 / 120.0;
+    for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
+        for (const bool barred : {false, true}) {
+            CarSetup setup = car_setup(static_cast<BodyStyle>(style));
+            if (!barred) {
+                setup.params.front_anti_roll = setup.params.rear_anti_roll = 0.0;
+            }
+            TestCar car(setup, static_cast<int>(vehicle::Surface::Asphalt));
+            double lean = 0.0, pull = 0.0, push = 0.0;
+            for (int i = 0; i < 120 * 20; ++i) {
+                car.find_ground();
+                const Vec3 before = car.body.linear_velocity;
+                car.wheels(kStep);
+                car.speed_up(kStep);
+                car.move(kStep);
+                vehicle::DriverInput in;
+                push = std::clamp(push + (12.0 - before.length()) * kStep * 0.1, 0.0, 0.8);
+                in.throttle = std::clamp((12.0 - before.length()) * 0.4 + push, 0.0, 1.0);
+                in.steer = std::clamp(i * kStep - 8.0, 0.0, 1.0) * 0.2;
+                car.chassis.set_input(in);
+                if (i > 120 * 14) {
+                    lean += std::abs(std::asin(car.body.pose.right.y));
+                    pull += std::abs((car.body.linear_velocity - before).dot(car.body.pose.right)) / kStep / kGravity;
+                }
+            }
+            const double weight = setup.mass * kGravity;
+            const double high = (car.body.center_of_mass.y) * weight;
+            const double half = setup.params.track_width * 0.5;
+            const double springs = 4.0 * setup.params.suspension.spring_rate * half * half;
+            const double expected = high / (springs - high);
+            std::printf("%-7s %s: leans %.1f deg/g at %.2f g, %.1f by its springs alone\n", setup.name, barred ? "with bars" : "bare     ",
+                        lean / pull * 180.0 / kPi, pull / (120 * 6), expected * 180.0 / kPi);
+            const std::string who = std::string(setup.name) + (barred ? " with its bars" : " without bars");
+            check(barred ? lean / pull * 180.0 / kPi > 3.0 && lean / pull * 180.0 / kPi < 5.5 : std::abs(lean / pull / expected - 1.0) < 0.15, who + ": doesn't lean as it should");
+        }
     }
 }
 
@@ -424,7 +467,7 @@ int test_race(vehicle::Paving paving, const char* name, bool eight = false, doub
     check((rough > 0.0) == (shoves > 0), who + ": the polite ones shove, or the rough ones don't");
     check(strayed < track.track_width * 0.5 - 0.9, who + ": into the wall");
     check(stuck == 0, who + ": someone got stuck");
-    return bumps;
+    return bumps + shoves;
 }
 
 // How hard a car stops, as a share of g: from 16 m/s with the pedal down, all
@@ -527,7 +570,7 @@ void test_turns_round() {
     check(car.chassis.ground_speed() > 5.0 && along > 45.0, "a car facing the wrong way doesn't turn round");
 }
 
-// The rougher they are, the more they touch; how the menu's three choices do
+// The rougher they are, the more they touch and mean to; how the menu's three choices do
 // is what the game has them do.
 void test_rough() {
     for (const bool eight : {false, true}) {
@@ -810,6 +853,7 @@ int main() {
     test_drive("clay", 1);
     test_drive("asphalt", 7);
     test_drive("snow", 8);
+    test_lean();
     test_laps(vehicle::Paving::Clay, "clay", 22.0, 32.0);
     test_laps(vehicle::Paving::Asphalt, "asphalt", 20.0, 30.0);
     test_laps(vehicle::Paving::Snow, "snow", 28.0, 42.0);

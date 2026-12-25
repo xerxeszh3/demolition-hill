@@ -74,16 +74,20 @@ public:
     double spin_angle(int wheel) const { return spin_[static_cast<std::size_t>(wheel)]; }
 
     // Lets wheel `wheel` down its travel onto the plane through `ground_point`
-    // facing `ground_normal`. The wheel is a cylinder kWheelWidth across, so a
-    // leaning car stands on the edges of its tyres; that props it up against
-    // rolling over and the handling was tuned with it. Fills in everything but
-    // what the ground is made of and how it moves.
+    // facing `ground_normal`. It stands on the middle of its tread, as an axle
+    // would have it, and only a car about to roll over goes up on the edges.
+    // Fills in everything but what the ground is made of and how it moves.
     WheelHit land(int wheel, const Pose& pose, const Vec3& ground_point, const Vec3& ground_normal) const;
 
     // Top of a wheel's travel in the body's space; it hangs rest_length below.
     Vec3 mount(int wheel) const;
     // Centre of the wheel now, in the body's space.
     Vec3 wheel_center(int wheel) const;
+
+    // As the Godot game has it: a wheel is a cylinder kWheelWidth across that
+    // leans with the car, so it always stands on an edge. That props the car up
+    // in turns and hides much of its lean. For comparing with the recordings.
+    bool on_edges = false;
 
     double mount_height = -0.1;  // m from the body's origin
     double axle_offset = 0.0;    // m the wheels sit further back

@@ -15,6 +15,7 @@
 #include "TextureResource.h"
 
 #include "DHConvert.h"
+#include "DHCrashes.h"
 #include "DemolitionHill.h"
 
 using dh::port::Vec3;
@@ -103,6 +104,7 @@ ADHTrack::ADHTrack()
 	Surface = Part(TEXT("Surface"));
 	Ground = Part(TEXT("Ground"));
 	Walls = Part(TEXT("Walls"));
+	Walls->SetCollisionObjectType(FDHCrashes::Wall);
 }
 
 void ADHTrack::Build(const dh::port::OvalTrack& Shape)

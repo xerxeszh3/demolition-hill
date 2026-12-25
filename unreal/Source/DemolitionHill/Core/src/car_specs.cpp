@@ -8,6 +8,12 @@ namespace {
 
 constexpr double kStandardMass = 1900.0;
 
+// Against the Godot game's, whose cars are held up by the edges of their
+// tyres. Without that prop they lean some 4 degrees per g, like the big soft
+// sedans they are, and most of the anti-roll sits at the back to keep the
+// tail as lively as it was.
+constexpr double kSpring = 0.8, kDamper = 0.9, kFrontRoll = 0.7, kRearRoll = 1.6;
+
 struct Spec {
     const char* name;
     double mass, power, grip, nose, height;
@@ -38,7 +44,13 @@ void CarSetup::set_inertia(std::initializer_list<ColliderBox> boxes) {
     }
 }
 
-CarSetup car_setup(BodyStyle style) {
+Vec3 CarSetup::turned_by(const Pose& pose, const Vec3& torque) const {
+    const Vec3 t = pose.to_local_direction(torque);
+    const double det = inertia_yy * inertia_zz - inertia_yz * inertia_yz;
+    return pose.turn({t.x / inertia_xx, (inertia_zz * t.y - inertia_yz * t.z) / det, (inertia_yy * t.z - inertia_yz * t.y) / det});
+}
+
+CarSetup godot_setup(BodyStyle style) {
     const int index = static_cast<int>(style);
     const Spec& spec = kSpecs[index >= 0 && index < static_cast<int>(BodyStyle::Count) ? index : 0];
     const double share = spec.mass / kStandardMass;
@@ -59,6 +71,17 @@ CarSetup car_setup(BodyStyle style) {
     p.handbrake_torque *= share;
     p.engine.torque_scale *= spec.power;
     p.grip_scale *= spec.grip;
+    return car;
+}
+
+CarSetup car_setup(BodyStyle style) {
+    CarSetup car = godot_setup(style);
+    vehicle::VehicleParams& p = car.params;
+    p.suspension.spring_rate *= kSpring;
+    p.suspension.bump_damping *= kDamper;
+    p.suspension.rebound_damping *= kDamper;
+    p.front_anti_roll *= kFrontRoll;
+    p.rear_anti_roll *= kRearRoll;
     return car;
 }
 

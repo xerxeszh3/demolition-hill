@@ -55,6 +55,12 @@ struct FDHPart
 	TSharedPtr<dh::port::Glazing> Panes;  // if it's windows
 	bool bPanesChanged = false;
 	std::vector<dh::port::Dent> Waiting;
+	// Dents aren't there at once: where its corners go (mesh space, cm), how far
+	// they still were from there when they set out, and how long ago that was.
+	TArray<FVector3f> Going, Behind;
+	double Folding = 1e9;  // s
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> Skins;
 	UE::Tasks::TTask<bool> Work;
 	bool bWorking = false;
 };
@@ -97,6 +103,8 @@ public:
 	void Shine(const FLinearColor& Burn);
 	/** Something pushes on the car: where, which way (world) and how hard (N s). */
 	void Touch(uint64 Other, const FVector& At, const FVector& Push, double Impulse);
+	/** Its metal folds, which takes a while: in its own space, as dh::port::Wreck::crash. */
+	void Crash(uint64 Other, const dh::port::Vec3& At, const dh::port::Vec3& Push, double Impulse, double Expected) { Wreck.crash(Other, At, Push, Impulse, Expected); }
 	/** Once a frame. Sparks and splinters go to Spray, if there is one. */
 	void Step(float DeltaSeconds, const dh::port::SprayCar& Trace, dh::port::Spray* Spray);
 	void Repair();
@@ -127,6 +135,10 @@ private:
 	void Shatter(FDHPart& Part, const std::vector<int>& Which, const dh::port::SprayCar& Trace, dh::port::Spray* Spray);
 	void Bend(FDHPart& Part);
 	void Show(FDHPart& Part);
+	/** Has every material drawn on bent metal once, out of sight: the first time one is, it's grey for a moment. */
+	void WarmUp();
+	/** Takes its latest dents a bit further. */
+	void Fold(FDHPart& Part, double DeltaSeconds);
 	void BreakOff(FDHPart& Part, const dh::port::SprayCar& Trace);
 
 	UPROPERTY()
@@ -135,6 +147,9 @@ private:
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> Skins;
 	UPROPERTY()
 	TArray<TWeakObjectPtr<ADHDebris>> Debris;
+	UPROPERTY()
+	TObjectPtr<UProceduralMeshComponent> Warming;
+	double Warmed = 0.0;  // s
 
 	dh::port::Wreck Wreck;
 	std::vector<dh::port::Vec3> Broken;

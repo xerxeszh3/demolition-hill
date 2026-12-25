@@ -10,6 +10,7 @@
 
 #include "DHBody.h"
 #include "DHConvert.h"
+#include "DHCrashes.h"
 #include "DemolitionHill.h"
 
 using dh::damage::Float3;
@@ -20,6 +21,11 @@ namespace
 	using DHBody::MeshTurn;
 	constexpr int32 MostDebris = 48;  // from all cars
 	constexpr double ShowBudget = 0.002;  // s in one frame, all cars together
+	constexpr double WarmsUp = 2.0;       // s
+	constexpr double FoldsIn = 0.075;     // s, about as long as the crash itself takes
+
+	/** How much of the way a dent still has to go: quick at first, as the car is. */
+	double ToGo(double Folding) { return FMath::Square(FMath::Max(1.0 - Folding / FoldsIn, 0.0)); }
 
 	Float3 ToCar(const FVector3f& V, float Scale) { return {V.X * Scale, V.Z * Scale, V.Y * Scale}; }
 	FVector ToMesh(const Float3& V, double Scale) { return FVector(V.x, V.z, V.y) * Scale; }
@@ -84,6 +90,7 @@ ADHDebris::ADHDebris()
 	Hull->SetCollisionObjectType(ECC_Destructible);
 	Hull->SetCollisionResponseToAllChannels(ECR_Ignore);
 	Hull->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+	Hull->SetCollisionResponseToChannel(FDHCrashes::Wall, ECR_Block);
 	Hull->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	Hull->SetUseCCD(true);
 }
@@ -146,13 +153,15 @@ FDHPart* UDHBodywork::AddPart(const FString& Name, int32 Piece, bool bBends)
 	Part.Whole->SetStaticMesh(From);
 	for (int32 Slot = 0; Slot < Part.Whole->GetNumMaterials(); ++Slot)
 	{
-		Skins.Add(Part.Whole->CreateDynamicMaterialInstance(Slot));
+		Part.Skins.Add(Skins.Add_GetRef(Part.Whole->CreateDynamicMaterialInstance(Slot)));
 	}
 	if (bGlass)
 	{
 		Part.Whole->SetCastShadow(false);
 		Part.Whole->SetVisibleInRayTracing(false);
 	}
+	// Only a dented copy has anything to fold.
+	Part.Whole->SetEvaluateWorldPositionOffset(false);
 	Part.Whole->RegisterComponent();
 	if (bBends)
 	{
@@ -188,6 +197,42 @@ void UDHBodywork::Build(const dh::port::CarSetup& Car, int32 Style, uint32 Seed)
 	{
 		AddWindows(Name + TEXT("_") + UTF8_TO_TCHAR(Wreck.pieces()[i].spec.name) + TEXT("_Glass"), i, true, Seed + 1);
 	}
+	WarmUp();
+}
+
+void UDHBodywork::WarmUp()
+{
+	constexpr double Size = 0.1;  // cm
+	Warming = NewObject<UProceduralMeshComponent>(GetOwner());
+	Warming->SetupAttachment(this);
+	Warming->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Warming->SetRelativeLocation(FVector(0.0, 0.0, 20.0));  // under the seats
+	Warming->SetBoundsScale(2000.0f);  // or it's too small to be drawn at all
+	const TArray<FVector> Corners = {FVector::ZeroVector, FVector(Size, 0.0, 0.0), FVector(0.0, Size, 0.0)};
+	const TArray<FVector> Up = {FVector::UpVector, FVector::UpVector, FVector::UpVector};
+	const TArray<FVector2D> At = {FVector2D::ZeroVector, FVector2D(1.0, 0.0), FVector2D(0.0, 1.0)};
+	const TArray<FVector2D> Still = {FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector};
+	const TArray<FColor> White = {FColor::White, FColor::White, FColor::White};
+	TSet<UMaterialInterface*> Seen;
+	for (const FDHPart& Part : Parts)
+	{
+		for (int32 Slot = 0; Part.Shape && Slot < Part.Whole->GetNumMaterials(); ++Slot)
+		{
+			UMaterialInterface* Skin = Part.Whole->GetMaterial(Slot);
+			bool bSeen = !Skin;
+			if (Skin)
+			{
+				Seen.Add(Skin->GetMaterial(), &bSeen);
+			}
+			if (!bSeen)
+			{
+				const int32 Section = Warming->GetNumSections();
+				Warming->CreateMeshSection(Section, Corners, {0, 1, 2}, Up, At, At, Still, Still, White, TArray<FProcMeshTangent>(), false);
+				Warming->SetMaterial(Section, Skin);
+			}
+		}
+	}
+	Warming->RegisterComponent();
 }
 
 int32 UDHBodywork::PanesLost() const
@@ -376,8 +421,15 @@ void UDHBodywork::Step(float DeltaSeconds, const dh::port::SprayCar& Trace, dh::
 			Spray->drag(Trace.pose.to_world(At), Trace.velocity);
 		}
 	}
+	Warmed += DeltaSeconds;
+	if (Warming && Warmed > WarmsUp)
+	{
+		Warming->DestroyComponent();
+		Warming = nullptr;
+	}
 	for (FDHPart& Part : Parts)
 	{
+		Fold(Part, DeltaSeconds);
 		Bend(Part);
 		if (Part.Piece == INDEX_NONE)
 		{
@@ -414,6 +466,22 @@ void UDHBodywork::Step(float DeltaSeconds, const dh::port::SprayCar& Trace, dh::
 	if (!Wreck.broken_off().empty())
 	{
 		Shine(Burning);
+	}
+}
+
+void UDHBodywork::Fold(FDHPart& Part, double DeltaSeconds)
+{
+	if (Part.Folding >= FoldsIn)
+	{
+		return;
+	}
+	Part.Folding += DeltaSeconds;
+	for (UMaterialInstanceDynamic* Skin : Part.Skins)
+	{
+		if (Skin)
+		{
+			Skin->SetScalarParameterValue(TEXT("Folding"), float(ToGo(Part.Folding)));
+		}
 	}
 }
 
@@ -476,15 +544,28 @@ void UDHBodywork::Show(FDHPart& Part)
 	}
 	Part.bPanesChanged = false;
 	const dh::port::Sheet& Metal = *Part.Metal;
+	const int32 Total = int32(Metal.points().size());
+	const float Left = float(ToGo(Part.Folding));
+	if (bNew)
+	{
+		Part.Behind.Init(FVector3f::ZeroVector, Total);
+		Part.Going.SetNumUninitialized(Total);
+		for (int32 i = 0; i < Total; ++i)
+		{
+			Part.Going[i] = FVector3f(ToMesh(Part.Shape->Sheet->points[i], 100.0));
+		}
+	}
 	for (int32 s = 0; s < Part.Shape->Sections.Num(); ++s)
 	{
 		const FDHPartShape::FSection& Section = Part.Shape->Sections[s];
 		TArray<FVector> Points, Normals;
-		TArray<FVector2D> UVs, Hurt;
+		TArray<FVector2D> UVs, Hurt, Behind, Below;
 		TArray<FColor> Colors;
 		Points.SetNumUninitialized(Section.Count);
 		Normals.SetNumUninitialized(Section.Count);
 		Hurt.SetNumUninitialized(Section.Count);
+		Behind.SetNumUninitialized(Section.Count);
+		Below.SetNumUninitialized(Section.Count);
 		UVs.Append(&Part.Shape->UVs[Section.First], Section.Count);
 		Colors.Append(&Part.Shape->Colors[Section.First], Section.Count);
 		for (int32 i = 0; i < Section.Count; ++i)
@@ -510,11 +591,16 @@ void UDHBodywork::Show(FDHPart& Part)
 				Hurt[i] = FVector2D(From[0], From[1]);
 				Colors[i] = FColor(uint8(FMath::RoundToInt(Part.Panes->cracked(Pane) * 255.0)), 0, 0, 255);
 			}
+			const FVector3f To(Points[i]);
+			const bool bGone = Part.Panes && Part.Panes->panes()[Part.Panes->pane_of(At)].state == dh::port::Glazing::State::Gone;
+			Part.Behind[At] = bGone ? FVector3f::ZeroVector : Part.Going[At] + Part.Behind[At] * Left - To;
+			Part.Going[At] = To;
+			Behind[i] = FVector2D(Part.Behind[At].X, Part.Behind[At].Y);
+			Below[i] = FVector2D(Part.Behind[At].Z, 0.0);
 		}
-		const TArray<FVector2D> None;
 		if (bNew)
 		{
-			Part.Bent->CreateMeshSection(s, Points, Section.Triangles, Normals, UVs, Hurt, None, None, Colors, TArray<FProcMeshTangent>(), false);
+			Part.Bent->CreateMeshSection(s, Points, Section.Triangles, Normals, UVs, Hurt, Behind, Below, Colors, TArray<FProcMeshTangent>(), false);
 			UMaterialInstanceDynamic* Skin = Cast<UMaterialInstanceDynamic>(Part.Whole->GetMaterial(Section.Slot));
 			Part.Bent->SetMaterial(s, Part.Whole->GetMaterial(Section.Slot));
 			if (Skin)
@@ -524,9 +610,11 @@ void UDHBodywork::Show(FDHPart& Part)
 		}
 		else
 		{
-			Part.Bent->UpdateMeshSection(s, Points, Normals, UVs, Hurt, None, None, Colors, TArray<FProcMeshTangent>());
+			Part.Bent->UpdateMeshSection(s, Points, Normals, UVs, Hurt, Behind, Below, Colors, TArray<FProcMeshTangent>());
 		}
 	}
+	Part.Folding = 0.0;
+	Fold(Part, 0.0);
 	if (bNew)
 	{
 		Part.Bent->RegisterComponent();
@@ -620,6 +708,7 @@ void UDHBodywork::Repair()
 		}
 		Part.Waiting.clear();
 		Part.Metal.Reset();
+		Part.Folding = 1e9;
 		if (Part.Panes)
 		{
 			Part.Panes->repair();
@@ -639,6 +728,7 @@ void UDHBodywork::Repair()
 		if (Skin)
 		{
 			Skin->SetScalarParameterValue(TEXT("Worn"), 0.0f);
+			Skin->SetScalarParameterValue(TEXT("Folding"), 0.0f);
 		}
 	}
 	for (const TWeakObjectPtr<ADHDebris>& Fallen : Debris)

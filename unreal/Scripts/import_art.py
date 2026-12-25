@@ -669,10 +669,30 @@ def beam():
     graph.finish_only()
 
 
+def folds(graph):
+    """Lets metal fold over a moment. UDHBodywork::Show puts it where it ends up,
+    and how far each corner still was from there in the texture coordinates;
+    Folding is how much of that is left."""
+    def uv(index):
+        return graph.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=index)
+    whole = graph.node(unreal.MaterialExpressionAppendVector)
+    up = graph.node(unreal.MaterialExpressionComponentMask, r=True, g=False, b=False, a=False)
+    turned = graph.node(unreal.MaterialExpressionTransform, transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL,
+                        transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+    share = graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Folding", default_value=0.0)
+    left = graph.node(unreal.MaterialExpressionMultiply)
+    for start, end, name in ((uv(2), whole, "A"), (uv(3), up, ""), (up, whole, "B"), (whole, turned, ""), (turned, left, "A"), (share, left, "B")):
+        if not mel.connect_material_expressions(start, "", end, name):
+            problems.append("%s: folding not connected at %s" % (graph.name, end.get_name()))
+    if not mel.connect_material_property(left, "", P.MP_WORLD_POSITION_OFFSET):
+        problems.append(graph.name + ": folding not connected")
+
+
 def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb * Tint", scars=1.0, pictures=None, cut_out=False):
     """pictures: BaseC and, for occlusion, roughness and metal, BaseR."""
     settings = {"blend_mode": unreal.BlendMode.BLEND_MASKED} if cut_out else {}
     graph = Graph(name, unreal.MaterialShadingModel.MSM_CLEAR_COAT if coat else None, two_sided=True, **settings)
+    folds(graph)
     if pictures:
         graph.feed("UV", graph.node(unreal.MaterialExpressionTextureCoordinate))
         graph.textures(**pictures)
@@ -703,6 +723,7 @@ def car_glass(noise):
     colour comes ready mixed with how much it covers."""
     graph = Graph("M_CarGlass", two_sided=True, blend_mode=unreal.BlendMode.BLEND_ALPHA_COMPOSITE,
                   translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+    folds(graph)
     graph.feed("Local", graph.node(unreal.MaterialExpressionLocalPosition))
     graph.feed("Facing", graph.node(unreal.MaterialExpressionVertexNormalWS))
     graph.feed("Depth", graph.node(unreal.MaterialExpressionPixelDepth))
@@ -718,6 +739,7 @@ BURN = "float burn = Local.y > 0.0 ? Burn.z : Local.x < 0.0 ? Burn.x : Burn.y; "
 
 
 def burning(graph):
+    folds(graph)
     graph.feed("Local", graph.node(unreal.MaterialExpressionLocalPosition))
     graph.feed("Burn", graph.node(unreal.MaterialExpressionVectorParameter, parameter_name="Burn", default_value=unreal.LinearColor(1, 1, 1, 1)))
 

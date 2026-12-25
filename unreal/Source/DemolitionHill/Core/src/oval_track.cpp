@@ -422,6 +422,26 @@ std::vector<Outline> outlines(const OvalTrack& track, double lateral) {
     return all;
 }
 
+std::vector<StraightWall> straight_walls(const OvalTrack& track) {
+    std::vector<StraightWall> found;
+    const double middle = (track.track_width + track.wall_thickness) * 0.5;
+    for (const double lateral : {middle, -middle}) {
+        for (const Outline& line : outlines(track, lateral)) {
+            for (const Outline::Piece& piece : line.pieces_) {
+                if (piece.side == 0.0) {
+                    Pose at = line.on(piece, piece.length * 0.5);
+                    // The way it runs, which isn't quite across the ends' ways out.
+                    at.back = (piece.a.origin - piece.b.origin).normalized();
+                    at.right = at.up.cross(at.back).normalized();
+                    at.up = at.back.cross(at.right);
+                    found.push_back({at, piece.length});
+                }
+            }
+        }
+    }
+    return found;
+}
+
 double OvalTrack::weather_grip() const {
     return raining ? kRainGrip[static_cast<int>(paving)] : 1.0;
 }

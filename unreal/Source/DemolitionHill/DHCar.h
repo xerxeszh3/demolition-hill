@@ -12,6 +12,7 @@
 #include "dh/port/car_specs.hpp"
 #include "dh/port/chassis.hpp"
 #include "dh/port/conditions.hpp"
+#include "dh/port/crash.hpp"
 #include "dh/port/driving_aids.hpp"
 #include "dh/port/hill.hpp"
 #include "dh/port/line_driver.hpp"
@@ -26,6 +27,7 @@
 
 class ADHCar;
 class ADHTrack;
+struct FDHCrashes;
 class ADHTrailer;
 class UBoxComponent;
 class UCameraComponent;
@@ -182,6 +184,8 @@ public:
 	void SetupTruck(const ADHTrack* Track);
 	/** Before BeginPlay: joins a race as car Index, held on the grid to begin with. */
 	void Join(const TSharedRef<FDHField>& Race, int32 Index);
+	/** Before BeginPlay: what it crashes with. */
+	void Meet(const TSharedRef<FDHCrashes>& Everybody);
 	/** How a Racer drives: share of the sensible corner speed, and its favourite line. */
 	void SetTemper(double Pace, double Lane);
 	/** 0..1: how a Racer treats the others, on the track and round the trailer. */
@@ -204,6 +208,9 @@ public:
 	virtual void AsyncPhysicsTickActor(float DeltaTime, float SimTime) override;
 
 	const UDHBodywork& Bodywork() const { return *Body; }
+	/** The most a crash slowed it (g), and shook it (0..1). For tests. */
+	double WorstCrash() const { return HardestPull; }
+	double WorstShake() const { return MostShaken; }
 	// Playing over the network.
 	/** What a player elsewhere does with it. */
 	void Steer(const dh::vehicle::DriverInput& Input);
@@ -239,6 +246,10 @@ public:
 
 	// Physics thread.
 	bool CanRead() const { return Handle.IsValid(); }
+	/** What has been done to it meanwhile, to its metal. */
+	void BeforeCrashes(dh::port::CrashBody& Crash);
+	/** What there is to hear, see and suffer of it. */
+	void AfterCrashes(dh::port::CrashBody& Crash);
 	dh::port::BodyState Read();
 	double GroundSpeed() const { return Chassis.ground_speed(); }
 	bool WantsRigReset() const { return Tower.needs_reset(); }
@@ -272,6 +283,11 @@ private:
 	TObjectPtr<UBoxComponent> Lower;
 	UPROPERTY()
 	TObjectPtr<UBoxComponent> Cabin;
+	// What there's of it that doesn't fold; not the truck's.
+	UPROPERTY()
+	TObjectPtr<UBoxComponent> Core;
+	UPROPERTY()
+	TObjectPtr<UBoxComponent> CoreCabin;
 	UPROPERTY()
 	TObjectPtr<UDHBodywork> Body;
 	UPROPERTY()
@@ -299,6 +315,8 @@ private:
 	bool bResetKeyDown = false;
 	EDHDriver Who = EDHDriver::Player;
 	TSharedPtr<FDHField> Field;
+	TSharedPtr<FDHCrashes> Crashes;
+	int32 CrashIndex = 0;
 	int32 FieldIndex = 0;  // none for the truck
 	int32 BodyIndex = 0;
 
@@ -318,10 +336,13 @@ private:
 	std::vector<dh::port::SeenCar> Others;
 	dh::port::LapClock Clock;
 	uint8 Placed = 0;  // counts up
+	uint8 Mended = 0;  // repairs its metal knows of
 	dh::vehicle::DriverInput Applied;
 
 	// Handed between the threads.
 	std::atomic<bool> bWantsReset{false};
+	std::atomic<double> HardestPull{0.0};
+	std::atomic<double> MostShaken{0.0};
 	std::atomic<bool> bBoard{false};
 	std::atomic<double> BoardAt{0.0};
 	std::atomic<double> BoardSpeed{0.0};  // m/s over the deck
@@ -333,5 +354,8 @@ private:
 	dh::port::SprayCar SharedTrace;
 	dh::vehicle::HandlingModifiers Handling;
 	bool bAlive = true;
+	uint8 Repairs = 0;
+	dh::port::Health Health{};
+	std::vector<dh::port::Press> Presses;  // since the last Wear
 	FTransform WheelPoses[dh::vehicle::kWheelCount];
 };

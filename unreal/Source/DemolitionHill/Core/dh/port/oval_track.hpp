@@ -89,6 +89,14 @@ private:
     std::vector<TrackCoords> pieces_under(const Vec3& point) const;
 };
 
+// A piece of wall that doesn't follow the track but cuts a corner of the
+// eight's crossing. `middle` is on the ground, its x across the wall.
+struct StraightWall {
+    Pose middle;
+    double length = 0.0;
+};
+std::vector<StraightWall> straight_walls(const OvalTrack& track);
+
 // A line right round, for whatever stands along the track: walls, fences,
 // lights. At the eight's crossing it cuts the corners.
 class Outline {
@@ -103,6 +111,7 @@ public:
 
 private:
     friend std::vector<Outline> outlines(const OvalTrack& track, double lateral);
+    friend std::vector<StraightWall> straight_walls(const OvalTrack& track);
     struct Piece {
         double from = 0.0, length = 0.0;
         double side = 0.0;  // 0 cuts a corner, from `a` to `b`

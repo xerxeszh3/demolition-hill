@@ -132,6 +132,12 @@ void DHBody::Push(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::B
 	}
 }
 
+void DHBody::PushAll(FBodyInstanceAsyncPhysicsTickHandle& Handle, const Vec3& Force, const Vec3& Torque)
+{
+	Handle->AddForce(DHConvert::Force(Force));
+	Handle->AddTorque(DHConvert::Torque(Torque));
+}
+
 void DHBody::Put(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::BodyState& State)
 {
 	const FTransform At = DHConvert::Transform(State.pose);

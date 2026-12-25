@@ -26,6 +26,7 @@ class ADHTrailer;
 class FDHNet;
 class SDHMenu;
 class UDHSession;
+struct FDHCrashes;
 struct FDHField;
 struct FDHMenuPage;
 enum class EDHDriver : uint8;
@@ -174,6 +175,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<ADHTrailer> Trailer;
 	TSharedPtr<FDHField> Field;
+	TSharedPtr<FDHCrashes> Crashes;
 	float RestartFor = 0.0f;
 
 	UPROPERTY()
@@ -241,7 +243,7 @@ private:
 	TArray<TPair<float, double>> SlowFrames;  // ms, when
 	int32 Pictures = 0;
 	mutable uint64 PictureFrame = 0;
-	int32 Crashes = 0;  // pictures of them
+	int32 ScriptStep = 0;  // pictures of them
 	float Crashed = 0.0f;  // s since
 	int32 Slides = 0;  // steps through the pictures of one
 	FVector SlidAt = FVector::ZeroVector;

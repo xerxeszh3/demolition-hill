@@ -73,6 +73,11 @@ public:
 
     // Something pushed on the car during this step.
     void touch(std::uint64_t other, const Vec3& point, const Vec3& push, double impulse);
+    // Something is folding its metal, which takes a while. `expected`: what it
+    // should all come to, `impulse`: what has come of it since the last step.
+    // It hurts at once, as sound and sparks can't wait; if it turns out harder
+    // the rest follows. A `touch` by the same one is part of it.
+    void crash(std::uint64_t other, const Vec3& point, const Vec3& push, double impulse, double expected);
     // `ground`: height of the ground under the car in its space.
     void step(double dt, const Pose& pose, const Vec3& velocity, double forward_speed, double ground);
     void repair();
@@ -101,11 +106,28 @@ public:
 private:
     struct Touch {
         std::uint64_t other = 0;
-        Vec3 point, push;  // weighted by impulse
+        Vec3 point, push;  // weighted
+        double weight = 0.0;
         double impulse = 0.0;
         double lasted = 0.0;
         bool seen = true;
+
+        void add(const Vec3& at, const Vec3& way, double much) {
+            impulse += much;
+            weight += much;
+            point += at * much;
+            push += way * much;
+            seen = true;
+        }
     };
+    struct Crash {
+        Touch last;             // since it was last counted
+        double expected = 0.0;
+        double paid = 0.0;      // N*s that have hurt already
+        double quiet = 0.0;     // s
+        bool counted = false;
+    };
+    void step_crashes(double dt);
     void land(const Touch& touch);
     void feel(const Impact& impact);
     State state_for(const Piece& piece) const;
@@ -116,6 +138,7 @@ private:
     double fragility_ = 1.0, frailty_ = 1.0;
     std::vector<Piece> pieces_;
     std::vector<Touch> touches_;
+    std::vector<Crash> crashes_;
     std::vector<Impact> impacts_;
     std::vector<Impact> told_;
     bool follows_ = false;

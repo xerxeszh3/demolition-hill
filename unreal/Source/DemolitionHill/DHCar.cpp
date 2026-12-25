@@ -16,6 +16,7 @@
 #include "DHBody.h"
 #include "DHBodywork.h"
 #include "DHConvert.h"
+#include "DHCrashes.h"
 #include "DHTrack.h"
 #include "DHTrailer.h"
 
@@ -97,6 +98,10 @@ ADHCar::ADHCar()
 	RootComponent = Lower;
 	Cabin = Box(TEXT("Cabin"), dh::port::kCabinBox);
 	Cabin->SetupAttachment(Lower);
+	Core = Box(TEXT("Core"), dh::port::kCoreBox);
+	Core->SetupAttachment(Lower);
+	CoreCabin = Box(TEXT("CoreCabin"), dh::port::kCoreCabinBox);
+	CoreCabin->SetupAttachment(Lower);
 
 	const auto Part = [this](const FString& Name) {
 		UStaticMeshComponent* Component = CreateDefaultSubobject<UStaticMeshComponent>(*Name);
@@ -144,6 +149,23 @@ void ADHCar::Setup(const ADHTrack* Track, const dh::port::CarSetup& What, EDHDri
 	DHBody::Shape(Lower, Spec.lower);
 	DHBody::Shape(Cabin, Spec.cabin);
 	Cabin->SetRelativeLocation(DHConvert::Position(Spec.cabin.center));
+	for (UBoxComponent* Box : {Core.Get(), CoreCabin.Get()})
+	{
+		// The ground meets the whole car, everybody else its core.
+		Box->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Ignore);
+		if (Spec.indestructible)
+		{
+			Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+	}
+	for (UBoxComponent* Box : {Lower.Get(), Cabin.Get()})
+	{
+		if (!Spec.indestructible)
+		{
+			Box->SetCollisionResponseToAllChannels(ECR_Ignore);
+			Box->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+		}
+	}
 	// Some cars come with wheels of their own.
 	UStaticMesh* Own = DHBody::Mesh(FString(UTF8_TO_TCHAR(Spec.name)) + TEXT("_Wheel"), false);
 	bWheelsFaceOut = Own != nullptr;
@@ -162,6 +184,50 @@ void ADHCar::Join(const TSharedRef<FDHField>& Race, int32 Index)
 	Rammer.humans = Race->Humans;
 	Shared.HeldFor = FDHField::Countdown;
 	Shared.bWaiting = Race->bWaiting;
+}
+
+void ADHCar::Meet(const TSharedRef<FDHCrashes>& Everybody)
+{
+	Crashes = Everybody;
+	CrashIndex = Crashes->Add(this, Spec);
+}
+
+void ADHCar::BeforeCrashes(dh::port::CrashBody& Crash)
+{
+	FScopeLock Hold(&Lock);
+	if (Mended != Repairs)
+	{
+		Mended = Repairs;
+		Crash.metal.reset();
+		Crash.shaken = {};
+	}
+	if (Field && Field->bGuest)
+	{
+		// The host's crashes are the ones that count: at least as crushed as it is hurt there.
+		constexpr double MostCrushed = 0.9;
+		const int32 Zones[] = {dh::damage::kFront, dh::damage::kRear, dh::damage::kLeft, dh::damage::kRight};
+		for (int32 Face = 0; Face < dh::port::Crumple::kFaces; ++Face)
+		{
+			Crash.metal.ensure_crushed(Face, (1.0 - Health[Zones[Face]] / dh::damage::kFullHealth) * MostCrushed);
+		}
+	}
+}
+
+void ADHCar::AfterCrashes(dh::port::CrashBody& Crash)
+{
+	if (!Crash.presses.empty())
+	{
+		FScopeLock Hold(&Lock);
+		Presses.insert(Presses.end(), Crash.presses.begin(), Crash.presses.end());
+		Crash.presses.clear();
+	}
+	const double Now = FMath::Max(Crash.shaken.front, Crash.shaken.rear);
+	if (Now > MostShaken)
+	{
+		MostShaken = Now;
+	}
+	const double Pull = Crash.force.length() / Spec.mass / dh::port::kGravity;
+	HardestPull = FMath::Max(HardestPull.load(), Pull);
 }
 
 void ADHCar::SetTemper(double Pace, double Lane)
@@ -228,7 +294,7 @@ void ADHCar::DispatchPhysicsCollisionHit(const FRigidBodyCollisionInfo& MyInfo, 
 		At += Contact.ContactPosition / Impact.ContactInfos.Num();
 		Push += Contact.ContactNormal;
 	}
-	Body->Touch(uint64(uintptr_t(OtherInfo.Component.Get())), At, Push.GetSafeNormal(), Impact.TotalNormalImpulse.Size() * 0.01);
+	Body->Touch(Crashes ? Crashes->Who(OtherInfo.Actor.Get(), OtherInfo.Component.Get()) : uint64(uintptr_t(OtherInfo.Component.Get())), At, Push.GetSafeNormal(), Impact.TotalNormalImpulse.Size() * 0.01);
 }
 
 void ADHCar::PutBack()
@@ -304,11 +370,21 @@ void ADHCar::Knock(bool bNose, double Impulse)
 {
 	const FTransform At = Lower->GetComponentTransform();
 	const double Side = bNose ? 1.0 : -1.0;
-	Body->Touch(uint64(bNose ? 1 : 2), At.TransformPositionNoScale(FVector(270.0 * Side, 20.0, 0.0)), At.TransformVectorNoScale(FVector(-Side, 0.0, 0.0)), Impulse);
+	Body->Touch(MAX_uint64 - (bNose ? 0 : 1), At.TransformPositionNoScale(FVector(270.0 * Side, 20.0, 0.0)), At.TransformVectorNoScale(FVector(-Side, 0.0, 0.0)), Impulse);
 }
 
 void ADHCar::Wear(float DeltaSeconds, const dh::port::SprayCar& Now, dh::port::Spray& Spray)
 {
+	std::vector<dh::port::Press> Felt;
+	{
+		FScopeLock Hold(&Lock);
+		Felt.swap(Presses);
+	}
+	for (const dh::port::Press& Each : Felt)
+	{
+		const double Share = 1.0 / FMath::Max(Each.weight, 1e-9);
+		Body->Crash(FDHCrashes::Who(Each), Each.point * Share, Each.push * Share, Each.impulse, Each.expected);
+	}
 	Body->Step(DeltaSeconds, Now, &Spray);
 	const dh::port::Wreck& State = Body->State();
 	Knocks.insert(Knocks.end(), State.impacts().begin(), State.impacts().end());
@@ -333,6 +409,8 @@ void ADHCar::Wear(float DeltaSeconds, const dh::port::SprayCar& Now, dh::port::S
 	FScopeLock Hold(&Lock);
 	Handling = State.handling();
 	bAlive = State.alive();
+	Repairs = Body->Repairs();
+	Health = State.all_health();
 	Shared.Engine = State.health(dh::damage::kEngine) / dh::damage::kFullHealth;
 	SharedTrace.burning = bAlive ? FMath::Clamp(1.0 - Shared.Engine / 0.6, 0.0, 1.0) : 1.0;
 	SharedTrace.boiling = bAlive && State.health(dh::damage::kRadiator) <= 0.0;
@@ -355,7 +433,13 @@ void ADHCar::BeginPlay()
 		Body->Paint(Color_);
 	}
 	AddHeadlights();
-	DHBody::Start(this, {Lower, Cabin}, Spec);
+	{
+		FScopeLock Hold(&Lock);
+		Repairs = Body->Repairs();
+		Mended = Repairs;
+		Health = Body->State().all_health();
+	}
+	DHBody::Start(this, Spec.indestructible ? TArray<UBoxComponent*>{Lower, Cabin} : TArray<UBoxComponent*>{Lower, Cabin, Core, CoreCabin}, Spec);
 	Heading = GetActorForwardVector();
 	Handle = Lower->BodyInstance.GetBodyInstanceAsyncPhysicsTickHandle();
 	PlaceWheels();
@@ -431,6 +515,10 @@ dh::port::BodyState ADHCar::Read()
 void ADHCar::Place(const dh::port::Pose& To, bool bNewRound)
 {
 	DHBody::Place(Handle, To);
+	if (Crashes)
+	{
+		Crashes->Body(CrashIndex).shaken = {};
+	}
 	++Placed;
 	Chassis.reset();
 	Aids = {};
@@ -561,6 +649,10 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	{
 		Field->Begin(SimTime);
 	}
+	if (Crashes)
+	{
+		Crashes->Begin(SimTime, DeltaTime);
+	}
 	const bool bInField = Field && Who != EDHDriver::Truck;
 	if (bInField && !Field->Trailer && FieldIndex == 0 && Field->bNewRound.exchange(false))
 	{
@@ -614,7 +706,7 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	bool bRuns;
 	{
 		FScopeLock Hold(&Lock);
-		Chassis.sim().set_modifiers(Handling);
+		Chassis.sim().set_modifiers(Crashes ? Crashes->Body(CrashIndex).shaken.on(Handling) : Handling);
 		bRuns = bAlive;
 	}
 	const bool bStuck = Who == EDHDriver::Racer && bRuns && (Field && Field->Trailer ? Hunter.stuck() : Field && Field->bDerby ? Rammer.stuck() : Racer.stuck());
@@ -650,6 +742,11 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	if (!bFollows)
 	{
 		DHBody::Push(Handle, State, Push);
+		if (Crashes)
+		{
+			const dh::port::CrashBody& Crash = Crashes->Body(CrashIndex);
+			DHBody::PushAll(Handle, Crash.force, Crash.torque);
+		}
 	}
 	bool bAboard = false;
 	double Shove = 0.0;

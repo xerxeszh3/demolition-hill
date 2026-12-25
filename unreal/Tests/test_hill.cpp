@@ -105,9 +105,6 @@ int stand(TestCar& car, TestRig& rig) {
         }
     }
     car.speed_up(kStep);
-    if (car.track) {
-        meet_walls(car);
-    }
     car.move(kStep);
     return on;
 }
@@ -232,8 +229,7 @@ struct Mishaps {
     int resets = 0, stuck = 0;
 };
 
-// `most`: what may go wrong in it.
-Mishaps test_round(vehicle::Paving paving, const char* name, double rough = 0.0, std::uint32_t truck = 4242, Mishaps most = {1, 3}, bool raining = false) {
+Mishaps test_round(vehicle::Paving paving, const char* name, double rough, std::uint32_t truck, bool raining) {
     OvalTrack track;
     track.paving = paving;
     track.raining = raining;
@@ -259,17 +255,36 @@ Mishaps test_round(vehicle::Paving paving, const char* name, double rough = 0.0,
     }
     HillRound round;
     round.start(track, rig.state(), seen);
+    // Into the walls, each other and the rig.
+    Crashes crashes(track);
+    for (const TestCar& car : cars) {
+        crashes.bodies.push_back(CrashBody::car(car.setup));
+    }
+    crashes.bodies.push_back(CrashBody::solid(rig.truck.setup, truck_boxes(rig.truck.setup)));
+    crashes.bodies.push_back(CrashBody::solid(rig.trailer.setup, trailer_boxes()));
+    crashes.bodies.back().drives = false;
     for (int i = 0; i < kCars; ++i) {
         check(!round.lapped(i), "someone starts a lap down");
     }
+    const auto body = [&](std::size_t i) -> TestCar& { return i < cars.size() ? cars[i] : i == cars.size() ? rig.truck : rig.trailer; };
     double boarded = 0.0, time = 0.0;
     int resets = 0, stuck = 0, boardings = 0;
     std::vector<SeenCar> others;
     for (; time < 480.0 && !round.finished(); time += kStep) {
         const RigState state = rig.state();
+        for (std::size_t i = 0; i < crashes.bodies.size(); ++i) {
+            crashes.bodies[i].state = body(i).body;
+            crashes.bodies[i].there = true;
+        }
+        crashes.step(kStep);
+        for (std::size_t i = 0; i < crashes.bodies.size(); ++i) {
+            body(i).force += crashes.bodies[i].force;
+            body(i).torque += crashes.bodies[i].torque;
+        }
         for (int i = 0; i < kCars; ++i) {
             const std::size_t n = static_cast<std::size_t>(i);
             TestCar& car = cars[n];
+            car.chassis.sim().set_modifiers(crashes.bodies[n].shaken.on({}));
             const int on = stand(car, rig);
             const bool aboard = carries(state.trailer.body.pose, car.body.pose.origin, on);
             boardings += aboard && !seen[n].aboard ? 1 : 0;
@@ -315,20 +330,17 @@ Mishaps test_round(vehicle::Paving paving, const char* name, double rough = 0.0,
     const std::string who = std::string("round on ") + name;
     check(boarded > 0.0 && boarded < 240.0, who + ": nobody gets onto the trailer");
     check(round.finished() && round.winner() >= 0, who + ": nobody wins");
-    check(resets <= most.resets, who + ": the rig keeps folding up");
-    check(stuck <= most.stuck, who + ": bots get stuck");
     return {resets, stuck};
 }
 
-// Rough drivers. One round says little, as the smallest difference has it go
-// another way, so this goes by several with different trucks. Measured over 60
-// rounds each: 0.5 bots stuck a round for rough and 0.7 for mean, 0.2 resets.
-void test_rough_rounds(const char* name, double rough) {
+// One round says little, as the smallest difference has it go another way, so
+// this goes by several with different trucks. Measured over 40 rounds each:
+// 0.2 to 0.8 bots stuck a round and 0.2 to 0.5 resets.
+void test_rounds(vehicle::Paving paving, const char* name, double rough = 0.0, bool raining = false) {
     constexpr int kRounds = 12;
-    constexpr Mishaps kAny{99, 99};
     Mishaps all;
     for (int i = 1; i <= kRounds; ++i) {
-        const Mishaps one = test_round(vehicle::Paving::Clay, name, rough, static_cast<std::uint32_t>(i * 7717), kAny);
+        const Mishaps one = test_round(paving, name, rough, static_cast<std::uint32_t>(i * 7717), raining);
         all.resets += one.resets;
         all.stuck += one.stuck;
     }
@@ -346,13 +358,13 @@ int main(int argc, char**) {
     test_tows(vehicle::Paving::Snow, "snow");
     test_tows(vehicle::Paving::Clay, "wet clay", true);
     test_tows(vehicle::Paving::Asphalt, "wet asph", true);
-    test_round(vehicle::Paving::Clay, "clay");
-    test_round(vehicle::Paving::Asphalt, "asphalt");
-    test_round(vehicle::Paving::Snow, "snow");
-    test_round(vehicle::Paving::Clay, "wet clay", 0.0, 4242, {1, 3}, true);
-    test_round(vehicle::Paving::Asphalt, "wet asph", 0.0, 4242, {1, 3}, true);
-    test_rough_rounds("rough", 0.7);
-    test_rough_rounds("mean", 1.0);
+    test_rounds(vehicle::Paving::Clay, "clay");
+    test_rounds(vehicle::Paving::Asphalt, "asphalt");
+    test_rounds(vehicle::Paving::Snow, "snow");
+    test_rounds(vehicle::Paving::Clay, "wet clay", 0.0, true);
+    test_rounds(vehicle::Paving::Asphalt, "wet asph", 0.0, true);
+    test_rounds(vehicle::Paving::Clay, "rough", 0.7);
+    test_rounds(vehicle::Paving::Clay, "mean", 1.0);
     std::printf(failures == 0 ? "all hill checks passed\n" : "%d checks failed\n", failures);
     return failures == 0 ? 0 : 1;
 }

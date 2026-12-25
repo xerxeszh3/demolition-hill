@@ -2,6 +2,7 @@
 #include "dh/port/chassis.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 
 namespace dh::port {
@@ -11,6 +12,9 @@ constexpr double kBrakePressed = 0.1;
 // Lean (sine) at which a tyre is fully on its edge. Next to nothing, but it
 // keeps the contact point from jumping about on level ground.
 constexpr double kEdgeLean = 0.0005;
+// An axle keeps its tyres flat on the ground until the car has leaned this
+// far; from there it goes up on their edges.
+constexpr double kFlatUntil = 0.2, kOnEdgeFrom = 0.4;
 }
 
 Vec3 Chassis::mount(int wheel) const {
@@ -36,8 +40,9 @@ WheelHit Chassis::land(int wheel, const Pose& pose, const Vec3& ground_point, co
     // The point of the cylinder that sticks out furthest toward the ground.
     const double lean = pose.right.dot(ground_normal);
     const Vec3 inward = ground_normal - pose.right * lean;
-    const Vec3 lowest = inward.normalized() * -params_.wheel_radius -
-                        pose.right * (kWheelWidth * 0.5 * std::clamp(lean / kEdgeLean, -1.0, 1.0));
+    const double edge = on_edges ? std::clamp(lean / kEdgeLean, -1.0, 1.0)
+                                 : std::copysign(std::clamp((std::abs(lean) - kFlatUntil) / (kOnEdgeFrom - kFlatUntil), 0.0, 1.0), lean);
+    const Vec3 lowest = inward.normalized() * -params_.wheel_radius - pose.right * (kWheelWidth * 0.5 * edge);
     const Vec3 top = pose.to_world(mount(wheel)) + lowest;
     const double rest = params_.suspension.rest_length;
     const double drop = std::max((top - ground_point).dot(ground_normal) / facing, 0.0);

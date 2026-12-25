@@ -165,49 +165,6 @@ struct Bench {
     Wreck wreck;
 };
 
-// One car's corners in another's box: they stop each other there.
-void collide(std::vector<Bench>& cars, std::size_t a, std::size_t b) {
-    constexpr double kLong = 2.4, kWide = 0.95;
-    TestCar& one = cars[a].car;
-    TestCar& two = cars[b].car;
-    const Vec3 apart = two.body.pose.origin - one.body.pose.origin;
-    if (apart.length() > 5.5) {
-        return;
-    }
-    const auto corners = [&](std::size_t ia, std::size_t ib) {
-        TestCar& in = cars[ia].car;  // the corners'
-        TestCar& of = cars[ib].car;  // the box's
-        for (const Vec3& corner : {Vec3{-kWide, 0.0, -kLong}, Vec3{kWide, 0.0, -kLong}, Vec3{-kWide, 0.0, kLong}, Vec3{kWide, 0.0, kLong}, Vec3{0.0, 0.0, -kLong}, Vec3{0.0, 0.0, kLong}}) {
-            const Vec3 at = in.body.pose.to_world(corner);
-            const Vec3 local = of.body.pose.to_local(at);
-            const double deep_x = kWide - std::abs(local.x), deep_z = kLong - std::abs(local.z);
-            if (deep_x <= 0.0 || deep_z <= 0.0 || std::abs(local.y) > 1.1) {
-                continue;
-            }
-            const Vec3 out = deep_x < deep_z ? of.body.pose.right * (local.x > 0.0 ? 1.0 : -1.0) : of.body.pose.back * (local.z > 0.0 ? 1.0 : -1.0);
-            const auto give = [&](const TestCar& c) {
-                const Vec3 arm = at - c.body.center_of_mass;
-                return 1.0 / c.setup.mass + c.turned_by(arm.cross(out)).cross(arm).dot(out);
-            };
-            const double closing = -(in.body.velocity_at(at) - of.body.velocity_at(at)).dot(out);
-            const double stop = (closing + std::min(std::min(deep_x, deep_z) * 4.0, 1.5)) / (give(in) + give(of));
-            if (stop <= 0.0) {
-                continue;
-            }
-            const auto knock = [&](TestCar& c, const Vec3& by) {
-                c.body.linear_velocity += by * (1.0 / c.setup.mass);
-                c.body.angular_velocity += c.turned_by((at - c.body.center_of_mass).cross(by));
-            };
-            knock(in, out * stop);
-            knock(of, out * -stop);
-            cars[ia].wreck.touch(ib + 1, in.body.pose.to_local(at), in.body.pose.to_local_direction(out), stop);
-            cars[ib].wreck.touch(ia + 1, of.body.pose.to_local(at), of.body.pose.to_local_direction(-out), stop);
-        }
-    };
-    corners(a, b);
-    corners(b, a);
-}
-
 struct Outcome {
     double time = 0.0;
     int hits = 0, idle = 0, stuck = 0;
@@ -228,6 +185,10 @@ Outcome test_round(vehicle::Paving paving, const char* name, double rough, std::
         bots.emplace_back(seed * 7919u + static_cast<std::uint32_t>(i) * 104729u);
         bots.back().rough = rough;
     }
+    CrashTest crashes(arena);
+    for (const Bench& each : cars) {
+        crashes.add(each.car.setup);
+    }
     DerbyRound round;
     round.start(count);
     Outcome all;
@@ -246,18 +207,17 @@ Outcome test_round(vehicle::Paving paving, const char* name, double rough, std::
             TestCar& car = cars[i].car;
             car.find_ground();
             car.wheels(kStep);
-            car.speed_up(kStep);
         }
-        for (std::size_t i = 0; i < cars.size(); ++i) {
-            for (std::size_t j = 0; j < i; ++j) {
-                collide(cars, i, j);
-            }
-        }
+        crashes.press(cars, kStep, [](Bench& each) -> TestCar& { return each.car; });
         for (std::size_t i = 0; i < cars.size(); ++i) {
             TestCar& car = cars[i].car;
-            meet_walls(car, [&](const Vec3& at, const Vec3& push, double impulse) {
-                cars[i].wreck.touch(1000, car.body.pose.to_local(at), car.body.pose.to_local_direction(push), impulse);
-            });
+            CrashBody& metal = crashes.all.bodies[i];
+            for (const Press& press : metal.presses) {
+                const double share = 1.0 / std::max(press.weight, 1e-9);
+                cars[i].wreck.crash(static_cast<std::uint64_t>(press.other + 1), press.point * share, press.push * share, press.impulse, press.expected);
+            }
+            metal.presses.clear();
+            car.speed_up(kStep);
             car.move(kStep);
             cars[i].wreck.step(kStep, car.body.pose, car.body.linear_velocity, car.chassis.ground_speed(), -0.72);
             for (const Impact& impact : cars[i].wreck.impacts()) {
@@ -265,7 +225,7 @@ Outcome test_round(vehicle::Paving paving, const char* name, double rough, std::
                     round.note_hit(static_cast<int>(i));
                 }
             }
-            car.chassis.sim().set_modifiers(cars[i].wreck.handling());
+            car.chassis.sim().set_modifiers(metal.shaken.on(cars[i].wreck.handling()));
             others = seen;
             others.erase(others.begin() + static_cast<std::ptrdiff_t>(i));
             vehicle::DriverInput input;

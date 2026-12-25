@@ -20,6 +20,9 @@ constexpr PieceSpec kPieces[] = {
 
 constexpr double kKnockLasts = 0.1;        // s; a longer push counts as several
 constexpr double kFaintest = 800.0;        // N*s; resting and rolling along
+constexpr double kCrashCounts = 0.2;       // s; what it has come to by then
+constexpr double kCrashOver = 0.035;       // s without pushing
+constexpr double kHarder = 1500.0;         // N*s beyond what was expected, to hurt again
 constexpr double kScrapeFrom = 1200.0;     // N*s
 constexpr double kTearDamage = 28.0;       // from one hit, to rip off a wing
 constexpr double kTearDelay = 0.07;        // s, so that it bends before it flies
@@ -126,6 +129,7 @@ Wreck::Wreck(const CarSetup& car, BodyStyle style, std::uint32_t seed) : fragili
 void Wreck::repair() {
     model_.reset();
     touches_.clear();
+    crashes_.clear();
     told_.clear();
     for (Piece& piece : pieces_) {
         piece.state = State::Attached;
@@ -139,25 +143,87 @@ void Wreck::touch(std::uint64_t other, const Vec3& point, const Vec3& push, doub
     if (follows_ || !(impulse > 0.0) || !std::isfinite(impulse + point.dot(point) + push.dot(push))) {
         return;
     }
+    const auto crash = std::find_if(crashes_.begin(), crashes_.end(), [other](const Crash& c) { return c.last.other == other; });
+    if (crash != crashes_.end()) {
+        crash->last.add(point, push, impulse);
+        return;
+    }
     auto it = std::find_if(touches_.begin(), touches_.end(), [other](const Touch& t) { return t.other == other; });
     if (it == touches_.end()) {
         touches_.push_back({});
         it = std::prev(touches_.end());
         it->other = other;
     }
-    it->impulse += impulse;
-    it->point += point * impulse;
-    it->push += push * impulse;
-    it->seen = true;
+    it->add(point, push, impulse);
+}
+
+void Wreck::crash(std::uint64_t other, const Vec3& point, const Vec3& push, double impulse, double expected) {
+    if (follows_ || !(impulse >= 0.0) || !std::isfinite(impulse + expected + point.dot(point) + push.dot(push))) {
+        return;
+    }
+    auto it = std::find_if(crashes_.begin(), crashes_.end(), [other](const Crash& c) { return c.last.other == other; });
+    if (it == crashes_.end()) {
+        crashes_.push_back({});
+        it = std::prev(crashes_.end());
+        it->last.other = other;
+        const auto touch = std::find_if(touches_.begin(), touches_.end(), [other](const Touch& t) { return t.other == other; });
+        if (touch != touches_.end()) {
+            it->last = *touch;
+            touches_.erase(touch);
+        }
+        it->last.lasted = 0.0;
+        it->expected = expected;
+    }
+    it->last.add(point, push, impulse);
+    // A push too light to count still says where.
+    it->last.point += point * 1e-3;
+    it->last.push += push * 1e-3;
+    it->last.weight += 1e-3;
+}
+
+void Wreck::step_crashes(double dt) {
+    for (std::size_t i = 0; i < crashes_.size();) {
+        Crash& crash = crashes_[i];
+        crash.quiet = crash.last.seen ? 0.0 : crash.quiet + dt;
+        crash.last.seen = false;
+        crash.last.lasted += dt;
+        const auto hurt = [&](double impulse) {
+            Touch part = crash.last;
+            part.impulse = impulse;
+            land(part);
+            crash.last.point = crash.last.push = {};
+            crash.last.weight = 0.0;
+        };
+        if (!crash.counted) {
+            crash.counted = true;
+            hurt(crash.expected);
+            crash.paid = crash.expected;
+        }
+        const bool over = crash.quiet >= kCrashOver;
+        if (over || crash.last.lasted >= kCrashCounts) {
+            const double more = crash.last.impulse - crash.paid;
+            if (more > kHarder) {
+                hurt(more);
+            }
+            crash.paid = std::max(-more, 0.0);
+            crash.last.impulse = crash.last.lasted = 0.0;
+        }
+        if (over) {
+            crash = crashes_.back();
+            crashes_.pop_back();
+        } else {
+            ++i;
+        }
+    }
 }
 
 void Wreck::land(const Touch& touch) {
-    if (touch.impulse < kFaintest) {
+    if (touch.impulse < kFaintest || !(touch.weight > 0.0)) {
         return;
     }
     Impact impact;
     impact.impulse = touch.impulse;
-    impact.point = touch.point * (1.0 / touch.impulse);
+    impact.point = touch.point * (1.0 / touch.weight);
     impact.push = touch.push.normalized();
     if (impact.push.length() < 0.5) {
         impact.push = (-impact.point).normalized();
@@ -239,6 +305,7 @@ void Wreck::step(double dt, const Pose& pose, const Vec3& velocity, double forwa
             ++i;
         }
     }
+    step_crashes(dt);
     for (const Impact& impact : told_) {
         feel(impact);
     }

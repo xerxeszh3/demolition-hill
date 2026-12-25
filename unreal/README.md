@@ -7,7 +7,7 @@ measured against.
 
 | Folder | What it is | State |
 | --- | --- | --- |
-| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, a race's rules, a derby's with its arena and bots, the truck and trailer with the hill's rules and bots, the weather and what it does to the grip, what tyres throw up and leave behind, everything you hear, and what goes over the network, in plain C++, on top of `native/core` | Matches the Godot game (see below) |
+| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, crashes, a race's rules, a derby's with its arena and bots, the truck and trailer with the hill's rules and bots, the weather and what it does to the grip, what tyres throw up and leave behind, everything you hear, and what goes over the network, in plain C++, on top of `native/core` | Drives like the Godot game but for the tyres and springs, and crashes its own way (see below) |
 | `Source/DemolitionHill/DH*` | The Unreal side: cars, the truck and its trailer, track, the county fair round it, flying dirt and tyre tracks, falling snow and rain, sky and light, headlights, camera, menus, sound output, self-test | King of the hill, a race, a figure 8 or a demo derby against seven others, at any time of day and in any weather |
 | `Art` | The cars and their textures (from `Scripts/fit_car.py`), the driver, a wheel and noise from the Godot game, a lump of mud, and a cloudy sky | |
 | `Scripts/fit_car.py` | Turns a downloaded car model into one of ours: size, wheels, panels that come off. All six cars and the truck are ([ASSETS.md](../ASSETS.md)) | Works |
@@ -30,6 +30,19 @@ first two get 2 points and 1. When the host leaves, the game is over.
 arrive. Measured with two copies on one PC, on a line of 90 ms each way with up to 40 ms of jitter and 3 % lost: your
 own car is 0.03 to 0.05 m from where the host has it on average, the others about 0.1 m. When somebody is stopped dead by
 a crash you see it a quarter of a second late, and up to 3 m off.
+
+## Crashes
+
+In the Godot game cars are stiff boxes that bounce off each other. Here what sticks out beyond a rigid core folds
+(`Core/src/crumple.cpp`, `Core/src/crash.cpp`): a wall at 50 km/h takes a car about 75 ms and half a metre of its nose, at
+38 g. A hit from another car, off to one side, swings you round and costs up to 60 % of the grip at that end for most
+of a second. Walls don't shake you, and leaning on somebody leaves no dent. The truck and the trailer don't fold. The
+dents you see come in over the same 75 ms (`UDHBodywork::Fold`).
+
+This follows Jim Smith's work on [his version of the Godot game](https://github.com/benzmac16v/demolition-hill)
+(GPL-3.0-or-later), and so does this: tyres push at the middle of their tread, not at the outer edge, which used to hold
+cars up in turns. The springs are softer and the rear roll bar is stiffer to go with it, so cars lean about 4 degrees per
+g instead of less than one, and slide as they did before.
 
 ## Time of day and weather
 
@@ -118,11 +131,12 @@ It also sends eight cars round together on every surface, on the oval and the fi
 home, that the right one wins, and that wheels throw up mud that lands and dirties the car behind, and that glass cracks and breaks where it's hit. `Tests/test_hill.cpp` parks and tows the
 trailer and has bots play whole rounds on every surface. `Tests/test_derby.cpp` has them fight
 whole derbies on every surface, and checks that each has a winner, that nobody leaves the arena and that few get stuck
-or hide. `Tests/test_sound.cpp` checks what is heard when and how
+or hide. `Tests/test_crash.cpp` drives them into
+walls, the rig and each other, and checks how long that takes, how hard it is and what's left. `Tests/test_sound.cpp` checks what is heard when and how
 loud it comes out; `sound_tests out.wav` also writes half a minute to listen to. `Tests/test_net.cpp` has a host and
 guests play over lines with lag, jitter and loss, and feeds them garbage.
 
-The cars may differ by at most 0.25 m/s, 2 degrees and 1.5 m. Measured: 0.09 m/s, 0.6 degrees and 0.82 m. The test
+For the comparison the port drives on the Godot game's springs and tyres. The cars may differ by at most 0.25 m/s, 2 degrees and 1.5 m. Measured: 0.09 m/s, 0.6 degrees and 0.82 m. The test
 stands a plain rigid body in for the engine, so it says nothing about Unreal's own physics.
 
 After changing the Godot game's handling or track, record again (the command is at the top of the script) and

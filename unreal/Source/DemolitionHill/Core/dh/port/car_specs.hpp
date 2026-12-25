@@ -39,11 +39,16 @@ struct CarSetup {
     double axle_offset = 0.0;
 
     void set_inertia(std::initializer_list<ColliderBox> boxes);
+    // How fast a torque speeds up its spin, in world space: rad/s^2.
+    Vec3 turned_by(const Pose& pose, const Vec3& torque) const;
 };
 constexpr double kBodyFriction = 0.45;
 constexpr double kBodyBounce = 0.08;
 
 // Unknown styles get the sedan.
 CarSetup car_setup(BodyStyle style);
+
+// The same car on the Godot game's springs. Goes with Chassis::on_edges.
+CarSetup godot_setup(BodyStyle style);
 
 }  // namespace dh::port

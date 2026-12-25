@@ -8,6 +8,7 @@
 #include "DHBody.h"
 #include "DHCar.h"
 #include "DHConvert.h"
+#include "DHCrashes.h"
 #include "DHTrack.h"
 
 using dh::port::Vec3;
@@ -20,13 +21,7 @@ namespace
 	// Never so filthy that nobody can tell the deck from the track.
 	constexpr double MostLow = 0.45;
 	constexpr double MostFront = 0.3;
-	// The wedge under the ramp lies this deep: wheels never touch it, but a
-	// car can't drive through the ramp from the side.
-	constexpr double WedgeDepth = 0.12;
-	constexpr double WedgeThick = 0.12;
-	const double RampSlope = FMath::Atan2(trailer::kRampDrop, trailer::kRampLength);
-
-	FQuat RampTurn(double Raise) { return FQuat(FVector::RightVector, -(RampSlope - Raise)); }
+	FQuat RampTurn(double Raise) { return FQuat(FVector::RightVector, -(trailer::kWedgeTip - Raise)); }
 	constexpr int32 BoardCount = 3;
 	constexpr int32 PostCount = 2;
 	const Vec3 Hinge{0.0, trailer::kDeckTop, trailer::kDeckLength * 0.5};
@@ -51,13 +46,12 @@ ADHTrailer::ADHTrailer()
 	Tongue->SetupAttachment(Deck);
 	Headboard = Box(TEXT("Headboard"), trailer::kHeadboardBox);
 	Headboard->SetupAttachment(Deck);
-	const double Long = FMath::Sqrt(FMath::Square(trailer::kRampDrop) + FMath::Square(trailer::kRampLength));
-	RampWedge = Box(TEXT("RampWedge"), {{}, {trailer::kRampWidth - 0.1, WedgeThick, Long}});
+	RampWedge = Box(TEXT("RampWedge"), trailer::kWedgeBox);
 	RampWedge->SetupAttachment(Deck);
 	RampWedge->SetRelativeRotation(RampTurn(0.0));
-	RampWedge->SetRelativeLocation(DHConvert::Position(Hinge) + RampTurn(0.0).RotateVector(FVector(-Long * 0.5, 0.0, -WedgeDepth - WedgeThick * 0.5) * 100.0));
 	// The real one gives way to the ground.
 	RampWedge->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Ignore);
+	RampWedge->SetCollisionResponseToChannel(FDHCrashes::Wall, ECR_Ignore);
 
 	const auto Part = [this](const TCHAR* Name) {
 		UStaticMeshComponent* Component = CreateDefaultSubobject<UStaticMeshComponent>(Name);
@@ -81,12 +75,14 @@ ADHTrailer::ADHTrailer()
 	Hitch->SetRelativeLocation(DHConvert::Position(trailer::kHitch));
 }
 
-void ADHTrailer::Setup(const ADHTrack* Track, const TSharedRef<FDHField>& Race)
+void ADHTrailer::Setup(const ADHTrack* Track, const TSharedRef<FDHField>& Race, const TSharedRef<FDHCrashes>& Among)
 {
 	Oval = Track->Shape();
 	Ground = Oval.ground();
 	Field = Race;
+	Crashes = Among;
 	const dh::port::CarSetup Spec = dh::port::trailer_setup();
+	CrashIndex = Crashes->Add(this, Spec);
 	Chassis = dh::port::Chassis(Spec.params);
 	Chassis.mount_height = Spec.mount_height;
 	Chassis.axle_offset = Spec.axle_offset;
@@ -198,6 +194,7 @@ void ADHTrailer::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		return;
 	}
 	Field->Begin(SimTime);
+	Crashes->Begin(SimTime, DeltaTime);
 	if (Field->bNewRound.exchange(false))
 	{
 		StartRound();
@@ -238,6 +235,8 @@ void ADHTrailer::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	if (!bFollows)
 	{
 		DHBody::Push(Handle, State, Forces);
+		const dh::port::CrashBody& Crash = Crashes->Body(CrashIndex);
+		DHBody::PushAll(Handle, Crash.force, Crash.torque);
 	}
 	Raise = dh::port::move_ramp(Raise, dh::port::ramp_raise_wanted(Oval, State.pose), DeltaTime);
 	if (!Field->bGuest)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 
 #include "dh/port/car_specs.hpp"
@@ -32,6 +33,14 @@ constexpr double kHeadboardHeight = 0.85;
 constexpr double kHeadboardWidth = 0.7;
 constexpr ColliderBox kHeadboardBox{{0.0, kDeckTop + kHeadboardHeight * 0.5, -kDeckLength * 0.5 + 0.06}, {kHeadboardWidth, kHeadboardHeight, 0.12}};
 constexpr Vec3 kHitch{0.0, -0.25, -kDeckLength * 0.5 - kTongueLength};
+// Under the ramp lies something solid, deep enough for the wheels never to
+// touch it, so that a car can't drive through the ramp from the side.
+constexpr double kWedgeDepth = 0.12;
+constexpr double kWedgeThick = 0.12;
+inline const double kWedgeTip = std::atan2(kRampDrop, kRampLength);  // rad, its tail down
+inline const double kWedgeLong = std::hypot(kRampDrop, kRampLength);
+inline const ColliderBox kWedgeBox{Vec3{0.0, kDeckTop, kDeckLength * 0.5} + Vec3{0.0, -kWedgeDepth - kWedgeThick * 0.5, kWedgeLong * 0.5}.rotated({1.0, 0.0, 0.0}, kWedgeTip),
+                                   {kRampWidth - 0.1, kWedgeThick, kWedgeLong}};
 }  // namespace trailer
 constexpr Vec3 kTruckHitch{0.0, -0.25, 3.15};
 constexpr Vec3 kTruckNose{0.0, 0.0, -3.0};  // laps are counted at the front bumper

@@ -19,6 +19,7 @@ class ADHTrack;
 class UBoxComponent;
 class UPhysicsConstraintComponent;
 class UStaticMeshComponent;
+struct FDHCrashes;
 struct FDHField;
 
 /**
@@ -35,7 +36,7 @@ public:
 	ADHTrailer();
 
 	/** Before BeginPlay. */
-	void Setup(const ADHTrack* Track, const TSharedRef<FDHField>& Race);
+	void Setup(const ADHTrack* Track, const TSharedRef<FDHField>& Race, const TSharedRef<FDHCrashes>& Among);
 	/** Once the truck stands in front of it. A guest's only keep out of each other's way: the host pulls. */
 	void Couple(ADHCar* To);
 
@@ -51,6 +52,7 @@ public:
 	int32 Resets() const { return RigResets; }
 
 	// Physics thread.
+	bool CanRead() const { return Handle.IsValid(); }
 	dh::port::TrailerState Now();
 	void Push(const dh::port::Vec3& Force, const dh::port::Vec3& At);
 
@@ -80,6 +82,8 @@ private:
 	TObjectPtr<ADHCar> Truck;
 
 	TSharedPtr<FDHField> Field;
+	TSharedPtr<FDHCrashes> Crashes;
+	int32 CrashIndex = 0;
 	FBodyInstanceAsyncPhysicsTickHandle Handle;
 	dh::port::Grime Grime;
 	dh::port::Grime GrimeShown;

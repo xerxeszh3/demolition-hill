@@ -30,6 +30,7 @@
 #include "DHBodywork.h"
 #include "DHCar.h"
 #include "DHConvert.h"
+#include "DHCrashes.h"
 #include "DHFair.h"
 #include "DHHud.h"
 #include "DHMenu.h"
@@ -186,8 +187,9 @@ void ADHGameMode::SpawnRig(const ADHTrack* Track)
 	Field->Trailer = Trailer;
 	Truck->SetupTruck(Track);
 	Truck->Join(Field.ToSharedRef(), INDEX_NONE);
+	Truck->Meet(Crashes.ToSharedRef());
 	Truck->bHeadlights = bHeadlights;
-	Trailer->Setup(Track, Field.ToSharedRef());
+	Trailer->Setup(Track, Field.ToSharedRef(), Crashes.ToSharedRef());
 	Truck->FinishSpawning(TruckAt);
 	Trailer->FinishSpawning(TrailerAt);
 	Trailer->Couple(Truck);
@@ -200,6 +202,7 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 	const bool bDerby = Game == EDHGame::Derby;
 	const bool bTogether = Bots > 0 || bHill || bDerby || RaceLaps > 0;
 	Field = MakeShared<FDHField>();
+	Crashes = MakeShared<FDHCrashes>(Track);
 	Field->Laps = RaceLaps;
 	Field->bDerby = bDerby;
 	Field->Frailty = bDerby ? dh::port::DerbyRound::frailty(Track->Shape()) : 1.0;
@@ -255,6 +258,7 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 			New->Setup(Track, bBot ? Dice.RandRange(0, int32(dh::port::BodyStyle::Count) - 1) : Style, bBot ? EDHDriver::Racer : Driving);
 		}
 		Field->Actors[i] = New;
+		New->Meet(Crashes.ToSharedRef());
 		New->bHeadlights = bHeadlights;
 		New->bOwnView = i == Me && !Session->bInMenu;
 		if (bTogether)
@@ -684,8 +688,8 @@ void ADHGameMode::RunDerbyTest()
 	{
 		const dh::port::DerbyRound::Car& Its = Now.cars()[Who];
 		const FDHCarStatus Is = Cars[Who]->Status();
-		Rounds += FString::Printf(TEXT("  %s: %.0f s, %d hits, engine %.0f%%, lost %d pieces, tipped back or freed %d times%s\n"),
-			*Cars[Who]->Title, Its.lasted, Its.hits, Is.Engine * 100.0, Cars[Who]->Bodywork().PiecesLost(), Is.Resets, Its.idle ? TEXT(", out for hiding") : TEXT(""));
+		Rounds += FString::Printf(TEXT("  %s: %.0f s, %d hits, engine %.0f%%, lost %d pieces, tipped back or freed %d times, shaken %.0f%% at most%s\n"),
+			*Cars[Who]->Title, Its.lasted, Its.hits, Is.Engine * 100.0, Cars[Who]->Bodywork().PiecesLost(), Is.Resets, Cars[Who]->WorstShake() * 100.0, Its.idle ? TEXT(", out for hiding") : TEXT(""));
 	}
 	if (++RoundsDone < TestLaps)
 	{
@@ -858,7 +862,7 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 			double Nose, Tail;  // N s
 			bool bFix;
 		};
-		const FMoment Script[] = {{0.12f, TEXT("crash.png"), 0.0, 0.0, false}, {1.0f, TEXT("crash2.png"), 0.0, 0.0, false},
+		const FMoment Script[] = {{0.0f, TEXT("folds.png"), 0.0, 0.0, false}, {0.04f, TEXT("folds2.png"), 0.0, 0.0, false}, {0.12f, TEXT("crash.png"), 0.0, 0.0, false}, {1.0f, TEXT("crash2.png"), 0.0, 0.0, false},
 			{1.2f, nullptr, 20000.0, 0.0, false}, {2.4f, TEXT("hanging.png"), 0.0, 0.0, false},
 			{2.6f, nullptr, 40000.0, 40000.0, false}, {2.85f, TEXT("flying.png"), 0.0, 0.0, false},
 			{3.2f, nullptr, 40000.0, 0.0, false}, {3.5f, nullptr, 40000.0, 0.0, false}, {3.8f, nullptr, 40000.0, 0.0, false},
@@ -866,9 +870,9 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 		if (Crashed > 0.0f || Now.Engine < 0.97)
 		{
 			Crashed += DeltaSeconds;
-			if (Crashes < UE_ARRAY_COUNT(Script) && Crashed > Script[Crashes].At)
+			if (ScriptStep < UE_ARRAY_COUNT(Script) && Crashed > Script[ScriptStep].At)
 			{
-				const FMoment& Moment = Script[Crashes++];
+				const FMoment& Moment = Script[ScriptStep++];
 				if (Moment.Picture)
 				{
 					TakePicture(Moment.Picture);
@@ -900,7 +904,7 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 	for (const ADHCar* Each : Cars)
 	{
 		const UDHBodywork& Its = Each->Bodywork();
-		Report += FString::Printf(TEXT("  knocks %d, hardest %.0f N s, engine %.0f%%, lost %d pieces and %d windows\n"), Its.Hits(), Its.HardestHit(), Its.State().health(dh::damage::kEngine), Its.PiecesLost(), Its.PanesLost());
+		Report += FString::Printf(TEXT("  knocks %d, hardest %.0f N s and %.0f g, shaken %.0f%%, engine %.0f%%, lost %d pieces and %d windows\n"), Its.Hits(), Its.HardestHit(), Each->WorstCrash(), Each->WorstShake() * 100.0, Its.State().health(dh::damage::kEngine), Its.PiecesLost(), Its.PanesLost());
 	}
 	Finish(Report + Rounds);
 }

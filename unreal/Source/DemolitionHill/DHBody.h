@@ -31,6 +31,8 @@ namespace DHBody
 	dh::port::BodyState Read(FBodyInstanceAsyncPhysicsTickHandle& Handle);
 	void Push(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::BodyState& State, const dh::port::Vec3& Force, const dh::port::Vec3& At);
 	void Push(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::BodyState& State, const dh::port::ChassisForces& Forces);
+	/** Torque: about the centre of mass. */
+	void PushAll(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::Vec3& Force, const dh::port::Vec3& Torque);
 	/** Has it there, moving like that. */
 	void Put(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::BodyState& State);
 	/** Puts it there, standing still. */
