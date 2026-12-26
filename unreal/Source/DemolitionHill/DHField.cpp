@@ -57,14 +57,14 @@ void FDHField::Begin(double SimTime)
 	}
 }
 
-void FDHField::Report(int32 Body, const dh::port::BodyState& State, const dh::vehicle::DriverInput& Input, uint8 Resets)
+void FDHField::Report(int32 Body, const dh::port::BodyState& State, const dh::vehicle::DriverInput& Input, bool bHorn, uint8 Resets)
 {
 	if (bShared && Tick % dh::port::kTicksPerSnapshot == 0)
 	{
 		const size_t Count = size_t(Actors.Num() + (Trailer ? 2 : 0));
 		Taking.Bodies.resize(Count);
 		Taking.Resets.resize(Count);
-		Taking.Bodies[size_t(Body)] = {State, Input};
+		Taking.Bodies[size_t(Body)] = {State, Input, bHorn};
 		Taking.Resets[size_t(Body)] = Resets;
 	}
 }

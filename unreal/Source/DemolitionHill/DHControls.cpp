@@ -2,8 +2,13 @@
 #include "DHControls.h"
 
 #include "GameFramework/PlayerController.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
+#include "DHGamepad.h"
 #include "DHSettings.h"
+
+using dh::port::PadKind;
 
 namespace
 {
@@ -30,6 +35,9 @@ namespace
 			{TEXT("ShiftDown"), TEXT("Shift down"), TEXT("Below first are neutral and reverse."), EKeys::Q, FKey(), EKeys::Gamepad_LeftShoulder},
 			{TEXT("Gearbox"), TEXT("Change gearbox"), TEXT("From automatic to manual and back, while you drive."), EKeys::G, FKey(), EKeys::Gamepad_DPad_Up},
 			{TEXT("Reset"), TEXT("Back on the track"), TEXT(""), EKeys::R, FKey(), EKeys::Gamepad_FaceButton_Top},
+			{TEXT("Horn"), TEXT("Horn"), TEXT("For as long as you hold it. Everybody hears it."), EKeys::H, FKey(), EKeys::Gamepad_FaceButton_Left},
+			{TEXT("View"), TEXT("Change view"), TEXT("From behind the car to the driver's seat and back. The right stick looks around in both."), EKeys::V, FKey(), EKeys::Gamepad_RightThumbstick},
+			{TEXT("LookBack"), TEXT("Look back"), TEXT("For as long as you hold it."), EKeys::C, FKey(), EKeys::Gamepad_FaceButton_Right},
 		};
 		return All[FMath::Clamp(int32(What), 0, kActions - 1)];
 	}
@@ -66,13 +74,47 @@ namespace
 		static bool bPad = UDHUserSettings::OnDeck();
 		return bPad;
 	}
+
+	/** Whose names the gamepad's buttons go by: the last one's that was used, or the one that's plugged in. */
+	PadKind& Brand()
+	{
+		static PadKind Its = FParse::Param(FCommandLine::Get(), TEXT("playstation")) ? PadKind::DualShock4 : PadKind::None;
+		static bool bKnown = Its != PadKind::None || UDHUserSettings::Testing();
+		if (!bKnown && DHGamepad::Attached() != PadKind::None)
+		{
+			bKnown = true;
+			Its = DHGamepad::Attached();
+		}
+		return Its;
+	}
+	void Handled(bool bPad, bool bKey)
+	{
+		if (bPad)
+		{
+			LastOnPad() = true;
+			const PadKind Now = DHGamepad::InUse();
+			if (Now != Brand() && !UDHUserSettings::Testing())
+			{
+				Brand() = Now;
+			}
+		}
+		else if (bKey)
+		{
+			LastOnPad() = false;
+		}
+	}
+	bool PlayStation() { return !UDHUserSettings::OnDeck() && Brand() != PadKind::None; }
 }
 
 const TCHAR* DHControls::Title(EDHAction What) { return Of(What).Title; }
 const TCHAR* DHControls::Note(EDHAction What) { return Of(What).Note; }
 bool DHControls::OnGamepad() { return LastOnPad(); }
-const TCHAR* DHControls::BreakButton() { return UDHUserSettings::OnDeck() ? TEXT("View button") : TEXT("Back"); }
-const TCHAR* DHControls::StartButton() { return UDHUserSettings::OnDeck() ? TEXT("Menu button") : TEXT("Start"); }
+void DHControls::Used(const FKey& Key) { Handled(Key.IsGamepadKey(), true); }
+const TCHAR* DHControls::BreakButton()
+{
+	return UDHUserSettings::OnDeck() ? TEXT("View button") : !PlayStation() ? TEXT("Back") : Brand() == PadKind::DualSense ? TEXT("Create") : TEXT("Share");
+}
+const TCHAR* DHControls::StartButton() { return UDHUserSettings::OnDeck() ? TEXT("Menu button") : PlayStation() ? TEXT("Options") : TEXT("Start"); }
 
 TArray<FDHBinding> DHControls::Defaults()
 {
@@ -100,22 +142,37 @@ bool DHControls::Allowed(const FKey& Key)
 void DHControls::Clean(TArray<FDHBinding>& Bindings)
 {
 	TArray<FDHBinding> All = Defaults();
+	// What the player chose comes first: something new that wants one of those keys goes without.
+	TSet<FKey> Taken;
+	const auto Fits = [](const FKey& Key, bool bPad) { return Allowed(Key) && Key.IsGamepadKey() == bPad; };
+	for (const FDHBinding& Saved : Bindings)
+	{
+		if (All.ContainsByPredicate([&Saved](const FDHBinding& Any) { return Any.Action == Saved.Action; }))
+		{
+			Taken.Append({Saved.Key, Saved.Other, Saved.Pad});
+		}
+	}
+	const auto Free = [&Taken](FKey& Key) { Key = Taken.Contains(Key) ? FKey() : Key; };
 	for (FDHBinding& Each : All)
 	{
 		const FDHBinding* Saved = Bindings.FindByPredicate([&Each](const FDHBinding& Any) { return Any.Action == Each.Action; });
-		if (!Saved)
-		{
-			continue;
-		}
-		const auto Fits = [](const FKey& Key, bool bPad) { return Allowed(Key) && Key.IsGamepadKey() == bPad; };
-		if (Fits(Saved->Key, false))
+		if (Saved && Fits(Saved->Key, false))
 		{
 			Each.Key = Saved->Key;
 			Each.Other = Fits(Saved->Other, false) ? Saved->Other : FKey();
 		}
-		if (Fits(Saved->Pad, true))
+		else
+		{
+			Free(Each.Key);
+			Free(Each.Other);
+		}
+		if (Saved && Fits(Saved->Pad, true))
 		{
 			Each.Pad = Saved->Pad;
+		}
+		else
+		{
+			Free(Each.Pad);
 		}
 	}
 	// One key for two things is a file somebody edited.
@@ -181,9 +238,9 @@ EDHAction DHControls::Bind(TArray<FDHBinding>& Bindings, EDHAction What, const F
 double DHControls::Pull(const APlayerController& Player, EDHAction What)
 {
 	const FDHBinding& Its = Bound(What);
-	if (Player.IsInputKeyDown(Its.Key) || (Its.Other.IsValid() && Player.IsInputKeyDown(Its.Other)))
+	if ((Its.Key.IsValid() && Player.IsInputKeyDown(Its.Key)) || (Its.Other.IsValid() && Player.IsInputKeyDown(Its.Other)))
 	{
-		LastOnPad() = false;
+		Handled(false, true);
 		return 1.0;
 	}
 	double Far = 0.0;
@@ -192,21 +249,36 @@ double DHControls::Pull(const APlayerController& Player, EDHAction What)
 		const double At = Player.GetInputAnalogKeyState(Axis->Axis) * Axis->Way;
 		Far = At > Axis->DeadZone ? FMath::Min(At, 1.0) : 0.0;
 	}
-	else
+	else if (Its.Pad.IsValid())
 	{
 		Far = Player.IsInputKeyDown(Its.Pad) ? 1.0 : 0.0;
 	}
-	LastOnPad() |= Far > 0.0;
+	Handled(Far > 0.0, false);
 	return Far;
 }
 
 bool DHControls::Tapped(const APlayerController& Player, EDHAction What)
 {
 	const FDHBinding& Its = Bound(What);
-	const bool bPad = Player.WasInputKeyJustPressed(Its.Pad);
-	const bool bKey = Player.WasInputKeyJustPressed(Its.Key) || (Its.Other.IsValid() && Player.WasInputKeyJustPressed(Its.Other));
-	LastOnPad() = bPad || (LastOnPad() && !bKey);
+	const auto Just = [&Player](const FKey& Key) { return Key.IsValid() && Player.WasInputKeyJustPressed(Key); };
+	const bool bPad = Just(Its.Pad);
+	const bool bKey = Just(Its.Key) || Just(Its.Other);
+	Handled(bPad, bKey);
 	return bPad || bKey;
+}
+
+double DHControls::Look(const APlayerController& Player)
+{
+	for (const FDHBinding& Each : UDHUserSettings::Get()->Bindings)
+	{
+		const FAxis* Axis = AxisOf(Each.Pad);
+		if (Axis && (Axis->Axis == EKeys::Gamepad_RightX || Axis->Axis == EKeys::Gamepad_RightY))
+		{
+			return 0.0;
+		}
+	}
+	const FVector2D Stick(Player.GetInputAnalogKeyState(EKeys::Gamepad_RightX), Player.GetInputAnalogKeyState(EKeys::Gamepad_RightY));
+	return FMath::RadiansToDegrees(FMath::Atan2(Stick.X, Stick.Y)) * FMath::SmoothStep(0.25, 0.7, Stick.Size());
 }
 
 FString DHControls::Name(const FKey& Key)
@@ -225,7 +297,16 @@ FString DHControls::Name(const FKey& Key)
 		{EKeys::Gamepad_LeftShoulder, TEXT("L1")}, {EKeys::Gamepad_RightShoulder, TEXT("R1")}, {EKeys::Gamepad_LeftTrigger, TEXT("L2")}, {EKeys::Gamepad_RightTrigger, TEXT("R2")},
 		{EKeys::Gamepad_LeftThumbstick, TEXT("L3")}, {EKeys::Gamepad_RightThumbstick, TEXT("R3")},
 	};
-	const TCHAR* const* Its = UDHUserSettings::OnDeck() ? Deck.Find(Key) : nullptr;
+	// And as people say them on a PlayStation; its shoulders and sticks are the Deck's.
+	static const TMap<FKey, const TCHAR*> Shapes = {
+		{EKeys::Gamepad_FaceButton_Bottom, TEXT("Cross")}, {EKeys::Gamepad_FaceButton_Right, TEXT("Circle")}, {EKeys::Gamepad_FaceButton_Left, TEXT("Square")}, {EKeys::Gamepad_FaceButton_Top, TEXT("Triangle")},
+	};
+	if (!Key.IsValid())
+	{
+		return TEXT("none");
+	}
+	const bool bShapes = PlayStation();
+	const TCHAR* const* Its = bShapes && Shapes.Contains(Key) ? Shapes.Find(Key) : bShapes || UDHUserSettings::OnDeck() ? Deck.Find(Key) : nullptr;
 	const TCHAR* const* Ours = Its ? Its : Short.Find(Key);
 	return Ours ? FString(*Ours) : Key.GetDisplayName(false).ToString();
 }
@@ -249,9 +330,9 @@ FString DHControls::Summary()
 		// "Left stick" will do for "Left stick left and left stick right".
 		const FString Both = Left.EndsWith(TEXT(" left")) ? Left.LeftChop(5) : FString();
 		const FString Steer = !Both.IsEmpty() && Right == Both + TEXT(" right") ? Both : Left + TEXT(" and ") + (Right.Len() > 1 ? Right.ToLower() : Right);
-		return FString::Printf(TEXT("%s throttle, %s brake, %s to steer, %s handbrake, %s and %s to shift, %s back on the track, %s for a break."),
+		return FString::Printf(TEXT("%s throttle, %s brake, %s to steer, %s handbrake, %s and %s to shift, %s back on the track, %s horn, %s changes the view, %s for a break."),
 			*Key(EDHAction::Throttle), *Key(EDHAction::Brake), *Steer, *Key(EDHAction::Handbrake),
-			*Key(EDHAction::ShiftUp), *Key(EDHAction::ShiftDown), *Key(EDHAction::Reset), bPad ? BreakButton() : TEXT("Esc"));
+			*Key(EDHAction::ShiftUp), *Key(EDHAction::ShiftDown), *Key(EDHAction::Reset), *Key(EDHAction::Horn), *Key(EDHAction::View), bPad ? BreakButton() : TEXT("Esc"));
 	};
 	return UDHUserSettings::OnDeck() ? All(true) : All(false) + TEXT("\nGamepad: ") + All(true);
 }

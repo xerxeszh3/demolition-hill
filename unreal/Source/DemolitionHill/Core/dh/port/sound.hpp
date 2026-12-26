@@ -38,6 +38,13 @@ private:
 constexpr const char* kRain = "rain";
 Clip rain_noise();
 
+// Car horns, likewise: a second each of what goes on for as long as it's pressed.
+// There's no recording of these either; add them all to the bank.
+enum class Horn : int { None, Meep, Pair, Deep, Truck, Count };
+Horn horn_of(BodyStyle style);
+std::string horn_name(Horn which);
+Clip horn_noise(Horn which);
+
 // The same seed always gives the same engine.
 EngineMake engine_for(BodyStyle style, std::uint32_t seed);
 EngineMake truck_engine(std::uint32_t seed);
@@ -62,6 +69,7 @@ struct CarNoise {
     int pieces_off = 0;          // since the last frame
     std::vector<Vec3> glass;     // where a window cracked or broke since then, car space
     bool dragging = false;       // something hangs down to the ground
+    Horn horn = Horn::None;      // while somebody leans on it
 };
 
 struct RoundNoise {
@@ -106,6 +114,8 @@ private:
         double scraping = 0.0;
         double since_hit = 1e9;
         double last_hit = 0.0;
+        Horn horn = Horn::None;  // the last one that was heard
+        double horn_db = -80.0;
     };
     struct Shot {
         std::uint32_t id = 0;

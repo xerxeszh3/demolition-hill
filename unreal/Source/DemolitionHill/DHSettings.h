@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameUserSettings.h"
 #include "InputCoreTypes.h"
+#include "Scalability.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 
 #include "dh/port/career.hpp"
@@ -95,6 +96,15 @@ struct FDHBinding
 	FKey Pad;
 };
 
+/** What makes a whole picture of the pixels that are drawn. */
+enum class EDHUpscaler : int32
+{
+	Tsr,  // Unreal's best
+	Fsr,  // AMD's, where the card can
+	Taa,  // plain and quick
+	Count
+};
+
 /** Everything the player sets, kept in GameUserSettings.ini with Unreal's own. */
 UCLASS(config = GameUserSettings, configdonotcheckdefaults)
 class UDHUserSettings : public UGameUserSettings
@@ -122,6 +132,16 @@ public:
 	int32 Quality() const;
 	void SetQuality(int32 Level);
 	void SetResolution(int32 Percent);
+	/** Each quality by itself. */
+	Scalability::FQualityLevels& Levels() { return ScalabilityQuality; }
+	/** The one that's at work, which isn't FSR where there's none. */
+	EDHUpscaler UpscalerNow() const;
+	/** Whether the card can trace rays. */
+	static bool HasRays();
+	/** Whose way of cutting the delay this card knows: "Anti-Lag 2", "Reflex" or nothing. */
+	static FString DelayCutter();
+	/** Reflex can keep the card's clocks up as well. */
+	static bool HasBoost();
 
 	// 0..1
 	UPROPERTY(config)
@@ -134,10 +154,30 @@ public:
 	float Effects;
 	UPROPERTY(config)
 	float Crowd;
+	/** How strongly the gamepad shakes. */
+	UPROPERTY(config)
+	float Rumble;
+
+	UPROPERTY(config)
+	int32 Upscaler;  // EDHUpscaler
+	UPROPERTY(config)
+	float Sharpness;  // 0..1, on top of it
+	UPROPERTY(config)
+	int32 LessDelay;  // 0 no, 1 yes, 2 with boost
+	UPROPERTY(config)
+	bool bRays;  // light and reflections, by the card's own ray tracing
+	UPROPERTY(config)
+	bool bMotionBlur;
+	/** How many frames a second, in the corner. */
+	UPROPERTY(config)
+	bool bCount;
 
 	/** The player shifts, instead of the automatic. */
 	UPROPERTY(config)
 	bool bManual;
+	/** Seen from the driver's seat, not from behind. */
+	UPROPERTY(config)
+	bool bInside;
 	/** The picture has been set up for a Steam Deck; from then on it's the player's. */
 	UPROPERTY(config)
 	bool bDeckReady = false;

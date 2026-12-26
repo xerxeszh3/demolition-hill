@@ -367,7 +367,7 @@ void SDHMenu::Select(int32 Row)
 	Selected = Row;
 	if (Page.Rows.IsValidIndex(Row))
 	{
-		Note->SetText(FText::FromString(bSpelling ? FString(TEXT("A types it, X takes the last one away, Y is a space, B when you're done.")) : Page.Rows[Row].Note));
+		Note->SetText(FText::FromString(bSpelling ? FString::Printf(TEXT("%s types it, %s takes the last one away, %s is a space, %s when you're done."), *DHControls::Name(EKeys::Gamepad_FaceButton_Bottom), *DHControls::Name(EKeys::Gamepad_FaceButton_Left), *DHControls::Name(EKeys::Gamepad_FaceButton_Top), *DHControls::Name(EKeys::Gamepad_FaceButton_Right)) : Page.Rows[Row].Note));
 		if (Page.Rows[Row].Look)
 		{
 			const TFunction<void()> Look = Page.Rows[Row].Look;
@@ -527,6 +527,7 @@ FReply SDHMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 	const FKey Key = Event.GetKey();
 	const auto Is = [&Key](std::initializer_list<FKey> Any) { return std::find(Any.begin(), Any.end(), Key) != Any.end(); };
 	const int32 Count = Page.Rows.Num();
+	DHControls::Used(Key);
 	if (Listening())
 	{
 		if (Event.IsRepeat())

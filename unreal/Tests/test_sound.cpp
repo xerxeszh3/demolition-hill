@@ -53,6 +53,9 @@ std::shared_ptr<SoundBank> load_bank() {
         bank->add(name, std::move(clip));
     }
     bank->add(kRain, rain_noise());
+    for (int i = 1; i < static_cast<int>(Horn::Count); ++i) {
+        bank->add(horn_name(static_cast<Horn>(i)), horn_noise(static_cast<Horn>(i)));
+    }
     {
     }
     return bank;
@@ -378,6 +381,66 @@ void test_rain(const std::shared_ptr<SoundBank>& bank) {
     check(wet > dry + 3.0 && wet < -16.0, "tyres don't hiss in the wet");
 }
 
+void test_horns(const std::shared_ptr<SoundBank>& bank) {
+    for (int i = 1; i < static_cast<int>(Horn::Count); ++i) {
+        const std::vector<float>& noise = bank->find(horn_name(static_cast<Horn>(i)))->samples;
+        double sum = 0.0, most = 0.0, change = 0.0;
+        for (std::size_t k = 0; k < noise.size(); ++k) {
+            sum += static_cast<double>(noise[k]) * noise[k];
+            most = std::max(most, static_cast<double>(std::abs(noise[k])));
+            change = std::max(change, static_cast<double>(std::abs(noise[k] - noise[k == 0 ? noise.size() - 1 : k - 1])));
+        }
+        const double level = 10.0 * std::log10(sum / static_cast<double>(noise.size()));
+        std::printf("horn %d: %.1f dB, %.2f at most\n", i, level, most);
+        check(most < 0.9 && level > -14.0 && level < -5.0, "a horn is too soft or too loud");
+        check(std::abs(noise.front() - noise.back()) < change, "there's a click where a horn starts over");
+    }
+    // Pressed for half a second: there at once, over at once, and it doesn't drown the rest.
+    Studio at(bank, engines(2));
+    RoundNoise round;
+    std::vector<CarNoise> cars{car_at({0.0, -1.5, -7.0}, true), car_at({0.0, -1.5, -60.0}, false)};
+    MixCue last;
+    const auto run = [&](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            last = at.frame(cars, round);
+        }
+    };
+    const auto sounding = [&] {
+        return std::count_if(last.voices.begin(), last.voices.end(), [&at](const VoiceCue& voice) { return voice.clip == at.bank->find(horn_name(Horn::Pair)); });
+    };
+    run(1);
+    check(sounding() == 0, "nobody honks by themselves");
+    cars[0].horn = Horn::Pair;
+    run(3);
+    check(sounding() == 1, "the horn's there at once");
+    cars[1].horn = Horn::Pair;
+    run(3);
+    check(sounding() == 2, "somebody else's is heard from 60 m off");
+    cars[0].horn = cars[1].horn = Horn::None;
+    run(12);
+    check(sounding() == 0, "and it stops when it's let go");
+    check(horn_of(BodyStyle::Hatch) == Horn::Meep && horn_of(BodyStyle::Muscle) == Horn::Deep && horn_of(BodyStyle::Sedan) == Horn::Pair, "who has which");
+}
+
+// In the driver's seat: one's own car as loud as ever, everybody else's behind glass.
+void test_inside(const std::shared_ptr<SoundBank>& bank) {
+    const auto level = [&](bool inside, bool own) {
+        Studio at(bank, engines(1));
+        at.volumes.crowd = 0.0;
+        at.ear.at = inside || !own ? Vec3{-0.37, 0.4, 0.2} : Vec3{0.0, 2.4, 7.5};
+        at.ear.inside = inside;
+        std::vector<CarNoise> cars{car_at(own ? Vec3{} : Vec3{4.0, 0.0, -9.0}, own)};
+        for (int i = 0; i < 60 * 3; ++i) {
+            at.frame(cars);
+        }
+        return at.level(1.5);
+    };
+    const double own_out = level(false, true), own_in = level(true, true), other_out = level(false, false), other_in = level(true, false);
+    std::printf("your engine from behind %.1f dB, from the seat %.1f; somebody else's %.1f there without a car round it, %.1f with\n", own_out, own_in, other_out, other_in);
+    check(std::abs(own_out - own_in) < 4.0, "your own engine is much louder or softer from the seat");
+    check(other_in < other_out - 2.5 && other_in > other_out - 12.0, "the others aren't outside");
+}
+
 void test_hearing() {
     const Ear ear;
     const Reach reach;
@@ -512,6 +575,8 @@ int main(int argc, char** argv) {
     test_hearing();
     test_contacts(bank);
     test_rain(bank);
+    test_horns(bank);
+    test_inside(bank);
     test_crowd(bank);
     test_mix(bank);
     test_crash(bank, argc > 1 ? argv[1] : nullptr);

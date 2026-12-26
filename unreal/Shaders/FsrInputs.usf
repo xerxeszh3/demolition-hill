@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The picture, its depth and how everything in it moves, the way FSR wants
+// them: starting in the corner, and movement as the way back to where it was,
+// in shares of the picture.
+#include "/Engine/Public/Platform.ush"
+#include "/Engine/Private/Common.ush"
+
+Texture2D ColorTexture;
+Texture2D<float> DepthTexture;
+Texture2D<ENCODED_VELOCITY_TYPE> VelocityTexture;
+int2 ColorFrom;
+int2 DepthFrom;
+int2 VelocityFrom;
+uint2 Size;
+RWTexture2D<float4> ColorOut;
+RWTexture2D<float> DepthOut;
+RWTexture2D<float2> MotionOut;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainCS(uint2 Pixel : SV_DispatchThreadID)
+{
+	if (any(Pixel >= Size))
+	{
+		return;
+	}
+	const float Depth = DepthTexture[DepthFrom + Pixel];
+	const ENCODED_VELOCITY_TYPE Encoded = VelocityTexture[VelocityFrom + Pixel];
+	float2 Moved;
+	if (Encoded.x > 0.0)
+	{
+		Moved = DecodeVelocityFromTexture(Encoded).xy;
+	}
+	else
+	{
+		// Nothing says so, so it stands still, and it's only we who move.
+		const float2 Uv = (float2(Pixel) + 0.5) / float2(Size);
+		const float2 Here = Uv * float2(2.0, -2.0) + float2(-1.0, 1.0);
+		const float4 Before = mul(float4(Here, Depth, 1.0), View.ClipToPrevClip);
+		Moved = Here - Before.xy / Before.w;
+	}
+	ColorOut[Pixel] = float4(ColorTexture[ColorFrom + Pixel].rgb, 1.0);
+	DepthOut[Pixel] = Depth;
+	MotionOut[Pixel] = Moved * float2(-0.5, 0.5);
+}

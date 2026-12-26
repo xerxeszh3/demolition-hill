@@ -14,6 +14,7 @@
 #include "dh/port/conditions.hpp"
 #include "dh/port/crash.hpp"
 #include "dh/port/driving_aids.hpp"
+#include "dh/port/gamepads.hpp"
 #include "dh/port/gear_lever.hpp"
 #include "dh/port/hill.hpp"
 #include "dh/port/line_driver.hpp"
@@ -115,7 +116,7 @@ struct FDHField
 	/** Truck and trailer come after the cars. */
 	int32 TruckBody() const { return Actors.Num(); }
 	/** Physics thread: for the others to see. */
-	void Report(int32 Body, const dh::port::BodyState& State, const dh::vehicle::DriverInput& Input, uint8 Resets);
+	void Report(int32 Body, const dh::port::BodyState& State, const dh::vehicle::DriverInput& Input, bool bHorn, uint8 Resets);
 	/** Physics thread: true if it goes where the host has it. */
 	bool Follows(int32 Body, dh::port::BodyNow& At) const;
 
@@ -213,6 +214,8 @@ public:
 	/** What there is to hear of it since the last time it was asked. */
 	dh::port::CarNoise TakeNoise();
 	int32 Style() const { return Style_; }
+	/** Seen from the driver's seat. */
+	bool Inside() const { return bIsInside; }
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -224,7 +227,10 @@ public:
 	double WorstShake() const { return MostShaken; }
 	// Playing over the network.
 	/** What a player elsewhere does with it. */
-	void Steer(const dh::vehicle::DriverInput& Input);
+	void Steer(const dh::vehicle::DriverInput& Input, bool bHorn = false);
+	/** Whoever drives it leans on the horn. */
+	bool Honks() const { return bHorn; }
+	void Honk(bool bNow) { bHorn = bNow; }
 	/** What's done with it here, before any driving aids. */
 	dh::vehicle::DriverInput Steering() const;
 	/** A guest's: how often it wanted to be put back on the track. */
@@ -297,6 +303,10 @@ private:
 	/** The driver goes along with what the car does. */
 	void Sway(float DeltaSeconds);
 	void MoveCamera(float DeltaSeconds);
+	/** To the driver's seat and back. */
+	void ClimbIn(bool bIn);
+	/** What the gamepad shakes with. */
+	void Buzz(float DeltaSeconds);
 	void AddHeadlights();
 	/** What's left of them. */
 	void Shine(const dh::port::Headlamps& Left);
@@ -339,6 +349,12 @@ private:
 
 	FBodyInstanceAsyncPhysicsTickHandle Handle;
 	FVector Heading = FVector::ForwardVector;
+	FVector Chase = FVector::ZeroVector;  // where the camera behind it is, if nobody looks around
+	double Looking = 0.0;                 // degrees, clockwise
+	bool bIsInside = false;
+	double Jolt = 0.0;  // N s, the hardest knock since the last frame
+	dh::port::PadRumble Shaking;
+	uint64 HeavyMotor = 0, LightMotor = 0;
 	bool bDown[int32(EDHAction::Count)] = {};
 	EDHDriver Who = EDHDriver::Player;
 	TSharedPtr<FDHField> Field;
@@ -372,6 +388,7 @@ private:
 	// Handed between the threads.
 	std::atomic<bool> bWantsReset{false};
 	std::atomic<bool> bManual{false};
+	std::atomic<bool> bHorn{false};
 	std::atomic<int32> Shifts{0};  // up, less down
 	std::atomic<double> HardestPull{0.0};
 	std::atomic<double> MostShaken{0.0};

@@ -230,7 +230,7 @@ void ADHGameMode::RunHost()
 		}
 		It.Number = News.number;
 		It.HeardAt = Now;
-		Cars[Index]->Steer(News.input);
+		Cars[Index]->Steer(News.input, News.horn);
 		if (News.resets != It.Resets && Now - It.ResetAt > ResetRest)
 		{
 			It.Resets = News.resets;
@@ -429,6 +429,7 @@ void ADHGameMode::RunGuest()
 		News.round = Round.number;
 		News.number = ++InputNumber;
 		News.input = Car->Steering();
+		News.horn = Car->Honks();
 		News.resets = Car->ResetsWanted();
 		Trip.sent(News.number, Now);
 		Guest.steer(dh::port::encode_input(News), Now);

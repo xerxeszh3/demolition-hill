@@ -32,6 +32,8 @@ private:
 	void Announce(const FString& Text, const FLinearColor& Color, float Down, float Scale);
 	/** The rev counter, and beside it what there's to say about the gears. */
 	void DrawDial(const FDHCarStatus& Now);
+	/** Frames a second, if the player wants to know. */
+	void DrawCount();
 	void DrawHill(const ADHCar& Car, const ADHGameMode& Mode);
 	void DrawOthers(const ADHCar& Car, const ADHGameMode& Mode);
 	/** Who's still running, how long until you must have hit somebody, and in the end how everybody did. */
@@ -46,6 +48,9 @@ private:
 	TObjectPtr<UTexture2D> Needle;
 	double Swung = 0.0;  // rpm the needle has got to
 	double DrawnAt = 0.0;
+	int32 Counted = 0;  // frames, since CountedFrom
+	double CountedFrom = 0.0;
+	double Rate = 0.0;
 	FString Notice;
 	double NoticeTill = 0.0;
 	bool bBadNews = false;

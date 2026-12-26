@@ -97,6 +97,22 @@ void UDHDriver::Sit(int32 Person, const dh::port::Seat& Seat)
 	Wisp->SetMaterial(0, Smoke);
 }
 
+FRotator UDHDriver::Nodding() const { return DHConvert::Rotation(Sway.pose()).Rotator(); }
+
+FVector UDHDriver::Eyes() const
+{
+	return GetRelativeTransform().TransformPosition(Neck + Nodding().RotateVector(FVector(9.0, 0.0, 12.5)));
+}
+
+void UDHDriver::LookThrough(bool bOn)
+{
+	if (Head)
+	{
+		Head->bCastHiddenShadow = true;
+		Head->SetHiddenInGame(bOn, true);  // the smoke as well
+	}
+}
+
 void UDHDriver::Step(float DeltaSeconds, const dh::port::Vec3& Pull, double Steer, const FVector& Velocity)
 {
 	if (!Head)

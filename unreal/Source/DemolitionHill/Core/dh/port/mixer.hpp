@@ -38,6 +38,7 @@ struct Ear {
     Vec3 at;
     Vec3 right{1.0, 0.0, 0.0};
     Vec3 velocity;
+    bool inside = false;  // your own car, with its windows up
 };
 
 // How a sound carries: Godot's inverse distance model.

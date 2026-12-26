@@ -2,6 +2,7 @@
 #include "DHSettings.h"
 
 #include "Engine/Engine.h"
+#include "Features/IModularFeatures.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
@@ -9,7 +10,10 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
-#include "Scalability.h"
+#include "Performance/LatencyMarkerModule.h"
+#include "Performance/MaxTickRateHandlerModule.h"
+#include "RHI.h"
+#include "RenderUtils.h"
 
 #include "dh/port/car_specs.hpp"
 #include "dh/port/conditions.hpp"
@@ -17,6 +21,7 @@
 
 #include "DHControls.h"
 #include "DHNet.h"
+#include "DHPicture.h"
 #include "DemolitionHill.h"
 
 void FDHChoices::Clamp()
@@ -97,8 +102,14 @@ bool UDHUserSettings::OnDeck()
 void UDHUserSettings::ToDefaults()
 {
 	Volume = 0.8f;
-	OwnEngine = OtherEngines = Effects = Crowd = 1.0f;
-	bManual = false;
+	OwnEngine = OtherEngines = Effects = Crowd = Rumble = 1.0f;
+	bManual = bInside = false;
+	Upscaler = int32(OnDeck() ? EDHUpscaler::Taa : EDHUpscaler::Tsr);  // TSR is made for faster cards
+	Sharpness = 0.0f;
+	LessDelay = 0;
+	bRays = !OnDeck();
+	bMotionBlur = true;
+	bCount = false;
 	Bindings = DHControls::Defaults();
 	Choices = FDHChoices();
 }
@@ -118,7 +129,14 @@ void UDHUserSettings::LoadSettings(bool bForceReload)
 		int32 Level = OnDeck() ? 0 : 3;
 		FParse::Value(FCommandLine::Get(), TEXT("-quality="), Level);
 		SetQuality(Level);
-		SetResolution(0);
+		int32 Percent = 0;
+		FParse::Value(FCommandLine::Get(), TEXT("-resolution="), Percent);
+		SetResolution(Percent);
+		FParse::Value(FCommandLine::Get(), TEXT("-upscaler="), Upscaler);
+		FParse::Value(FCommandLine::Get(), TEXT("-sharpness="), Sharpness);
+		FParse::Value(FCommandLine::Get(), TEXT("-lessdelay="), LessDelay);
+		bRays &= !FParse::Param(FCommandLine::Get(), TEXT("norays"));
+		bCount = FParse::Param(FCommandLine::Get(), TEXT("count"));
 		bUseVSync = false;
 		FrameRateLimit = 0.0f;
 	}
@@ -128,6 +146,10 @@ void UDHUserSettings::LoadSettings(bool bForceReload)
 	Share(OtherEngines);
 	Share(Effects);
 	Share(Crowd);
+	Share(Rumble);
+	Share(Sharpness);
+	Upscaler = FMath::Clamp(Upscaler, 0, int32(EDHUpscaler::Count) - 1);
+	LessDelay = FMath::Clamp(LessDelay, 0, 2);
 	DHControls::Clean(Bindings);
 	Choices.Clamp();
 }
@@ -154,18 +176,70 @@ void UDHUserSettings::Begin()
 	SaveSettings();
 }
 
+EDHUpscaler UDHUserSettings::UpscalerNow() const
+{
+	return Upscaler == int32(EDHUpscaler::Fsr) && DHPicture::Fsr().IsEmpty() ? EDHUpscaler::Tsr : EDHUpscaler(Upscaler);
+}
+
+bool UDHUserSettings::HasRays()
+{
+	return GRHISupportsRayTracing && IsRayTracingAllowed();
+}
+
+namespace
+{
+	// Unreal's plug-in for it registers as these two.
+	TArray<IMaxTickRateHandlerModule*> Reflex()
+	{
+		TArray<IMaxTickRateHandlerModule*> All = IModularFeatures::Get().GetModularFeatureImplementations<IMaxTickRateHandlerModule>(IMaxTickRateHandlerModule::GetModularFeatureName());
+		All.RemoveAll([](IMaxTickRateHandlerModule* Each) { return !Each->GetAvailable(); });
+		return All;
+	}
+	void Set(const TCHAR* Name, float Value)
+	{
+		if (IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name))
+		{
+			Variable->Set(Value, ECVF_SetByGameOverride);
+		}
+	}
+}
+
+bool UDHUserSettings::HasBoost()
+{
+	return !Reflex().IsEmpty();
+}
+
+FString UDHUserSettings::DelayCutter()
+{
+	return DHPicture::HasAntiLag() ? TEXT("Anti-Lag 2") : HasBoost() ? TEXT("Reflex") : FString();
+}
+
 void UDHUserSettings::ApplyNonResolutionSettings()
 {
 	Super::ApplyNonResolutionSettings();
 	Scalability::SetQualityLevels(ScalabilityQuality);  // it wouldn't while the engine starts
+	const EDHUpscaler Filler = UpscalerNow();
+	Set(TEXT("r.AntiAliasingMethod"), Filler == EDHUpscaler::Taa ? 2.0f : 4.0f);
+	DHPicture::UseFsr(Filler == EDHUpscaler::Fsr, Sharpness);
+	Set(TEXT("r.Tonemapper.Sharpen"), Filler == EDHUpscaler::Fsr ? 0.0f : Sharpness);  // FSR has its own
+	Set(TEXT("r.RayTracing.Enable"), bRays);
+	Set(TEXT("r.Lumen.HardwareRayTracing"), bRays);
+	Set(TEXT("r.MotionBlur.Amount"), bMotionBlur ? -1.0f : 0.0f);
+	DHPicture::UseAntiLag(LessDelay > 0);
+	for (IMaxTickRateHandlerModule* Each : Reflex())
+	{
+		Each->SetEnabled(LessDelay > 0);
+		Each->SetFlags(LessDelay == 2 ? 3 : LessDelay);  // EReflexMode
+	}
+	for (ILatencyMarkerModule* Each : IModularFeatures::Get().GetModularFeatureImplementations<ILatencyMarkerModule>(ILatencyMarkerModule::GetModularFeatureName()))
+	{
+		Each->SetEnabled(LessDelay > 0);
+	}
 	if (OnDeck())
 	{
 		// Whatever the quality, these cost a Deck more than they show on its screen.
-		const TPair<const TCHAR*, float> Set[] = {
-			{TEXT("r.RayTracing.Enable"), 0.0f},
-			{TEXT("r.Lumen.HardwareRayTracing"), 0.0f},
+		const TPair<const TCHAR*, float> Costly[] = {
 			{TEXT("r.Nanite"), 0.0f},
-			{TEXT("r.AntiAliasingMethod"), 2.0f},  // TAA: TSR is made for faster cards
 			{TEXT("r.MaxAnisotropy"), 2.0f},
 			// Plain shadow maps, finer than the lowest quality has them: few lights cast them (ADHFair).
 			{TEXT("r.Shadow.Virtual.Enable"), 0.0f},
@@ -180,12 +254,9 @@ void UDHUserSettings::ApplyNonResolutionSettings()
 			{TEXT("r.DynamicRes.MinScreenPercentage"), 60.0f},
 			{TEXT("r.DynamicRes.MaxScreenPercentage"), 100.0f},
 		};
-		for (const auto& [Name, Value] : Set)
+		for (const auto& [Name, Value] : Costly)
 		{
-			if (IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name))
-			{
-				Variable->Set(Value, ECVF_SetByGameOverride);
-			}
+			Set(Name, Value);
 		}
 	}
 }
@@ -215,7 +286,8 @@ void UDHUserSettings::SetQuality(int32 Level)
 
 void UDHUserSettings::SetResolution(int32 Percent)
 {
-	ScalabilityQuality.ResolutionQuality = float(Percent <= 0 ? 0 : FMath::Clamp(Percent, 40, 100));
+	// 33 is a third: any less is more than FSR can fill in.
+	ScalabilityQuality.ResolutionQuality = Percent <= 0 ? 0.0f : FMath::Clamp(float(Percent), 33.4f, 100.0f);
 }
 
 void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
@@ -225,6 +297,7 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	Choices = UDHUserSettings::Get()->Choices;
 	const TCHAR* Line = FCommandLine::Get();
 	UDHUserSettings::Get()->bManual |= FParse::Param(Line, TEXT("manual"));
+	UDHUserSettings::Get()->bInside |= FParse::Param(Line, TEXT("inside"));
 	FParse::Value(Line, TEXT("-car="), Choices.Car);
 	FParse::Value(Line, TEXT("-paint="), Choices.Paint);
 	FParse::Value(Line, TEXT("-driver="), Choices.Person);

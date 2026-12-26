@@ -92,6 +92,11 @@ namespace
 				}
 			}
 			New->add(dh::port::kRain, dh::port::rain_noise());
+			for (int32 i = 1; i < int32(dh::port::Horn::Count); ++i)
+			{
+				const dh::port::Horn Horn = static_cast<dh::port::Horn>(i);
+				New->add(dh::port::horn_name(Horn), dh::port::horn_noise(Horn));
+			}
 			if (Missing > 0)
 			{
 				UE_LOG(LogDemolitionHill, Warning, TEXT("%d recordings are missing; run import_art.py"), Missing);
@@ -178,6 +183,8 @@ void ADHSound::Tick(float DeltaSeconds)
 	Ear.at = DHConvert::Position(Player->PlayerCameraManager->GetCameraLocation());
 	Ear.right = DHConvert::Direction(FRotationMatrix(Player->PlayerCameraManager->GetCameraRotation()).GetUnitAxis(EAxis::Y));
 	const AActor* Riding = Player->GetViewTarget();
+	const ADHCar* Own = Cast<ADHCar>(Riding);
+	Ear.inside = Own && Own->Inside();
 
 	dh::port::RoundNoise Round;
 	const ADHGameMode* Mode = GetWorld()->GetAuthGameMode<ADHGameMode>();
@@ -189,6 +196,10 @@ void ADHSound::Tick(float DeltaSeconds)
 	{
 		Noises[i] = Cars[i]->TakeNoise();
 		Noises[i].yours = Cars[i] == Riding;
+		if (Noises[i].horn != dh::port::Horn::None)
+		{
+			Honked.Add(i);
+		}
 		if (Noises[i].yours)
 		{
 			Ear.velocity = Noises[i].velocity;
@@ -213,7 +224,8 @@ void ADHSound::Tick(float DeltaSeconds)
 FString ADHSound::Meters() const
 {
 	const dh::port::Mixer& Mixer = Output->Desk->Mixer;
-	return FString::Printf(TEXT("sound: loudest %.2f before the limiter, which took off %.1f dB at most\n"), Mixer.peak(), -20.0 * FMath::LogX(10.0, FMath::Max(Mixer.most_limited(), 1e-6)));
+	const FString Horns = Honked.IsEmpty() ? FString() : FString::Printf(TEXT("horns: %s\n"), *FString::JoinBy(Honked, TEXT(", "), [this](int32 i) { return Cars[i]->Title; }));
+	return Horns + FString::Printf(TEXT("sound: loudest %.2f before the limiter, which took off %.1f dB at most\n"), Mixer.peak(), -20.0 * FMath::LogX(10.0, FMath::Max(Mixer.most_limited(), 1e-6)));
 }
 
 void ADHSound::WriteTape(const FString& File) const

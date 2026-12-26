@@ -192,6 +192,13 @@ constexpr double kBusTrim[kBusCount] = {0.0, -10.5, -8.0, -2.0, -6.0};
 constexpr std::uint32_t kCrowdIds = 1u << 16;
 constexpr std::uint32_t kRainId = kCrowdIds - 1;
 constexpr std::uint32_t kShotIds = 1u << 20;
+constexpr std::uint32_t kHornIds = kRainId - 256;
+constexpr Reach kHornReach{16.0, 280.0};
+constexpr double kHornDb = 1.0;
+constexpr double kOutsideGain = 0.6, kOutsideTreble = 0.35;  // through the car's body and windows
+constexpr double kOwnTreble = 0.7;
+constexpr double kFromInside = 7.0;  // m; one's own car isn't louder for sitting in it
+constexpr double kFlatHorn = 0.1;  // how far a battered car's sinks
 constexpr Reach kRainReach{9.0, 200.0, -8.0, 9000.0, 0.0};  // all round, so as loud as it gets
 
 double toward(double from, double to, double step) {
@@ -231,6 +238,49 @@ const std::vector<std::string>& SoundBank::names() {
         return out;
     }();
     return all;
+}
+
+Horn horn_of(BodyStyle style) {
+    switch (style) {
+        case BodyStyle::Hatch: return Horn::Meep;
+        case BodyStyle::Muscle:
+        case BodyStyle::Wagon: return Horn::Deep;
+        default: return Horn::Pair;
+    }
+}
+
+std::string horn_name(Horn which) { return "car_horn_" + std::to_string(static_cast<int>(which)); }
+
+// A disc that buzzes against its housing: a lot of overtones, loudest where the
+// trumpet rings. All pitches are whole numbers, so a second of it has no seam.
+Clip horn_noise(Horn which) {
+    struct Make {
+        std::vector<int> notes;  // Hz
+        double rings, width;     // Hz
+    };
+    const Make make = which == Horn::Meep ? Make{{466}, 2700.0, 1100.0} : which == Horn::Deep ? Make{{311, 392}, 2000.0, 900.0}
+        : which == Horn::Truck ? Make{{156, 196, 233}, 950.0, 700.0} : Make{{349, 440}, 2300.0, 1000.0};
+    Clip out;
+    const auto length = static_cast<std::size_t>(out.rate);
+    std::vector<double> raw(length);
+    for (std::size_t note = 0; note < make.notes.size(); ++note) {
+        for (int k = 1; k * make.notes[note] < 9000; ++k) {
+            const double hz = k * make.notes[note], off = (hz - make.rings) / make.width;
+            const double level = 0.22 / std::sqrt(static_cast<double>(k)) + 1.0 / (1.0 + off * off);
+            // So the overtones don't all peak at once.
+            const double phase = 1.7 * k * k + 2.1 * static_cast<double>(note);
+            for (std::size_t i = 0; i < length; ++i) {
+                raw[i] += level * std::sin(2.0 * kPi * std::fmod(hz * static_cast<double>(i) / out.rate, 1.0) + phase);
+            }
+        }
+    }
+    double most = 0.0;
+    for (const double sample : raw) {
+        most = std::max(most, std::abs(sample));
+    }
+    out.samples.resize(length);
+    std::transform(raw.begin(), raw.end(), out.samples.begin(), [most](double sample) { return static_cast<float>(std::tanh(1.6 * sample / most) * 0.85); });
+    return out;
 }
 
 Clip rain_noise() {
@@ -574,8 +624,20 @@ MixCue SoundScene::update(double dt, const Ear& ear, const std::vector<CarNoise>
         since_rank_ = 0.0;
         rank(ear, cars);
     }
-    const auto voice = [&](std::uint32_t id, std::shared_ptr<const Clip> clip, bool loop, Bus bus, const Vec3& at, double db, const Reach& reach, double pitch, double start) {
-        const Heard heard = hear(ear, at, db, reach);
+    const auto listen = [&ear](const Vec3& at, double db, const Reach& reach, bool own) {
+        if (!ear.inside) {
+            return hear(ear, at, db, reach);
+        }
+        const Vec3 ahead{ear.right.z, 0.0, -ear.right.x};
+        Heard heard = hear(ear, own ? at + ahead * kFromInside : at, db, reach);
+        const auto gain = static_cast<float>(own ? 1.0 : kOutsideGain);
+        heard.left *= gain;
+        heard.right *= gain;
+        heard.treble *= static_cast<float>(own ? kOwnTreble : kOutsideTreble);
+        return heard;
+    };
+    const auto voice = [&](std::uint32_t id, std::shared_ptr<const Clip> clip, bool loop, Bus bus, const Vec3& at, double db, const Reach& reach, double pitch, double start, bool own = false) {
+        const Heard heard = listen(at, db, reach, own);
         // A bang out of earshot now may not stay so; a loop will come back.
         if (clip && (!loop || std::max(heard.left, heard.right) > 0.0005f)) {
             out.voices.push_back({id, std::move(clip), loop, bus, heard, static_cast<float>(reach.dull_hz), static_cast<float>(pitch), static_cast<float>(start)});
@@ -602,8 +664,17 @@ MixCue SoundScene::update(double dt, const Ear& ear, const std::vector<CarNoise>
         for (std::size_t k = 0; k < car.loops.size(); ++k) {
             const Loop& loop = car.loops[k];
             if (loop.db > kSilent) {
-                voice(static_cast<std::uint32_t>(i * Car::Loops + k), bank_->find(kLoops[k].clip), true, Bus::Effects, here, loop.db, kLoops[k].reach, loop.pitch, loop.start);
+                voice(static_cast<std::uint32_t>(i * Car::Loops + k), bank_->find(kLoops[k].clip), true, Bus::Effects, here, loop.db, kLoops[k].reach, loop.pitch, loop.start, now.yours);
             }
+        }
+
+        if (now.horn != Horn::None) {
+            car.horn = now.horn;
+        }
+        car.horn_db = toward(car.horn_db, now.horn != Horn::None ? kHornDb : -80.0, (now.horn != Horn::None ? 2400.0 : 900.0) * dt);
+        if (car.horn_db > kSilent) {
+            const double pitch = 1.0 + 0.012 * (static_cast<double>(i * 3 % 5) - 2.0) - kFlatHorn * (1.0 - std::clamp(now.engine, 0.0, 1.0));
+            voice(kHornIds + static_cast<std::uint32_t>(i), bank_->find(horn_name(car.horn)), true, Bus::Effects, here, car.horn_db, kHornReach, pitch, 0.0, now.yours);
         }
 
         const double wanted = !now.alive ? -80.0 : now.yours ? kOwnEngineDb : car.pack_db;
@@ -617,7 +688,7 @@ MixCue SoundScene::update(double dt, const Ear& ear, const std::vector<CarNoise>
         engine.throttle = static_cast<float>(now.throttle);
         // A battered engine misfires and runs lumpy.
         engine.roughness = static_cast<float>(1.0 - std::clamp(now.engine, 0.0, 1.0));
-        engine.heard = hear(ear, here, car.engine_db, kEngineReach);
+        engine.heard = listen(here, car.engine_db, kEngineReach, now.yours);
         engine.own = now.yours ? 1.0f : 0.0f;
         engine.close = now.yours || car.close;
         out.engines.push_back(engine);
@@ -625,7 +696,7 @@ MixCue SoundScene::update(double dt, const Ear& ear, const std::vector<CarNoise>
 
     watch(dt, cars, round);
     if (round.rain > 0.0) {
-        voice(kRainId, bank_->find(kRain), true, Bus::Effects, ear.at, 0.0, kRainReach, 1.0, 0.0);
+        voice(kRainId, bank_->find(kRain), true, Bus::Effects, ear.at, 0.0, kRainReach, 1.0, 0.0, true);
     }
     for (std::size_t i = 0; i < seats_.size(); ++i) {
         const double start = static_cast<double>(i) / static_cast<double>(seats_.size());
@@ -636,7 +707,7 @@ MixCue SoundScene::update(double dt, const Ear& ear, const std::vector<CarNoise>
     for (Shot& shot : shots_) {
         const bool along = shot.car >= 0 && static_cast<std::size_t>(shot.car) < cars.size();
         voice(shot.id, shot.clip, false, along ? Bus::Impacts : Bus::Crowd, along ? cars[static_cast<std::size_t>(shot.car)].pose.to_world(shot.at) : shot.at,
-              shot.db, along ? kImpactReach : kCrowdReach, shot.pitch, 0.0);
+              shot.db, along ? kImpactReach : kCrowdReach, shot.pitch, 0.0, along && cars[static_cast<std::size_t>(shot.car)].yours);
         shot.left -= dt;
     }
     shots_.erase(std::remove_if(shots_.begin(), shots_.end(), [](const Shot& shot) { return shot.left <= 0.0; }), shots_.end());

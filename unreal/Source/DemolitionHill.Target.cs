@@ -8,6 +8,6 @@ public class DemolitionHillTarget : TargetRules
 		Type = TargetType.Game;
 		DefaultBuildSettings = BuildSettingsVersion.V8;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_9;
-		ExtraModuleNames.Add("DemolitionHill");
+		ExtraModuleNames.AddRange(new string[] { "DemolitionHill", "DHPicture" });
 	}
 }

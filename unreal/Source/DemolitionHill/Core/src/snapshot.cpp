@@ -154,7 +154,7 @@ Bytes encode_snapshot(const Snapshot& shot) {
         out.rotation = {static_cast<float>(turn.x), static_cast<float>(turn.y), static_cast<float>(turn.z), static_cast<float>(turn.w)};
         out.linear_velocity = pack(body.state.linear_velocity);
         out.angular_velocity = pack(body.state.angular_velocity);
-        out.extra = {share(body.input.throttle), share(body.input.brake), signed_share(body.input.steer), static_cast<std::uint8_t>(body.input.handbrake ? 1 : 0), gear_byte(body.input.gear), 0};
+        out.extra = {share(body.input.throttle), share(body.input.brake), signed_share(body.input.steer), static_cast<std::uint8_t>((body.input.handbrake ? 1 : 0) | (body.horn ? 2 : 0)), gear_byte(body.input.gear), 0};
         net::encode_body(out, w);
     }
     return w.bytes();
@@ -250,6 +250,7 @@ bool decode_snapshot(const Bytes& data, const std::vector<Vec3>& centers, int ca
         now.input.brake = from_share(body.extra[1]);
         now.input.steer = from_signed(body.extra[2]);
         now.input.handbrake = (body.extra[3] & 1) != 0;
+        now.horn = (body.extra[3] & 2) != 0;
         now.input.gear = gear_from(body.extra[4]);
         shot.bodies.push_back(now);
     }
@@ -263,7 +264,7 @@ Bytes encode_input(const InputNews& news) {
     w.u8(share(news.input.throttle));
     w.u8(share(news.input.brake));
     w.u8(signed_share(news.input.steer));
-    w.u8(news.input.handbrake ? 1 : 0);
+    w.u8(static_cast<std::uint8_t>((news.input.handbrake ? 1 : 0) | (news.horn ? 2 : 0)));
     w.u8(gear_byte(news.input.gear));
     w.u8(news.resets);
     return w.bytes();
@@ -271,16 +272,16 @@ Bytes encode_input(const InputNews& news) {
 
 bool decode_input(const Bytes& data, InputNews& news) {
     Reader in(data);
-    std::uint8_t throttle = 0, brake = 0, steer = 0, gear = 0;
-    bool handbrake = false;
-    if (!in.u8(news.round) || !in.u16(news.number) || !in.u8(throttle) || !in.u8(brake) || !in.u8(steer) || !in.flag(handbrake) || !in.u8(gear) || !in.u8(news.resets) || in.remaining() != 0) {
+    std::uint8_t throttle = 0, brake = 0, steer = 0, held = 0, gear = 0;
+    if (!in.u8(news.round) || !in.u16(news.number) || !in.u8(throttle) || !in.u8(brake) || !in.u8(steer) || !in.u8(held) || held > 3 || !in.u8(gear) || !in.u8(news.resets) || in.remaining() != 0) {
         return false;
     }
     news.input = {};
     news.input.throttle = from_share(throttle);
     news.input.brake = from_share(brake);
     news.input.steer = from_signed(steer);
-    news.input.handbrake = handbrake;
+    news.input.handbrake = (held & 1) != 0;
+    news.horn = (held & 2) != 0;
     news.input.gear = gear_from(gear);
     return true;
 }
@@ -433,7 +434,8 @@ BodyNow GuestView::shown(int body) const {
     const Ease& ease = eases_[static_cast<std::size_t>(body)];
     at.center += ease.off;
     at.turn = (ease.turn * at.turn).normalized();
-    return {state(body, at), newest_.bodies[static_cast<std::size_t>(body)].input};
+    const BodyNow& told = newest_.bodies[static_cast<std::size_t>(body)];
+    return {state(body, at), told.input, told.horn};
 }
 
 void GuestView::step(const BodyState& mine, double now) {

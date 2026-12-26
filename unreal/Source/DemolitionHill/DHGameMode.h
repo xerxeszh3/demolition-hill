@@ -163,6 +163,8 @@ private:
 	// DHMenuPages.cpp
 	FDHMenuPage MainPage();
 	FDHMenuPage SettingsPage(TFunction<void()> Back);
+	FDHMenuPage GraphicsPage(TFunction<void()> Back);
+	FDHMenuPage AdvancedPage(TFunction<void()> Back);
 	/** Said: what became of the last key that was chosen. */
 	FDHMenuPage ControlsPage(TFunction<void()> Back, const FString& Said = FString());
 	FDHMenuPage CreditsPage();

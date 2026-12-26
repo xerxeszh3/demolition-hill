@@ -412,6 +412,26 @@ void ADHHud::DrawOthers(const ADHCar& Car, const ADHGameMode& Mode)
 	}
 }
 
+void ADHHud::DrawCount()
+{
+	// As it has been over the last half second or so: single frames are too many to read.
+	const double Second = FPlatformTime::Seconds();
+	++Counted;
+	if (Second > CountedFrom + 0.5)
+	{
+		Rate = Second < CountedFrom + 2.0 ? Counted / (Second - CountedFrom) : Rate;
+		Counted = 0;
+		CountedFrom = Second;
+	}
+	if (UDHUserSettings::Get()->bCount && Rate > 0.0)
+	{
+		const FString Text = FString::Printf(TEXT("%.0f fps  %.1f ms"), Rate, 1000.0 / Rate);
+		float Wide, High;
+		GetTextSize(Text, Wide, High, GEngine->GetSmallFont(), 1.4f * Unit());
+		DrawText(Text, FLinearColor(1.0f, 1.0f, 1.0f, 0.8f), Canvas->ClipX - Wide - 12.0f * Unit(), 8.0f * Unit(), GEngine->GetSmallFont(), 1.4f * Unit());
+	}
+}
+
 void ADHHud::DrawHUD()
 {
 	Super::DrawHUD();
@@ -423,6 +443,7 @@ void ADHHud::DrawHUD()
 	}
 	const FDHCarStatus Now = Car->Status();
 	DrawDial(Now);
+	DrawCount();
 	FString Text;
 	if (Mode->InDerby())
 	{

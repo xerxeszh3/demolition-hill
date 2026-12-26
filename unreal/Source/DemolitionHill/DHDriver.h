@@ -28,6 +28,11 @@ public:
 	void Step(float DeltaSeconds, const dh::port::Vec3& Pull, double Steer, const FVector& Velocity);
 	/** Where the face is, in the car's space (cm). */
 	FVector Face() const { return GetRelativeTransform().TransformPosition(Neck + FVector(8.0, 0.0, 11.0)); }
+	/** The same between the eyes, wherever the head is now, and how it's turned. */
+	FVector Eyes() const;
+	FRotator Nodding() const;
+	/** Somebody looks out through them: no head in the way. */
+	void LookThrough(bool bOn);
 
 private:
 	UPROPERTY()

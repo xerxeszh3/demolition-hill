@@ -19,6 +19,9 @@ enum class EDHAction : uint8
 	ShiftDown,
 	Gearbox,
 	Reset,
+	Horn,
+	View,
+	LookBack,
 	Count
 };
 
@@ -48,6 +51,13 @@ namespace DHControls
 	double Pull(const APlayerController& Player, EDHAction What);
 	/** Since the last frame, however short. */
 	bool Tapped(const APlayerController& Player, EDHAction What);
+	/**
+	 * Where the player looks, with the stick that nothing else needs: clockwise from
+	 * straight ahead, in degrees. 0 when it's let go of.
+	 */
+	double Look(const APlayerController& Player);
+	/** The menu was given this one. */
+	void Used(const FKey& Key);
 	/** Whether the gamepad was the last thing used, for what we tell the player to press. */
 	bool OnGamepad();
 	/** What the gamepad's button for a break is called. */

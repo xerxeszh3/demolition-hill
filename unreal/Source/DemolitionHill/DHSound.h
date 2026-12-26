@@ -73,6 +73,7 @@ private:
 	bool bTruck = false;
 	bool bRaining = false;
 	std::unique_ptr<dh::port::SoundScene> Scene;
+	TSet<int32> Honked;  // who used the horn
 	dh::port::MixCue Last;
 	std::vector<dh::port::CarNoise> Noises;
 };

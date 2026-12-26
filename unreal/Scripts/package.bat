@@ -21,10 +21,13 @@ if errorlevel 1 (
 )
 popd
 
+python "%ROOT%\unreal\Scripts\get_fsr.py" || echo Without AMD's files, or some fetched earlier, there'll be no FSR.
+
 call "%~1\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun -project="%ROOT%\unreal\DemolitionHill.uproject" -platform=Win64 -target=DemolitionHill -clientconfig=Shipping -build -cook -stage -pak -iostore -compressed -nodebuginfo -unattended -nop4 -utf8output -applocaldirectory="%~1\Engine\Binaries\ThirdParty\AppLocalDependencies" -stagingdirectory="%OUT%" || exit /b 1
 
 copy /y "%ROOT%\LICENSE" "%OUT%\Windows\LICENSE.txt" >nul || exit /b 1
 copy /y "%ROOT%\ASSETS.md" "%OUT%\Windows\ASSETS.md" >nul || exit /b 1
+if exist "%ROOT%\build\fsr\LICENCE-fsr.md" copy /y "%ROOT%\build\fsr\LICENCE-*" "%OUT%\Windows\" >nul || exit /b 1
 where cargo >nul 2>nul
 if not errorlevel 1 python "%ROOT%\unreal\Link\licences.py" "%OUT%\Windows\LICENCES-link.txt" || exit /b 1
 echo Done: "%OUT%\Windows\DemolitionHill.exe"

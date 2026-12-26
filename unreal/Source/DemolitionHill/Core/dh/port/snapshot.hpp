@@ -43,6 +43,7 @@ Pose pose_from(const Vec3& origin, const Quat& turn);
 struct BodyNow {
     BodyState state;
     vehicle::DriverInput input;
+    bool horn = false;
 };
 
 struct CarNews {
@@ -83,6 +84,7 @@ struct InputNews {
     std::uint8_t round = 0;
     std::uint16_t number = 0;
     vehicle::DriverInput input;
+    bool horn = false;
     std::uint8_t resets = 0;  // counts up when the player wants to be put back on the track
 };
 Bytes encode_input(const InputNews& news);

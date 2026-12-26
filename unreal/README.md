@@ -9,10 +9,12 @@ measured against.
 | --- | --- | --- |
 | `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, crashes, a race's rules, a derby's with its arena and bots, the truck and trailer with the hill's rules and bots, the weather and what it does to the grip, career mode's book-keeping, what tyres throw up and leave behind, everything you hear, and what goes over the network, in plain C++, on top of `native/core` | Drives like the Godot game but for the tyres and springs, and crashes its own way (see below) |
 | `Source/DemolitionHill/DH*` | The Unreal side: cars, the truck and its trailer, track, the county fair round it, flying dirt and tyre tracks, falling snow and rain, sky and light, headlights, camera, menus, sound output, self-test | King of the hill, a race, a figure 8 or a demo derby against seven others, at any time of day and in any weather, or a career of them |
+| `Source/DHPicture`, `Shaders` | AMD's FSR in the place of Unreal's upscaler, and Anti-Lag 2 | Works; without `Scripts/get_fsr.py` it's left out |
 | `Art` | The cars and their textures (from `Scripts/fit_car.py`), the eleven drivers (from `Scripts/fit_drivers.py`), a wheel and noise from the Godot game, a lump of mud, and a cloudy sky | |
 | `Scripts/fit_car.py` | Turns a downloaded car model into one of ours: size, wheels, panels that come off. All six cars and the truck are ([ASSETS.md](../ASSETS.md)) | Works |
 | `Scripts/fit_drivers.py` | Makes the people who drive out of MakeHuman's, seated and with their hands on the wheel | Works |
 | `Scripts/fit_trailer.py` | The same for the trailer and its ramp | Works |
+| `Scripts/get_fsr.py` | Fetches AMD's libraries for it into `build/fsr`, at one fixed version and checked | Works |
 | `Scripts/import_art.py` | Makes Unreal materials and meshes out of `Art` and `game/assets`, and brings the recordings over | Works |
 | `Tests` | Recordings of the Godot game and the test that holds `Core` against them | Runs without either engine |
 
@@ -56,6 +58,36 @@ fit the best set for the track and weather; in a career it's the more of them th
 `Core/src/tyres.cpp`; the figures and the treads follow Jim Smith's
 [Demolition Hill](https://github.com/benzmac16v/demolition-hill) (GPL-3.0-or-later).
 
+## Gamepads
+
+Xbox gamepads, and whatever Windows takes for one, work through Unreal. PlayStation's DualShock 4 and DualSense are read directly
+(`DHGamepad.cpp`, `Core/src/gamepads.cpp`), by cable or Bluetooth, without Steam or DS4Windows; if either of those is already
+translating for one, it's left to them. The menus and hints use the names on the gamepad that you're holding. Crashes, sliding tyres, rough
+ground and the rev limiter shake it; *Gamepad's rumble* in the settings says how much. The right stick looks around.
+
+## Horn and view
+
+H, or the left one of the four buttons (X, Square), is the horn: a meep in the hatch, two tones in the sedan, coupe and van,
+deeper ones in the wagon and the muscle car. Everybody hears it, online too. V, or pressing the right stick in, takes you to the driver's seat and back.
+In there you hear your own engine through the bulkhead and the others through the glass. C, or the right one of the four buttons (B,
+Circle), looks back for as long as you hold it: from behind the car you see what's chasing you, and from the seat you lean over to see out of the
+back window, if the car has one.
+
+## Graphics
+
+*Settings*, *Graphics*. Everything takes effect at once, so you can look at the car while you change it.
+
+* *Upscaling* fills in what isn't drawn: Unreal's TSR, TAA, which is quicker and softer, or AMD's FSR. With a Radeon RX 7000 or 9000 that's
+  FSR 4, which has learnt how; on other cards AMD's library takes FSR 3.1. It needs DirectX 12 and shader model 6.
+* *Resolution* says how much is drawn, by FSR's names: native, quality (67 % each way), balanced (59 %), performance (50 %) and ultra
+  performance (33 %). They go for TSR and TAA as well.
+* *Less delay* is Anti-Lag 2 on a Radeon and Reflex, with or without boost, on a GeForce.
+* *Advanced* has ray tracing, motion blur and each quality by itself. *Count them* shows the frames a second.
+
+FSR isn't AMD's plug-in, which there isn't for Unreal 5.9 yet, but their library in Unreal's own place for one (`DHPicture.cpp`). It's in the
+game once `python unreal/Scripts/get_fsr.py` has fetched it, before you build. There's no DLSS: NVIDIA's licence doesn't let it go together with code
+under a licence like ours. There's no frame generation either.
+
 ## On a Steam Deck, or without Unreal
 
 ```bat
@@ -72,7 +104,7 @@ Proton. The first time takes a while, later ones a few minutes. On the Deck:
 
 Steam tells the game that it's on a Deck, and the first time it sets itself up for one: the *Low* quality, 60 frames a second at most, and a
 picture that gets a little softer rather than slower when there's much going on (*Resolution* on *Automatic*, 60 to 100% each way; any other choice
-stays put). Whatever the quality there's no ray tracing, no Lumen by hardware and no Nanite, and at night only the two nearest light towers throw shadows. Names and
+stays put). There's no ray tracing unless you turn it on, and whatever the quality no Nanite, and at night only the two nearest light towers throw shadows. Names and
 codes are typed with the buttons: A on the row brings up the letters; a finger on the screen works as well. All of it's in the settings to change. Your career and
 settings are in Proton's folder for the game, so they stay when you copy a newer version over the old one at the same place.
 
@@ -134,10 +166,11 @@ processor core each; the others run on the Godot game's lighter synthesiser and 
 
 ## Building and running
 
-Needs Unreal 5.9 and Visual Studio's C++ build tools, and [Rust](https://rustup.rs) 1.91 or later for joining by code, which the game does
-without if it isn't built. With `UE` standing for the engine's folder, and in `unreal\Link` for the first line:
+Needs Unreal 5.9 and Visual Studio's C++ build tools, and [Rust](https://rustup.rs) 1.91 or later for joining by code and Python for FSR, both of which the game does
+without. With `UE` standing for the engine's folder, and in `unreal\Link` for the first two lines:
 
 ```bat
+python ..\Scripts\get_fsr.py
 cargo build --release --locked --target-dir ..\..\build\link
 UE\Engine\Build\BatchFiles\Build.bat DemolitionHillEditor Win64 Development -Project=C:\full\path\unreal\DemolitionHill.uproject
 UE\Engine\Binaries\Win64\UnrealEditor-Cmd.exe C:\full\path\unreal\DemolitionHill.uproject -run=pythonscript -script=C:\full\path\unreal\Scripts\import_art.py -unattended -nosplash -AllowCommandletRendering
@@ -194,6 +227,10 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-tyres=0..5` | All-terrains, dirt tyres, mud tyres, slicks, rain tyres, snow tyres |
 | `-manual` | A manual gearbox. With `-test` or `-drive` it's shifted for you |
 | `-play` | Straight to the track, past the menu |
+| `-inside` | From the driver's seat |
+| `-lookback` | Looking back all the time, for pictures |
+| `-honk` | Your car sounds its horn every three seconds |
+| `-playstation` | Calls a gamepad's buttons by PlayStation's names |
 | `-slide` | Your car pulls the handbrake every three seconds, to look at skid marks and smoke |
 | `-crash` | With `-test`: your car drives into the wall, is hit until it falls apart, and is repaired |
 | `-deck` | With `-test -bots=1`: your car is put on the trailer, drives to and fro there and shoves the other one off |
@@ -218,6 +255,8 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-menutest=code -code=CODE` | Codes that are none, that nobody hosts, and one's own. Needs the internet |
 | `-steamdeck` | Pretends to be on a Steam Deck: its settings, its buttons' names, larger writing |
 | `-quality=0..3` | In a test: the quality, low to best |
+| `-upscaler=0..2`, `-resolution=33..100`, `-sharpness=0..1` | In a test: TSR, FSR or TAA, and how |
+| `-lessdelay=0..2`, `-norays`, `-count` | In a test: Anti-Lag 2 or Reflex, no ray tracing, frames a second in the corner |
 | `-menutest=deck -steamdeck` | The menus by gamepad alone, letters and all |
 | `-menutest=people` | Takes a picture of every driver, and of the tallest hat in every car |
 
@@ -241,7 +280,7 @@ walls, the rig and each other, and checks how long that takes, how hard it is an
 loud it comes out; `sound_tests out.wav` also writes half a minute to listen to. `Tests/test_net.cpp` has a host and
 guests play over lines with lag, jitter and loss, and feeds them garbage. `Tests/test_career.cpp` plays 40 careers of 400
 events each and checks that nobody gets stuck or into debt, that mending wrecks to sell them never pays, that a worn car
-comes back the same, and that a broken save file does no harm. `Tests/test_tyres.cpp` laps and stops on every set on every
+comes back the same, and that a broken save file does no harm. `Tests/test_pads.cpp` reads what PlayStation gamepads send, broken packets too, and checks what's sent back to shake them. `Tests/test_tyres.cpp` laps and stops on every set on every
 surface, wet and dry, and checks that the right one wins, that nobody crashes on the wrong one, and that the bots know what they're on.
 
 For the comparison the port drives on the Godot game's springs and tyres. The cars may differ by at most 0.25 m/s, 2 degrees and 1.5 m. Measured: 0.09 m/s, 0.6 degrees and 0.82 m. The test
@@ -259,4 +298,5 @@ rotation or torque becomes (z, -x, -y).
 ## Licence
 
 The code is GPL-3.0-or-later like the rest, which can't be combined with Unreal in anything that's handed out.
-Sharing a build needs the written permission of everyone whose code or art is in it, first.
+Sharing a build needs the written permission of everyone whose code or art is in it, first. AMD's two libraries may be handed out
+with a game together with their licence, which `package.bat` puts beside it; they aren't in this repository.

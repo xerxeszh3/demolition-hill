@@ -37,6 +37,7 @@
 #include "DHHud.h"
 #include "DHMenu.h"
 #include "DHNet.h"
+#include "DHPicture.h"
 #include "DHSettings.h"
 #include "DHShowroom.h"
 #include "DHSound.h"
@@ -781,6 +782,8 @@ void ADHGameMode::Finish(FString Report)
 	const auto Percentile = [this](double Share) { return FrameTimes.IsEmpty() ? 0.0 : double(FrameTimes[int32((FrameTimes.Num() - 1) * Share)]); };
 	Report = FString::Printf(TEXT("frame ms median %.2f, 99th %.2f, worst %.2f over %d frames\n"), Percentile(0.5), Percentile(0.99), Percentile(1.0), FrameTimes.Num()) + Report;
 	const TCHAR* const PartNames[] = {TEXT("game"), TEXT("drawing"), TEXT("driver"), TEXT("graphics")};
+	const UDHUserSettings* Settings = UDHUserSettings::Get();
+	Report += FString::Printf(TEXT("picture: %s, resolution %d, %lld frames by FSR %s, rays %d, less delay %d (%s)\n"), Settings->UpscalerNow() == EDHUpscaler::Fsr ? *DHPicture::Fsr() : Settings->UpscalerNow() == EDHUpscaler::Taa ? TEXT("TAA") : TEXT("TSR"), Settings->Resolution(), DHPicture::FsrFrames(), *DHPicture::FsrTrouble(), Settings->bRays, Settings->LessDelay, *UDHUserSettings::DelayCutter());
 	Report += TEXT("of which, median and 99th:");
 	for (int32 i = 0; i < UE_ARRAY_COUNT(PartNames); ++i)
 	{

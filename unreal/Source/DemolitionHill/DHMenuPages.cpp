@@ -14,6 +14,7 @@
 #include "DHControls.h"
 #include "DHMenu.h"
 #include "DHNet.h"
+#include "DHPicture.h"
 #include "DHSettings.h"
 #include "DHShowroom.h"
 #include "DHSound.h"
@@ -86,6 +87,8 @@ namespace
 		TEXT("221Beimesche, audible-edge, BenParamoreAudio, brunoboselli, bsumusictech, CaptainYulef, CogFireStudios, craigsmith, deleted_user_2104797, egomassive, EntoClash, Feed_, FoolBoyMedia, iwanPlays, jessepash, jonsept, kmyers1316, kyles, Logicogonist, magnuswaker, mcpable, mickyman5000, nmscher, OBXJohn, qubodup, RadioCounseling, RangoAnimations, ronnyver, squareal, Stereo Surgeon, thecommondanger, xkeril and zaneclampett"),
 		TEXT("#Ground and sky"),
 		TEXT("Textures from ambientCG.com and polyhaven.com, night sky by Greg Zaal at Poly Haven (all CC0)"),
+		TEXT("#Upscaling"),
+		TEXT("AMD FidelityFX Super Resolution and Anti-Lag 2, copyright Advanced Micro Devices, Inc. - gpuopen.com"),
 		TEXT("#Lettering"),
 		TEXT("Racing numbers drawn from Noto Sans by The Noto Project Authors (SIL Open Font License 1.1)"),
 		TEXT("#The game"),
@@ -101,6 +104,16 @@ namespace
 		}, [](int32) {
 			UDHUserSettings* Settings = UDHUserSettings::Get();
 			Settings->bManual = !Settings->bManual;
+			Settings->SaveSettings();
+		});
+	}
+	FDHMenuRow ViewRow()
+	{
+		return Choice(TEXT("View"), *FString::Printf(TEXT("While you drive, %s or %s on a gamepad changes it too."), *DHControls::Keys(EDHAction::View, false), *DHControls::Keys(EDHAction::View, true)), [] {
+			return FString(UDHUserSettings::Get()->bInside ? TEXT("From the driver's seat") : TEXT("From behind the car"));
+		}, [](int32) {
+			UDHUserSettings* Settings = UDHUserSettings::Get();
+			Settings->bInside = !Settings->bInside;
 			Settings->SaveSettings();
 		});
 	}
@@ -439,6 +452,25 @@ FDHMenuPage ADHGameMode::SettingsPage(TFunction<void()> Back)
 	Slider(TEXT("Other engines"), TEXT(""), &UDHUserSettings::OtherEngines);
 	Slider(TEXT("Crashes and tyres"), TEXT(""), &UDHUserSettings::Effects);
 	Slider(TEXT("Crowd"), TEXT(""), &UDHUserSettings::Crowd);
+	Slider(TEXT("Gamepad's rumble"), TEXT("Crashes, sliding tyres and rough ground, in your hands."), &UDHUserSettings::Rumble);
+	Page.Rows.Add(ViewRow());
+	Page.Rows.Add(Action(TEXT("Graphics"), TEXT("Quality, upscaling with FSR, less delay, ray tracing and everything else about the picture."), [this, Back, Row = Page.Rows.Num()] {
+		Menu->Show(GraphicsPage([this, Back, Row] { Menu->Show(SettingsPage(Back), Row); }));
+	}));
+	Page.Rows.Add(Action(TEXT("Controls"), TEXT("Which key does what."), [this, Back, Row = Page.Rows.Num()] {
+		Menu->Show(ControlsPage([this, Back, Row] { Menu->Show(SettingsPage(Back), Row); }));
+	}));
+	Page.Rows.Add(Action(TEXT("Back"), FString(), Back));
+	Page.Back = MoveTemp(Back);
+	return Page;
+}
+
+FDHMenuPage ADHGameMode::GraphicsPage(TFunction<void()> Back)
+{
+	FDHMenuPage Page;
+	Page.Title = TEXT("GRAPHICS");
+	Page.Under = TEXT("They take effect at once");
+	UDHUserSettings* Settings = UDHUserSettings::Get();
 	const auto Apply = [Settings] {
 		Settings->ApplyNonResolutionSettings();
 		Settings->SaveSettings();
@@ -452,10 +484,27 @@ FDHMenuPage ADHGameMode::SettingsPage(TFunction<void()> Back)
 		Settings->SetQuality(Level < 0 ? 3 : FMath::Clamp(Level + By, 0, 3));
 		Apply();
 	}));
-	Page.Rows.Add(Choice(TEXT("Resolution"), TEXT("How much of the picture is drawn, and how much filled in. Lower is faster and softer."), [Settings] {
-		return Settings->Resolution() > 0 ? FString::Printf(TEXT("%d%%"), Settings->Resolution()) : FString(TEXT("Automatic"));
+	Page.Rows.Add(Choice(TEXT("Upscaling"), DHPicture::Fsr().IsEmpty() ? TEXT("What fills in the rest where not every pixel is drawn, and smooths the edges. Unreal's TSR looks best, TAA is quicker. AMD's FSR can't be had here.") : TEXT("What fills in the rest where not every pixel is drawn, and smooths the edges: Unreal's TSR, AMD's FSR, or TAA, which is quickest and softest."), [Settings] {
+		switch (Settings->UpscalerNow())
+		{
+		case EDHUpscaler::Fsr: return TEXT("AMD ") + DHPicture::Fsr() + (DHPicture::FsrTrouble().IsEmpty() ? FString() : TEXT(" (") + DHPicture::FsrTrouble() + TEXT(")"));
+		case EDHUpscaler::Taa: return FString(TEXT("TAA"));
+		default: return FString(TEXT("Unreal TSR"));
+		}
 	}, [Settings, Apply](int32 By) {
-		static const int32 Steps[] = {0, 50, 60, 70, 80, 90, 100};
+		Settings->Upscaler = Around(int32(Settings->UpscalerNow()), By, int32(EDHUpscaler::Count));
+		if (Settings->UpscalerNow() != EDHUpscaler(Settings->Upscaler))
+		{
+			Settings->Upscaler = Around(Settings->Upscaler, By, int32(EDHUpscaler::Count));
+		}
+		Apply();
+	}));
+	Page.Rows.Add(Choice(TEXT("Resolution"), TEXT("How much of the picture is drawn, each way; upscaling fills in the rest. Lower is faster and softer."), [Settings] {
+		const int32 Percent = Settings->Resolution();
+		const TCHAR* const Name = Percent == 100 ? TEXT("Native") : Percent == 67 ? TEXT("Quality") : Percent == 59 ? TEXT("Balanced") : Percent == 50 ? TEXT("Performance") : Percent == 33 ? TEXT("Ultra performance") : nullptr;
+		return Percent <= 0 ? FString(TEXT("Automatic")) : Name ? FString::Printf(TEXT("%s, %d%%"), Name, Percent) : FString::Printf(TEXT("%d%%"), Percent);
+	}, [Settings, Apply](int32 By) {
+		static const int32 Steps[] = {0, 33, 50, 59, 67, 80, 100};
 		int32 At = 0;
 		while (At < UE_ARRAY_COUNT(Steps) - 1 && Steps[At] < Settings->Resolution())
 		{
@@ -463,6 +512,30 @@ FDHMenuPage ADHGameMode::SettingsPage(TFunction<void()> Back)
 		}
 		Settings->SetResolution(Steps[Around(At, By, UE_ARRAY_COUNT(Steps))]);
 		Apply();
+	}));
+	{
+		FDHMenuRow Row;
+		Row.Name = TEXT("Sharpness");
+		Row.Note = TEXT("Brings out edges that upscaling leaves soft. Too much of it glitters.");
+		Row.Level = [Settings] { return double(Settings->Sharpness); };
+		Row.SetLevel = [Settings, Apply](double Value) {
+			if (float(Value) != Settings->Sharpness)
+			{
+				Settings->Sharpness = float(Value);
+				Apply();
+			}
+		};
+		Page.Rows.Add(MoveTemp(Row));
+	}
+	const FString Cutter = UDHUserSettings::DelayCutter();
+	Page.Rows.Add(Choice(TEXT("Less delay"), Cutter.IsEmpty() ? TEXT("The car answers sooner. It takes AMD's Anti-Lag 2 or NVIDIA's Reflex, and this card's driver has neither.") : TEXT("The car answers sooner: each frame waits until the card is ready for it, and then takes your latest move."), [Settings, Cutter] {
+		return Cutter.IsEmpty() ? FString(TEXT("Not on this card")) : Settings->LessDelay == 0 ? FString(TEXT("Off")) : Cutter + (Settings->LessDelay == 2 && UDHUserSettings::HasBoost() ? TEXT(" with boost") : TEXT(""));
+	}, [Settings, Cutter, Apply](int32 By) {
+		if (!Cutter.IsEmpty())
+		{
+			Settings->LessDelay = Around(Settings->LessDelay, By, UDHUserSettings::HasBoost() ? 3 : 2);
+			Apply();
+		}
 	}));
 	Page.Rows.Add(Choice(TEXT("Window"), TEXT(""), [Settings] {
 		return FString(GSystemResolution.WindowMode == EWindowMode::Windowed ? TEXT("In a window") : TEXT("Full screen"));
@@ -491,9 +564,57 @@ FDHMenuPage ADHGameMode::SettingsPage(TFunction<void()> Back)
 		Settings->SetFrameRateLimit(float(Steps[Around(At, By, UE_ARRAY_COUNT(Steps))]));
 		Apply();
 	}));
-	Page.Rows.Add(Action(TEXT("Controls"), TEXT("Which key does what."), [this, Back, Row = Page.Rows.Num()] {
-		Menu->Show(ControlsPage([this, Back, Row] { Menu->Show(SettingsPage(Back), Row); }));
+	Page.Rows.Add(Choice(TEXT("Count them"), TEXT("Shows in the corner how many frames a second you get."), [Settings] { return FString(Settings->bCount ? TEXT("Yes") : TEXT("No")); }, [Settings, Apply](int32) {
+		Settings->bCount = !Settings->bCount;
+		Apply();
 	}));
+	Page.Rows.Add(Action(TEXT("Advanced"), TEXT("Ray tracing, shadows, reflections, textures and the rest, each by itself."), [this, Back, Row = Page.Rows.Num()] {
+		Menu->Show(AdvancedPage([this, Back, Row] { Menu->Show(GraphicsPage(Back), Row); }));
+	}));
+	Page.Rows.Add(Action(TEXT("Back"), FString(), Back));
+	Page.Back = MoveTemp(Back);
+	return Page;
+}
+
+FDHMenuPage ADHGameMode::AdvancedPage(TFunction<void()> Back)
+{
+	FDHMenuPage Page;
+	Page.Title = TEXT("ADVANCED");
+	Page.Under = TEXT("Quality on the page before sets the lower ones all at once");
+	UDHUserSettings* Settings = UDHUserSettings::Get();
+	const auto Apply = [Settings] {
+		Settings->ApplyNonResolutionSettings();
+		Settings->SaveSettings();
+	};
+	Page.Rows.Add(Choice(TEXT("Ray tracing"), UDHUserSettings::HasRays() ? TEXT("Light and reflections find their way with the card's own ray tracing. Without it they're rougher, and faster.") : TEXT("This card can't. Light and reflections find their way without it."), [Settings] {
+		return FString(!UDHUserSettings::HasRays() ? TEXT("Not on this card") : Settings->bRays ? TEXT("On") : TEXT("Off"));
+	}, [Settings, Apply](int32) {
+		Settings->bRays = !Settings->bRays;
+		Apply();
+	}));
+	Page.Rows.Add(Choice(TEXT("Motion blur"), TEXT("Whatever goes by fast is smeared, as on film."), [Settings] { return FString(Settings->bMotionBlur ? TEXT("On") : TEXT("Off")); }, [Settings, Apply](int32) {
+		Settings->bMotionBlur = !Settings->bMotionBlur;
+		Apply();
+	}));
+	using FLevels = Scalability::FQualityLevels;
+	const auto Part = [&Page, Settings, Apply](const TCHAR* Name, const TCHAR* Note, int32 FLevels::* Which) {
+		Page.Rows.Add(Choice(Name, Note, [Settings, Which] {
+			const TCHAR* const Names[] = {TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Best")};
+			return FString(Names[FMath::Clamp(Settings->Levels().*Which, 0, 3)]);
+		}, [Settings, Which, Apply](int32 By) {
+			Settings->Levels().*Which = FMath::Clamp(Settings->Levels().*Which + By, 0, 3);
+			Apply();
+		}));
+	};
+	Part(TEXT("Light"), TEXT("How light bounces off the ground and the cars. It costs the most."), &FLevels::GlobalIlluminationQuality);
+	Part(TEXT("Reflections"), TEXT("In paint, chrome, glass and puddles."), &FLevels::ReflectionQuality);
+	Part(TEXT("Shadows"), TEXT("How fine they are, and how far away there are any."), &FLevels::ShadowQuality);
+	Part(TEXT("Textures"), TEXT("How sharp surfaces are close up. It takes memory rather than speed."), &FLevels::TextureQuality);
+	Part(TEXT("Surfaces"), TEXT("How closely paint, dirt and glass are worked out."), &FLevels::ShadingQuality);
+	Part(TEXT("Effects"), TEXT("Smoke, dust, sparks and mist."), &FLevels::EffectsQuality);
+	Part(TEXT("Lens"), TEXT("Glare, blur and the like, once the picture is drawn."), &FLevels::PostProcessQuality);
+	Part(TEXT("Smoothing"), TEXT("How much trouble TSR and TAA take over it. FSR has its own way."), &FLevels::AntiAliasingQuality);
+	Part(TEXT("Distance"), TEXT("How far away small things are still drawn."), &FLevels::ViewDistanceQuality);
 	Page.Rows.Add(Action(TEXT("Back"), FString(), Back));
 	Page.Back = MoveTemp(Back);
 	return Page;

@@ -213,7 +213,7 @@ void ADHTrailer::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	}
 	else if (!Field->bGuest)
 	{
-		Field->Report(Field->TruckBody() + 1, Rig.trailer.body, {}, 0);
+		Field->Report(Field->TruckBody() + 1, Rig.trailer.body, {}, false, 0);
 		if (Truck->WantsRigReset())
 		{
 			Straighten(Rig);

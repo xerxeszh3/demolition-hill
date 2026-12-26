@@ -5,17 +5,23 @@
 #include <limits>
 
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/BoxComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 
 #include "DHBody.h"
 #include "DHBodywork.h"
 #include "DHConvert.h"
+#include "DHControls.h"
 #include "DHCrashes.h"
 #include "DHDriver.h"
 #include "DHSettings.h"
@@ -33,6 +39,30 @@ namespace
 	constexpr double CameraSharpness = 6.0;
 	constexpr double CameraFov = 70.0;  // up and down, as Godot has it
 	constexpr double CameraFovPerSpeed = 0.4;
+	// And the driver's eyes.
+	constexpr double InsideFov = 62.0;
+	constexpr double InsideFovPerSpeed = 0.15;
+	constexpr double InsideDown = -3.0;        // degrees
+	constexpr double FurthestRound = 150.0;    // degrees that a head and its shoulders turn
+	constexpr double LooksQuickly = 14.0;      // 1/s
+	constexpr float CabinDark = 0.8f;          // stops; it would have the meter bleach what's outside
+	constexpr double LeansOver = 1.15;         // of the way to the middle of the car, to look back
+	constexpr double SwayShare = 0.5;          // of what the head does; all of it would make one sick
+
+	// The gamepad. Every tyre's skid counts, and so does what's under it.
+	constexpr double Limiter = 0.985;  // of the most revs there are
+
+	double Roughness(int32 On)
+	{
+		switch (static_cast<dh::vehicle::Surface>(On))
+		{
+			case dh::vehicle::Surface::Asphalt:
+			case dh::vehicle::Surface::Concrete: return 0.15;
+			case dh::vehicle::Surface::Snow: return 0.5;
+			case dh::vehicle::Surface::Ice: return 0.2;
+			default: return 1.0;
+		}
+	}
 
 	// The headlights.
 	constexpr float BeamLux = 210.0f;  // of your own, where it's brightest
@@ -359,8 +389,9 @@ void ADHCar::CountHits()
 	}
 }
 
-void ADHCar::Steer(const dh::vehicle::DriverInput& Input)
+void ADHCar::Steer(const dh::vehicle::DriverInput& Input, bool bNowHorn)
 {
+	bHorn = bNowHorn;
 	FScopeLock Hold(&Lock);
 	Controls = Input;
 }
@@ -403,6 +434,10 @@ void ADHCar::Wear(float DeltaSeconds, const dh::port::SprayCar& Now, dh::port::S
 	Body->Step(DeltaSeconds, Now, &Spray);
 	const dh::port::Wreck& State = Body->State();
 	Knocks.insert(Knocks.end(), State.impacts().begin(), State.impacts().end());
+	for (const dh::port::Impact& Impact : State.impacts())
+	{
+		Jolt = FMath::Max(Jolt, Impact.impulse);
+	}
 	if (Field && Field->bShared && !Field->bGuest)
 	{
 		for (const dh::port::Impact& Impact : State.impacts())
@@ -709,7 +744,7 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	}
 	else if (Field)
 	{
-		Field->Report(BodyIndex, State, Applied, Placed);
+		Field->Report(BodyIndex, State, Applied, bHorn, Placed);
 	}
 	const bool bGuest = Field && Field->bGuest;
 	if (bBoard.exchange(false) && bInField && Field->Trailer)
@@ -876,6 +911,7 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	if (bFollows && BodyIndex != Field->Me)
 	{
 		Apply(Told.input);
+		bHorn = Told.horn;
 		return;
 	}
 	bool bDirect = false;
@@ -981,6 +1017,7 @@ dh::port::CarNoise ADHCar::TakeNoise()
 	Noise.throttle = Shared.Throttle;
 	Noise.engine = Shared.Engine;
 	Noise.alive = bAlive;
+	Noise.horn = !bHorn ? dh::port::Horn::None : Spec.indestructible ? dh::port::Horn::Truck : dh::port::horn_of(static_cast<dh::port::BodyStyle>(Style_));
 	return Noise;
 }
 
@@ -1009,6 +1046,7 @@ void ADHCar::Tick(float DeltaSeconds)
 	{
 		ReadControls();
 		MoveCamera(DeltaSeconds);
+		Buzz(DeltaSeconds);
 	}
 }
 
@@ -1043,6 +1081,14 @@ void ADHCar::ReadControls()
 		Settings->SaveSettings();
 	}
 	bManual = Settings->bManual;
+	if (Pressed(EDHAction::View))
+	{
+		Settings->bInside = !Settings->bInside;
+		Settings->SaveSettings();
+	}
+	// -honk: now and then, for tests.
+	static const bool bNowAndThen = FParse::Param(FCommandLine::Get(), TEXT("honk"));
+	bHorn = Pull(EDHAction::Horn) > 0.5 || (bNowAndThen && FMath::Fmod(GetWorld()->GetTimeSeconds(), 3.0) < 0.6);
 	Shifts += (Pressed(EDHAction::ShiftUp) ? 1 : 0) - (Pressed(EDHAction::ShiftDown) ? 1 : 0);
 	FScopeLock Hold(&Lock);
 	Controls = Now;
@@ -1079,11 +1125,116 @@ void ADHCar::PlaceWheels()
 	}
 }
 
+void ADHCar::Buzz(float DeltaSeconds)
+{
+	APlayerController* Player = Cast<APlayerController>(GetController());
+	if (!Player || DeltaSeconds <= 0.0f)
+	{
+		return;
+	}
+	const dh::port::SprayCar Now = Trace();
+	const FDHCarStatus Is = Status();
+	dh::port::PadFeel Feel;
+	Feel.knock = Jolt;
+	Jolt = 0.0;
+	Feel.speed = Now.velocity.length();
+	for (const dh::port::WheelTrace& Wheel : Now.wheels)
+	{
+		if (Wheel.down)
+		{
+			const double Along = FMath::Clamp(Wheel.slip_ratio, -2.0, 2.0) * FMath::Max(Feel.speed, 4.0);
+			Feel.slide += FMath::Sqrt(FMath::Square(Along) + FMath::Square(FMath::Sin(Wheel.slip_angle) * Feel.speed)) / Now.wheels.size();
+			Feel.rough += Roughness(Wheel.surface) / Now.wheels.size();
+		}
+	}
+	Feel.bouncing = Is.bManual && Is.Engine > 0.0 && Is.Rpm > Spec.params.engine.redline_rpm * Limiter;
+	Shaking.step(DeltaSeconds, Feel);
+	const double Share = DHControls::OnGamepad() ? UDHUserSettings::Get()->Rumble : 0.0;
+	const auto Motor = [Player](uint64& Which, double Level, bool bHeavy) {
+		if (Level < 0.004)
+		{
+			if (Which != 0)
+			{
+				Player->PlayDynamicForceFeedback(0.0f, 0.0f, bHeavy, !bHeavy, bHeavy, !bHeavy, EDynamicForceFeedbackAction::Stop, Which);
+				Which = 0;
+			}
+			return;
+		}
+		Which = Player->PlayDynamicForceFeedback(float(Level), -1.0f, bHeavy, !bHeavy, bHeavy, !bHeavy, Which != 0 ? EDynamicForceFeedbackAction::Update : EDynamicForceFeedbackAction::Start, Which);
+	};
+	Motor(HeavyMotor, Shaking.heavy() * Share, true);
+	Motor(LightMotor, Shaking.light() * Share, false);
+}
+
+void ADHCar::ClimbIn(bool bIn)
+{
+	bIsInside = bIn;
+	// Bolted to the car inside it, as what's round it is; from behind it goes its own way.
+	Camera->SetUsingAbsoluteLocation(!bIn);
+	Camera->SetUsingAbsoluteRotation(!bIn);
+	Occupant->LookThrough(bIn);
+	Camera->PostProcessSettings.bOverride_AutoExposureBias = false;
+	for (const APostProcessVolume* Look : TActorRange<APostProcessVolume>(GetWorld()))
+	{
+		if (bIn && !Look->Settings.bOverride_AutoExposureMethod)
+		{
+			Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
+			Camera->PostProcessSettings.AutoExposureBias = Look->Settings.AutoExposureBias - CabinDark;
+		}
+	}
+	Looking = 0.0;
+	if (const APlayerController* Player = Cast<APlayerController>(GetController()))
+	{
+		if (Player->PlayerCameraManager)
+		{
+			Player->PlayerCameraManager->SetGameCameraCutThisFrame();
+		}
+	}
+}
+
 void ADHCar::MoveCamera(float DeltaSeconds)
 {
+	// Unreal's field of view is side to side, on a 16:9 screen.
+	const auto Widen = [this](double Upright) {
+		Camera->SetFieldOfView(FMath::RadiansToDegrees(2.0 * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(Upright) * 0.5) * 16.0 / 9.0)));
+	};
+	const bool bIn = Occupant && !bSideCamera && UDHUserSettings::Get()->bInside;
+	if (bIn != bIsInside)
+	{
+		ClimbIn(bIn);
+	}
+	const APlayerController* Player = Cast<APlayerController>(GetController());
+	static const bool bAlwaysBack = FParse::Param(FCommandLine::Get(), TEXT("lookback"));  // for pictures
+	const bool bBack = bAlwaysBack || (Player && !bScripted && DHControls::Pull(*Player, EDHAction::LookBack) > 0.5);
+	double Aim = bBack ? 180.0 : Player && !bScripted ? DHControls::Look(*Player) : 0.0;
+	Aim = bIn ? FMath::Clamp(Aim, -FurthestRound, FurthestRound) : Aim;
+	if (bBack && !bIn)
+	{
+		Looking = Aim;
+	}
+	else
+	{
+		// The short way round from behind; a neck has to come back the way it went.
+		const double Off = bIn ? Aim - Looking : FRotator::NormalizeAxis(Aim - Looking);
+		Looking += Off * (1.0 - FMath::Exp(-LooksQuickly * DeltaSeconds));
+	}
 	const FVector Here = GetActorLocation();
 	const FVector Ahead = GetActorForwardVector().GetSafeNormal2D();
 	const FVector Velocity = Lower->GetPhysicsLinearVelocity() * FVector(0.01, 0.01, 0.0);
+	if (bIn)
+	{
+		const FRotator Head = Occupant->Nodding();
+		const FRotator At(InsideDown + Head.Pitch * SwayShare, Looking + Head.Yaw * SwayShare * FMath::Cos(FMath::DegreesToRadians(Looking * 0.5)), Head.Roll * SwayShare);
+		// Over some dashboards you have to sit up, and to see past the headrest behind you lean over, towards the middle of the car.
+		FVector Eyes = Occupant->Eyes();
+		Eyes.Z += Style_ == int32(dh::port::BodyStyle::Hatch) ? 9.0 : Style_ == int32(dh::port::BodyStyle::Wagon) ? 3.0 : 0.0;
+		const double Round = FMath::SmoothStep(50.0, FurthestRound, Looking * -FMath::Sign(Eyes.Y));
+		Eyes += FVector(6.0, -LeansOver * Eyes.Y, 2.0) * Round;
+		Camera->SetRelativeLocationAndRotation(Eyes, At);
+		Widen(InsideFov + Velocity.Size() * InsideFovPerSpeed);
+		Chase = FVector::ZeroVector;
+		return;
+	}
 	if (bSideCamera)
 	{
 		const FVector At = Here + (Ahead * 4.2 + FVector::CrossProduct(FVector::UpVector, Ahead) * (bRunAmok ? -3.6 : 3.6) + FVector::UpVector * 0.9) * 100.0;
@@ -1103,11 +1254,19 @@ void ADHCar::MoveCamera(float DeltaSeconds)
 	{
 		Goal = DHConvert::Position(dh::port::inside_the_wall(Oval, DHConvert::Position(Here), DHConvert::Position(Goal)));
 	}
-	const FVector From = Camera->GetComponentLocation();
-	const FVector At = FVector::Dist(From, Goal) < 3000.0 ? FMath::Lerp(From, Goal, Blend) : Goal;
-	const FVector Look = Here + (Heading * CameraAhead + FVector::UpVector * 0.8) * 100.0;
+	Chase = FVector::Dist(Chase, Goal) < 3000.0 ? FMath::Lerp(Chase, Goal, Blend) : Goal;
+	FVector At = Chase;
+	FVector Look = Here + (Heading * CameraAhead + FVector::UpVector * 0.8) * 100.0;
+	if (FMath::Abs(Looking) > 0.05)
+	{
+		// Round the car.
+		At = Here + (At - Here).RotateAngleAxis(Looking, FVector::UpVector);
+		Look = Here + (Look - Here).RotateAngleAxis(Looking, FVector::UpVector);
+		if (Oval.arena)
+		{
+			At = DHConvert::Position(dh::port::inside_the_wall(Oval, DHConvert::Position(Here), DHConvert::Position(At)));
+		}
+	}
 	Camera->SetWorldLocationAndRotation(At, (Look - At).Rotation());
-	// Unreal's field of view is side to side, on a 16:9 screen.
-	const double Upright = FMath::DegreesToRadians(CameraFov + Velocity.Size() * CameraFovPerSpeed);
-	Camera->SetFieldOfView(FMath::RadiansToDegrees(2.0 * FMath::Atan(FMath::Tan(Upright * 0.5) * 16.0 / 9.0)));
+	Widen(CameraFov + Velocity.Size() * CameraFovPerSpeed);
 }

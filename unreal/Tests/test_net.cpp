@@ -419,6 +419,13 @@ void test_packing() {
         check(decode_input(encode_input(sent), got) && got.input.gear == wanted, "gear " + std::to_string(gear) + " arrives as " + std::to_string(got.input.gear));
     }
 
+    for (int held = 0; held < 4; ++held) {
+        InputNews sent, got;
+        sent.input.handbrake = (held & 1) != 0;
+        sent.horn = (held & 2) != 0;
+        check(decode_input(encode_input(sent), got) && got.input.handbrake == sent.input.handbrake && got.horn == sent.horn, "handbrake and horn, " + std::to_string(held));
+    }
+
     const CarSetup setup = car_setup(BodyStyle::Van);
     Snapshot shot;
     shot.round = 3;
