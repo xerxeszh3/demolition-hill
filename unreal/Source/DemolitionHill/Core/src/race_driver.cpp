@@ -83,7 +83,7 @@ void Traffic::look(const OvalTrack& track, const BodyState& me, double speed, co
     shift_ = track.road ? here.lateral - track.lane_of(here) : 0.0;
     my_lateral_ = here.lateral - shift_;
     my_speed_ = speed;
-    braking_ = track.paving == vehicle::Paving::Snow ? 1.8 : 3.0;
+    braking_ = (track.paving == vehicle::Paving::Snow ? 1.8 : 3.0) * std::min(grip, 1.0);
     for (const SeenCar& other : others) {
         const Vec3 at = me.pose.to_local_direction(other.pose.origin - me.pose.origin);
         if (std::abs(at.x) > 12.0 || at.z > 10.0 || at.z < -kLookAhead || std::abs(at.y) > 2.0) {
@@ -300,7 +300,9 @@ vehicle::DriverInput RaceDriver::update(const OvalTrack& track, const Chassis& c
         no_progress_for_ += dt;
     }
 
+    const double gain = tyre_gain(car.tyres, track.paving, track.raining);
     traffic_.rough = rough;
+    traffic_.grip = gain;
     traffic_.look(track, body, speed, others, dt);
     const SeenCar* victim = pick_on(track, body, here, speed, others, dt);
     vehicle::DriverInput out;
@@ -323,7 +325,7 @@ vehicle::DriverInput RaceDriver::update(const OvalTrack& track, const Chassis& c
         // What it'll have taken to the inside by the time it gets to the turn.
         const double inside = std::min(here.lateral * turn, line_ * turn);
         const double grip = kGrooveGrip + (kLooseGrip - kGrooveGrip) * smoothstep(1.0, 4.5, std::max({track.loose_at(here.along, here.lateral), track.loose_at(here.along, line_), track.loose_at(here.along, lane)}));
-        double desired = track.corner_speed_limit(here.along, (track.eight && !bends ? std::min(inside, favourite_lane) : inside) * turn, grip) * pace;
+        double desired = track.corner_speed_limit(here.along, (track.eight && !bends ? std::min(inside, favourite_lane) : inside) * turn, grip * gain, 5.0 * gain) * pace;
         if (bends) {
             desired = std::max(desired - std::max((here.lateral - line_) * turn - kWideSlack, 0.0) * kWideLift, std::min(desired, kWideRoll));
         }

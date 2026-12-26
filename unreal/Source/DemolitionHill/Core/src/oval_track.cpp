@@ -80,6 +80,8 @@ constexpr double kPuddleWide = 3.2, kPuddleLong = 9.0;  // m
 constexpr double kRunsDown = 0.09;
 constexpr int kRainColumns = 36, kRainRows = 1024;
 constexpr vehicle::SurfaceGrip kStandingWater{0.46, 0.80, 1.1, 0.0, 0.03};  // under a tyre on asphalt
+constexpr double kWetThrough = 0.4;  // of that water, from where on asphalt is as slippery as it gets
+constexpr double kSlickShare = 0.6;  // of mud or ice where it's dampest, as native/core has it
 
 double grain(int x, int y) {
     std::uint32_t h = static_cast<std::uint32_t>(x) * 374761393u + static_cast<std::uint32_t>(y) * 668265263u;
@@ -547,7 +549,19 @@ double OvalTrack::weather_grip() const {
     return raining ? kRainGrip[static_cast<int>(paving)] : 1.0;
 }
 
-vehicle::GroundSample TrackGround::sample(double x, double z) const {
+vehicle::SurfaceGrip TrackGround::made_up(double along, double lateral, Tyres tyres) const {
+    using vehicle::Surface;
+    const bool snowy = paving == vehicle::Paving::Snow;
+    const auto pure = [tyres](Surface it) { return on_tyres(tyres, static_cast<int>(it), vehicle::surface_grip(static_cast<int>(it))); };
+    if (std::abs(lateral) > half_width) {
+        return pure(snowy ? Surface::DeepSnow : lateral < 0.0 ? Surface::Grass : Surface::LooseDirt);
+    }
+    const double t = std::clamp((std::abs(lateral - groove_center) - groove_half_width) / std::max(groove_fade, 1e-6), 0.0, 1.0);
+    const vehicle::SurfaceGrip firm = vehicle::blend_grip(pure(snowy ? Surface::Snow : Surface::PackedDirt), pure(snowy ? Surface::DeepSnow : Surface::LooseDirt), t * t * (3.0 - 2.0 * t));
+    return vehicle::blend_grip(firm, pure(snowy ? Surface::Ice : Surface::Mud), kSlickShare * dampness(along, lateral));
+}
+
+vehicle::GroundSample TrackGround::sample(double x, double z, Tyres tyres, double speed) const {
     if (shape.eight || shape.road) {
         const TrackCoords here = on_oval(shape.coords({x, 0.0, z}));
         const Vec3 there = OvalTrack().point_at(here.along, here.lateral);
@@ -555,11 +569,20 @@ vehicle::GroundSample TrackGround::sample(double x, double z) const {
         z = there.z;
     }
     vehicle::GroundSample out = OvalGround::sample(x, z);
-    if (shape.raining && out.surface == static_cast<int>(vehicle::Surface::Asphalt)) {
-        TrackCoords here;
-        track_coords(x, z, here.along, here.lateral);
-        out.grip = vehicle::blend_grip(out.grip, kStandingWater, dampness(here.along, here.lateral));
+    const bool asphalt = out.surface == static_cast<int>(vehicle::Surface::Asphalt);
+    if (tyres == Tyres::AllTerrain && !(asphalt && shape.raining)) {
+        return out;
     }
+    TrackCoords here;
+    track_coords(x, z, here.along, here.lateral);
+    if (!asphalt) {
+        out.grip = made_up(here.along, here.lateral, tyres);
+        return out;
+    }
+    const double wet = shape.raining ? dampness(here.along, here.lateral) : 0.0;
+    out.grip = vehicle::blend_grip(on_tyres(tyres, out.surface, out.grip), on_wet_asphalt(tyres, out.grip), wet / kWetThrough);
+    out.grip = vehicle::blend_grip(out.grip, on_wet_asphalt(tyres, kStandingWater), wet);
+    out.grip.mu *= floating(tyres, wet, speed);
     return out;
 }
 

@@ -141,6 +141,7 @@ private:
 	FDHMenuPage EventsPage(const FString& Said = FString());
 	/** bSure: the next press sells it. */
 	FDHMenuPage GaragePage(const FString& Said = FString(), bool bSure = false);
+	FDHMenuPage TyresPage(const FString& Said = FString());
 	FDHMenuPage LotPage(const FString& Said = FString());
 	/** The car for the next event on the turntable, or the first for sale. */
 	void ShowMine();

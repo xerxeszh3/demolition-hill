@@ -6,6 +6,8 @@
 #include <cmath>
 #include <sstream>
 
+#include "dh/port/conditions.hpp"
+
 namespace dh::port {
 namespace {
 
@@ -128,6 +130,8 @@ void Career::start_over() {
     money = kStartMoney;
     in_league = league_wins = wins = played = current = 0;
     champion = false;
+    tyre_sets = 1;
+    fitted = Tyres::AllTerrain;
     cars.clear();
     news = {league(0).story};
     // The first car has to be one they can pay for, with something left over.
@@ -217,6 +221,29 @@ bool Career::repair(int which, Job job) {
     help_out();
     return true;
 }
+
+bool Career::buy_tyres(Tyres tyres) {
+    const int which = static_cast<int>(tyres);
+    if (which < 0 || which >= kTyreSets || has(tyres) || tyre_set(tyres).price > money) {
+        return false;
+    }
+    money -= tyre_set(tyres).price;
+    tyre_sets |= 1u << which;
+    fitted = tyres;
+    help_out();
+    return true;
+}
+
+bool Career::fit(Tyres tyres) {
+    const int which = static_cast<int>(tyres);
+    if (which < 0 || which >= kTyreSets || !has(tyres)) {
+        return false;
+    }
+    fitted = tyres;
+    return true;
+}
+
+bool Career::raining(const CareerEvent& event) { return rains(static_cast<Weather>(event.weather), paving(event)); }
 
 int Career::prize(const CareerEvent& event, int place) {
     // Only two get anything for the trailer.
@@ -384,6 +411,11 @@ std::vector<CareerCar> Career::rivals(const CareerEvent& event) {
     return all;
 }
 
+std::vector<Tyres> Career::rival_tyres(const CareerEvent& event) {
+    const League& it = league(event.league);
+    return crowd_tyres(it.rivals, 0.15 + 0.8 * it.skill, paving(event), raining(event), event.seed);
+}
+
 std::string Career::dollars(int amount) {
     std::string text = std::to_string(std::abs(amount));
     for (int at = static_cast<int>(text.size()) - 3; at > 0; at -= 3) {
@@ -399,6 +431,7 @@ std::string Career::save() const {
     out << "money " << money << '\n';
     out << "league " << in_league << ' ' << league_wins << ' ' << wins << ' ' << played << ' ' << (champion ? 1 : 0) << '\n';
     out << "current " << current << '\n';
+    out << "tyres " << tyre_sets << ' ' << static_cast<int>(fitted) << '\n';
     for (const CareerCar& it : cars) {
         write(out, "car", it);
     }
@@ -435,6 +468,8 @@ bool Career::load(const std::string& text) {
     read.lot.clear();
     read.events.clear();
     read.news.clear();
+    read.tyre_sets = 1;  // from before there were any to buy
+    read.fitted = Tyres::AllTerrain;
     bool ended = false, paid = false, placed = false;
     while (!ended && next()) {
         Reader from{std::istringstream(line)};
@@ -456,6 +491,10 @@ bool Career::load(const std::string& text) {
             placed = true;
         } else if (what == "current") {
             read.current = from.whole(0, kMostCars - 1);
+        } else if (what == "tyres") {
+            read.tyre_sets = static_cast<std::uint32_t>(from.whole(0, (1 << kTyreSets) - 1)) | 1u;
+            read.fitted = static_cast<Tyres>(from.whole(0, kTyreSets - 1));
+            read.fitted = read.has(read.fitted) ? read.fitted : Tyres::AllTerrain;
         } else if (what == "car" && static_cast<int>(read.cars.size()) < kMostCars) {
             read.cars.push_back(read_car(from));
         } else if (what == "lot" && static_cast<int>(read.lot.size()) <= kLotSize) {

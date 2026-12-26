@@ -30,7 +30,8 @@ vehicle::DriverInput LineDriver::update(const OvalTrack& track, const Chassis& c
     const Vec3 local = body.pose.to_local_direction(aim);
     vehicle::DriverInput input;
     input.steer = std::clamp(std::atan2(local.x, -local.z) * kSteerGain, -1.0, 1.0);
-    const double spare = track.corner_speed_limit(here.along, here.lateral) * pace - speed;
+    const double gain = tyre_gain(car.tyres, track.paving, track.raining);
+    const double spare = track.corner_speed_limit(here.along, here.lateral, 0.6 * gain, 5.0 * gain) * pace - speed;
     input.throttle = std::clamp(spare * kThrottleGain, 0.0, 1.0);
     input.brake = std::clamp((-spare - kCoastBand) * kBrakeGain, 0.0, 1.0);
     return input;

@@ -141,7 +141,7 @@ struct Net {
     double now = 0.0;
 
     GuestSession& join(const std::string& name) {
-        guests.push_back(std::make_unique<GuestSession>(kHostAt, name, Look{3, 4, 6}, now));
+        guests.push_back(std::make_unique<GuestSession>(kHostAt, name, Look{3, 4, 6, 2}, now));
         cut.push_back(false);
         return *guests.back();
     }
@@ -193,7 +193,7 @@ RoundConfig round_for(const HostSession& host, int bots, bool hill) {
     round.plan.hill = hill;
     round.seed = 5;
     for (const Player& each : host.players()) {
-        round.cars.push_back({each.id, each.name, each.look.style, {0.5, 0.25, 0.0}, each.look.person});
+        round.cars.push_back({each.id, each.name, each.look.style, {0.5, 0.25, 0.0}, each.look.person, each.look.tyres});
     }
     for (int i = 0; i < bots; ++i) {
         round.cars.push_back({-1, "Bot", 2, {0.0, 1.0, 0.5}, 9});
@@ -219,9 +219,9 @@ void test_session() {
     check(names == std::vector<std::string>{"Driver", "Driver 2", "Host", "Host 2"}, "no two names are the same");
     for (GuestSession* each : {&a, &b, &c}) {
         const Player* me = net.host.player(each->id());
-        check(me != nullptr && me->look == Look{3, 4, 6} && each->id() != 0, "a guest knows who it is");
+        check(me != nullptr && me->look == Look{3, 4, 6, 2} && each->id() != 0, "a guest knows who it is");
     }
-    b.set_look({5, 9});
+    b.set_look({5, 9, 0, kTyreSets - 1});
     Plan plan;
     plan.hill = false;
     plan.paving = 2;
@@ -231,7 +231,7 @@ void test_session() {
     plan.weather = static_cast<int>(Weather::Fog);
     net.host.set_plan(plan);
     net.run(2.0);
-    check(a.plan() == plan && net.host.player(b.id())->look == Look{5, 9} && c.players() == net.host.players(), "changes get round");
+    check(a.plan() == plan && net.host.player(b.id())->look == Look{5, 9, 0, kTyreSets - 1} && c.players() == net.host.players(), "changes get round");
     check(!a.take_start(), "no round yet");
     plan.eight = false;
     plan.derby = true;

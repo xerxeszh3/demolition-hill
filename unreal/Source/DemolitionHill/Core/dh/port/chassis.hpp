@@ -3,6 +3,7 @@
 
 #include <array>
 
+#include "dh/port/tyres.hpp"
 #include "dh/port/vec.hpp"
 #include "dh/vehicle/vehicle_sim.hpp"
 
@@ -52,6 +53,10 @@ constexpr double kWheelWidth = 0.24;  // m
 class Chassis {
 public:
     explicit Chassis(const vehicle::VehicleParams& params = {}) : params_(params), sim_(params) {}
+
+    // What it runs on. Whoever finds the ground under the wheels has to ask for
+    // it with these; the bots go by them too.
+    Tyres tyres = Tyres::AllTerrain;
 
     // On the trailer braking doesn't select reverse, or it would back a car off
     // that only wants to stay. With this, pressing the brake once more does,

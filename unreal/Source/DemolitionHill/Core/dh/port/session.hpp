@@ -18,7 +18,7 @@ namespace dh::port {
 
 // Whoever plays together needs the same one: raise it with every change to
 // the packets or to how the cars drive.
-constexpr const char* kNetVersion = "unreal-8";
+constexpr const char* kNetVersion = "unreal-9";
 constexpr std::uint16_t kNetPort = 27015;
 constexpr int kMostPlayers = 16;
 constexpr int kMostCars = 16;
@@ -42,6 +42,7 @@ struct Look {
     int style = 0;
     int paint = 0;
     int person = 0;
+    int tyres = 0;
     bool operator==(const Look&) const = default;
 };
 
@@ -73,6 +74,7 @@ struct RoundCar {
     int style = 0;
     std::array<double, 3> color{};
     int person = 0;
+    int tyres = 0;
     bool operator==(const RoundCar&) const = default;
 };
 struct RoundConfig {

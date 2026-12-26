@@ -49,6 +49,7 @@ public:
 	/** Only this, until the next page. */
 	void Wait(const FString& Message);
 	int32 Row() const { return Selected; }
+	int32 Rows() const { return Page.Rows.Num(); }
 	FString RowName() const { return Page.Rows.IsValidIndex(Selected) ? Page.Rows[Selected].Name : FString(); }
 	/** Waiting for the key a row is to have. */
 	bool Listening() const { return ListensTill > 0.0; }

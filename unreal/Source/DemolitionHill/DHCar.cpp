@@ -464,6 +464,15 @@ void ADHCar::BeginPlay()
 	PlaceWheels();
 }
 
+void ADHCar::Fit(int32 Tyres)
+{
+	Chassis.tyres = static_cast<dh::port::Tyres>(FMath::Clamp(Tyres, 0, dh::port::kTyreSets - 1));
+	for (UStaticMeshComponent* Wheel : Wheels)
+	{
+		DHBody::Tread(Wheel, int32(Chassis.tyres));
+	}
+}
+
 void ADHCar::Seat(int32 Person)
 {
 	Occupant = NewObject<UDHDriver>(this);
@@ -610,7 +619,7 @@ int32 ADHCar::FindGround(const dh::port::BodyState& State, std::array<dh::port::
 		const Vec3 Mount = State.pose.to_world(Chassis.mount(i));
 		const dh::port::GroundPlane Plane = dh::port::ground_under(Oval, Mount);
 		Hits[i] = Chassis.land(i, State.pose, Plane.point, Plane.normal);
-		Hits[i].ground = Ground.sample(Mount.x, Mount.z);
+		Hits[i].ground = Ground.sample(Mount.x, Mount.z, Chassis.tyres, Chassis.ground_speed());
 		if (bTrailer)
 		{
 			const dh::port::WheelHit Up = dh::port::land_on_trailer(Chassis, i, State.pose, Trailer);

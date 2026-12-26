@@ -33,7 +33,28 @@ game in the middle of an event ends it without a prize, and the car stays as it 
 It's saved after everything you do, in `Saved/Career/career.txt`. A file that can't be read is kept beside it as
 `career-broken-...txt`, and a new career begins. The rules are `Core/src/career.cpp`, the pages `DHCareer.cpp`. Rules, prices
 and leagues follow the career mode of Jim Smith's [Demolition Hill](https://github.com/benzmac16v/demolition-hill) (GPL-3.0-or-later).
-Tyres and accessories, which his has too, aren't in this one.
+You start with a set of all-terrains; the other five cost $180 to $350, last for ever and fit every car you'll own. The page of events
+says whether you're on the right ones. Accessories, which his has too, aren't in this one.
+
+## Tyres
+
+Six sets, in the menu (*Tyres*, for free) or bought in the garage of a career. Mean laps of the oval and of the road course, in
+seconds, as `Tests/test_tyres.cpp` drives them:
+
+| | All-terrains | The best | |
+|---|---|---|---|
+| Dry clay | 23.8 / 31.1 | 23.1 / 29.9 | Dirt tyres |
+| Wet clay | 24.9 / 33.8 | 24.1 / 32.3 | Mud tyres |
+| Dry asphalt | 21.9 / 27.7 | 20.4 / 26.0 | Slicks |
+| Wet asphalt | 24.6 / 32.1 | 22.7 / 29.7 | Rain tyres |
+| Snow | 30.9 / 40.8 | 28.4 / 37.4 | Snow tyres |
+
+The wrong ones cost more than the right ones win: slicks take 32.1 / 42.3 on wet asphalt and 39.8 / 52.6 on snow. The
+deeper the water and the faster you go, the more it floats a tyre without channels. All-terrains are what the rest of the game was
+tuned on, so nothing has changed for them. Tyres don't wear, and all stand alike on the trailer's deck. Half of the bots
+fit the best set for the track and weather; in a career it's the more of them the higher the league. The rules are
+`Core/src/tyres.cpp`; the figures and the treads follow Jim Smith's
+[Demolition Hill](https://github.com/benzmac16v/demolition-hill) (GPL-3.0-or-later).
 
 ## Playing together
 
@@ -136,6 +157,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-weather=0..2` | Clear, rain, fog; on the snow light snow, heavy snow, fog |
 | `-paint=0..10` | The colour of your car |
 | `-driver=0..10` | Who you are: Earl, Dale, Tammy, Marcus, Ray, Kenji, Rosa, Bubba, Duke, Crystal, Jesse |
+| `-tyres=0..5` | All-terrains, dirt tyres, mud tyres, slicks, rain tyres, snow tyres |
 | `-manual` | A manual gearbox. With `-test` or `-drive` it's shifted for you |
 | `-play` | Straight to the track, past the menu |
 | `-slide` | Your car pulls the handbrake every three seconds, to look at skid marks and smoke |
@@ -180,7 +202,8 @@ walls, the rig and each other, and checks how long that takes, how hard it is an
 loud it comes out; `sound_tests out.wav` also writes half a minute to listen to. `Tests/test_net.cpp` has a host and
 guests play over lines with lag, jitter and loss, and feeds them garbage. `Tests/test_career.cpp` plays 40 careers of 400
 events each and checks that nobody gets stuck or into debt, that mending wrecks to sell them never pays, that a worn car
-comes back the same, and that a broken save file does no harm.
+comes back the same, and that a broken save file does no harm. `Tests/test_tyres.cpp` laps and stops on every set on every
+surface, wet and dry, and checks that the right one wins, that nobody crashes on the wrong one, and that the bots know what they're on.
 
 For the comparison the port drives on the Godot game's springs and tyres. The cars may differ by at most 0.25 m/s, 2 degrees and 1.5 m. Measured: 0.09 m/s, 0.6 degrees and 0.82 m. The test
 stands a plain rigid body in for the engine, so it says nothing about Unreal's own physics.

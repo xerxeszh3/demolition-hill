@@ -353,7 +353,7 @@ vehicle::DriverInput HillDriver::approach(const Now& now) {
     const Vec3 target = now.deck.to_world({0.0, 0.0, kTail + 4.0});
     const double distance = (target - now.body.pose.origin).length();
     const double desired = now.truck_speed + std::clamp(distance * 0.4, kBoardingMargin, kMaxClosing + (now.charging ? 3.0 : 0.0));
-    return drive_to(now, target, std::min(desired, now.track.corner_speed_limit(now.here.along, 0.0, 0.5, 4.0)), "close");
+    return drive_to(now, target, std::min(desired, now.track.corner_speed_limit(now.here.along, 0.0, 0.5 * tyre_gain(now.car.tyres, now.track.paving, now.track.raining), 4.0 * tyre_gain(now.car.tyres, now.track.paving, now.track.raining))), "close");
 }
 
 }  // namespace dh::port

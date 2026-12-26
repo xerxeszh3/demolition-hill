@@ -26,6 +26,7 @@ using dh::port::CareerCar;
 using dh::port::CareerEvent;
 using dh::port::Contest;
 using dh::port::Job;
+using dh::port::Tyres;
 
 namespace
 {
@@ -66,6 +67,20 @@ namespace
 		return FString::Printf(TEXT("Engine %d%%, radiator %d%%, body %d%%, wheels %d%%."), Percent(It, Job::Engine), Percent(It, Job::Radiator), Percent(It, Job::Body), Percent(It, Job::Wheels));
 	}
 
+	FString TyresName(Tyres Of) { return UTF8_TO_TCHAR(dh::port::tyre_set(Of).name); }
+
+	/** How theirs suit an event, and what would be better. */
+	FString TyreAdvice(const Career& It, const CareerEvent& For)
+	{
+		const Tyres Best = Career::best_for(For);
+		if (Best == It.fitted)
+		{
+			return TEXT(" You're on the right tyres for it.");
+		}
+		const auto Gain = [&For](Tyres Of) { return dh::port::tyre_gain(Of, Career::paving(For), Career::raining(For)); };
+		return FString::Printf(TEXT(" %s would give you %d%% more grip%s."), *TyresName(Best), FMath::RoundToInt32((Gain(Best) / Gain(It.fitted) - 1.0) * 100.0), It.has(Best) ? TEXT(", and you have a set") : TEXT(""));
+	}
+
 	/** Clay, sunset, rain */
 	FString Where(const CareerEvent& It)
 	{
@@ -85,7 +100,7 @@ void ADHGameMode::ShowMine()
 	const CareerCar* Mine = It.car();
 	if (const CareerCar* Seen = Mine ? Mine : It.lot.empty() ? nullptr : &It.lot.front())
 	{
-		Showroom->Show(int32(Seen->style), FDHChoices::Paints()[Seen->paint].Color, Mine ? Session->Choices.Person : INDEX_NONE, Seen->wear);
+		Showroom->Show(int32(Seen->style), FDHChoices::Paints()[Seen->paint].Color, Mine ? Session->Choices.Person : INDEX_NONE, Mine ? int32(It.fitted) : 0, Seen->wear);
 	}
 }
 
@@ -107,7 +122,7 @@ FDHMenuPage ADHGameMode::CareerPage()
 	}
 	Page.Back = [this] {
 		const FDHChoices& Now = Session->Choices;
-		Showroom->Show(Now.Car, FDHChoices::Paints()[Now.Paint].Color, Now.Person);
+		Showroom->Show(Now.Car, FDHChoices::Paints()[Now.Paint].Color, Now.Person, Now.Tyres);
 		Menu->Show(MainPage(), 1);
 	};
 	Page.Rows.Add(Press(TEXT("Events"), TEXT("What's on this week. After every one there's a new week, with other events and other cars for sale."), [this] { Menu->Show(EventsPage()); }));
@@ -151,9 +166,9 @@ FDHMenuPage ADHGameMode::EventsPage(const FString& Said)
 			Prizes += TEXT(" / ") + Dollars(Career::prize(Each, Place));
 		}
 		const FString Laps = Each.laps > 0 ? FString::Printf(TEXT(" %d laps."), Each.laps) : FString();
-		const FString Note = FString::Printf(TEXT("%s, against %d. %s.%s Prizes: %s.%s%s"), UTF8_TO_TCHAR(In.name), In.rivals, *Where(Each), *Laps, *Prizes,
+		const FString Note = FString::Printf(TEXT("%s, against %d. %s.%s Prizes: %s.%s%s%s"), UTF8_TO_TCHAR(In.name), In.rivals, *Where(Each), *Laps, *Prizes,
 			Each.league < It.in_league ? TEXT(" Below your league, so winning it won't get you further.") : TEXT(""),
-			Mine && Mine->wear.health[dh::damage::kRadiator] == 0 ? TEXT(" Your radiator's gone: the engine will overheat.") : TEXT(""));
+			Mine && Mine->wear.health[dh::damage::kRadiator] == 0 ? TEXT(" Your radiator's gone: the engine will overheat.") : TEXT(""), Mine ? *TyreAdvice(It, Each) : TEXT(""));
 		Page.Rows.Add(Press(ContestName(Each.contest), Note, [this, i] {
 			Career& Now = Session->Career();
 			const FString Hurdle = Text(Now.hurdle(Now.events[i]));
@@ -246,6 +261,7 @@ FDHMenuPage ADHGameMode::GaragePage(const FString& Said, bool bSure)
 		Mend.Bar = [Is = Career::condition(*Mine, Each.What)] { return Is; };
 		Page.Rows.Add(Mend);
 	}
+	Page.Rows.Add(Press(ADHShowroom::TyresRow, TEXT("They fit every car you'll own, and they last."), [this] { Menu->Show(TyresPage(), int32(Session->Career().fitted)); }, TyresName(It.fitted)));
 	const int32 Row = Page.Rows.Num();
 	const int32 Worth = Career::resale(*Mine);
 	Page.Rows.Add(Press(bSure ? TEXT("Sure? Press again") : TEXT("Sell it"), Mine->gift ? TEXT("It was a present. Nobody will give you anything for it, but it would make room.") : TEXT("The lot pays less than it asks."), [this, bSure, Row, Worth] {
@@ -260,6 +276,39 @@ FDHMenuPage ADHGameMode::GaragePage(const FString& Said, bool bSure)
 		ShowMine();
 		Menu->Show(GaragePage(FString::Printf(TEXT("Sold for %s"), *Dollars(Worth))));
 	}, Dollars(Worth)));
+	Page.Rows.Add(Press(TEXT("Back"), FString(), Page.Back));
+	return Page;
+}
+
+FDHMenuPage ADHGameMode::TyresPage(const FString& Said)
+{
+	const Career& It = Session->Career();
+	FDHMenuPage Page;
+	Page.Title = ADHShowroom::TyresTitle;
+	Page.Under = Said.IsEmpty() ? Dollars(It.money) : FString::Printf(TEXT("%s   |   %s"), *Dollars(It.money), *Said);
+	for (int32 i = 0; i < dh::port::kTyreSets; ++i)
+	{
+		const Tyres Set = static_cast<Tyres>(i);
+		const dh::port::TyreSet& Each = dh::port::tyre_set(Set);
+		FString Note = UTF8_TO_TCHAR(Each.about);
+		if (i > 0)
+		{
+			Note += FString::Printf(TEXT(" Grip against the all-terrains: dry clay %s, wet clay %s, dry asphalt %s, wet asphalt %s, snow %s."), *FDHChoices::TyreGain(i, 0, 0), *FDHChoices::TyreGain(i, 0, 1), *FDHChoices::TyreGain(i, 1, 0), *FDHChoices::TyreGain(i, 1, 1), *FDHChoices::TyreGain(i, 2, 0));
+		}
+		FDHMenuRow Row = Press(TyresName(Set), Note, [this, Set, i] {
+			Career& Now = Session->Career();
+			const bool bHad = Now.has(Set);
+			const bool bDone = bHad ? Now.fit(Set) : Now.buy_tyres(Set);
+			KeepCareer();
+			ShowMine();
+			Menu->Show(TyresPage(!bDone ? TEXT("You can't pay for that") : bHad ? TEXT("They're on") : TEXT("They're yours, and on")), i);
+		}, It.fitted == Set ? FString(TEXT("On the car")) : It.has(Set) ? FString(TEXT("Yours")) : Dollars(Each.price));
+		Page.Rows.Add(Row);
+	}
+	Page.Back = [this] {
+		ShowMine();
+		Menu->Show(GaragePage(), 7);
+	};
 	Page.Rows.Add(Press(TEXT("Back"), FString(), Page.Back));
 	return Page;
 }
@@ -293,7 +342,7 @@ FDHMenuPage ADHGameMode::LotPage(const FString& Said)
 			if (i < int32(Now.lot.size()))
 			{
 				const CareerCar& Seen = Now.lot[i];
-				Showroom->Show(int32(Seen.style), FDHChoices::Paints()[Seen.paint].Color, INDEX_NONE, Seen.wear);
+				Showroom->Show(int32(Seen.style), FDHChoices::Paints()[Seen.paint].Color, INDEX_NONE, 0, Seen.wear);
 			}
 		};
 		Page.Rows.Add(Row);

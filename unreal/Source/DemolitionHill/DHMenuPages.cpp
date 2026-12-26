@@ -73,6 +73,8 @@ namespace
 		TEXT("Their company at the fair, cigarettes and all, follows Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
 		TEXT("#Career"),
 		TEXT("Its rules, prices and leagues follow the career mode of Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
+		TEXT("#Tyres"),
+		TEXT("What each set does on each kind of ground, and its tread, follow Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
 		TEXT("#Engines"),
 		TEXT("Close up they run on a gas simulation adapted from Firing Order, copyright 2026 Meenic, MIT License - github.com/Meenic/firing-order"),
 		TEXT("#Sounds"),
@@ -129,7 +131,7 @@ void ADHGameMode::AddCarRows(FDHMenuPage& Page)
 	const auto Changed = [this] {
 		Session->Remember();
 		const FDHChoices& Now = Session->Choices;
-		Showroom->Show(Now.Car, FDHChoices::Paints()[Now.Paint].Color, Now.Person);
+		Showroom->Show(Now.Car, FDHChoices::Paints()[Now.Paint].Color, Now.Person, Now.Tyres);
 	};
 	Page.Rows.Add(Choice(TEXT("Car"), TEXT("Heavy ones win the shoving, light ones get there first."), [&It] {
 		const dh::port::CarSetup Spec = dh::port::car_setup(static_cast<dh::port::BodyStyle>(It.Car));
@@ -147,6 +149,20 @@ void ADHGameMode::AddCarRows(FDHMenuPage& Page)
 		Changed();
 	}));
 	Page.Rows.Add(GearboxRow());
+	Page.Rows.Add(Choice(ADHShowroom::TyresRow, TEXT("Dirt tyres for dry clay, mud tyres for wet, slicks for dry asphalt, rain tyres for wet, and snow tyres for snow. The figure is their grip on this track and in this weather, against the all-terrains. Half of the bots have thought of it."), [this, &It] {
+		int32 Paving = It.Paving;
+		int32 Weather = It.Weather;
+		if (const dh::port::GuestSession* Guest = Net().Visiting())
+		{
+			Paving = Guest->plan().paving;  // it's the host who says where
+			Weather = Guest->plan().weather;
+		}
+		const FString Name = UTF8_TO_TCHAR(dh::port::tyre_set(static_cast<dh::port::Tyres>(It.Tyres)).name);
+		return It.Tyres == 0 ? Name : FString::Printf(TEXT("%s, %s"), *Name, *FDHChoices::TyreGain(It.Tyres, Paving, Weather));
+	}, [&It, Changed](int32 By) {
+		It.Tyres = Around(It.Tyres, By, dh::port::kTyreSets);
+		Changed();
+	}));
 }
 
 void ADHGameMode::AddPlanRows(FDHMenuPage& Page, TFunction<FDHMenuPage()> Again)
@@ -641,6 +657,7 @@ void ADHGameMode::RunMenu()
 	if (Showroom && Menu)
 	{
 		Showroom->LookIn(Menu->RowName() == DriverRow);
+		Showroom->LookAtTyres(Menu->RowName() == ADHShowroom::TyresRow || Menu->Title() == ADHShowroom::TyresTitle);
 	}
 	if (FramesToLoad > 0 && --FramesToLoad == 0)
 	{

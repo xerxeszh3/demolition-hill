@@ -37,6 +37,8 @@ struct FDHChoices
 	UPROPERTY()
 	int32 Person = 1;  // dh::port::person
 	UPROPERTY()
+	int32 Tyres = 0;  // dh::port::Tyres
+	UPROPERTY()
 	int32 Paving = 0;  // clay, asphalt, snow
 	UPROPERTY()
 	int32 Bots = 7;
@@ -54,6 +56,9 @@ struct FDHChoices
 	FString Name = TEXT("Driver");  // what others see
 	UPROPERTY()
 	FString Address;  // of the game last joined
+
+	/** "+9%": their grip against the all-terrains', where that's what's under them. */
+	static FString TyreGain(int32 Set, int32 Paving, int32 Weather);
 
 	bool Hill() const { return Game == int32(EDHGame::Hill); }
 	bool Eight() const { return Game == int32(EDHGame::Eight); }

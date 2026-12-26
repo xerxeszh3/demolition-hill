@@ -94,7 +94,7 @@ private:
     void choose(const BodyState& body, const std::vector<SeenCar>& others);
     void back_off(const OvalTrack& arena, const BodyState& body, const std::vector<SeenCar>& others);
     vehicle::DriverInput get_clear(const OvalTrack& arena, const BodyState& body, double speed, const std::vector<SeenCar>& others, double dt);
-    vehicle::DriverInput attack(const OvalTrack& arena, const BodyState& body, double speed, const SeenCar& them);
+    vehicle::DriverInput attack(const OvalTrack& arena, const Chassis& car, const BodyState& body, double speed, const SeenCar& them);
 
     Dice dice_;
     int victim_ = -1;

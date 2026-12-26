@@ -21,6 +21,7 @@ void FDHChoices::Clamp()
 	Car = FMath::Clamp(Car, 0, int32(dh::port::BodyStyle::Count) - 1);
 	Paint = FMath::Clamp(Paint, 0, Paints().Num() - 1);
 	Person = FMath::Clamp(Person, 0, dh::port::kPeople - 1);
+	Tyres = FMath::Clamp(Tyres, 0, dh::port::kTyreSets - 1);
 	Paving = FMath::Clamp(Paving, 0, 2);
 	Time = FMath::Clamp(Time, 0, int32(dh::port::Daytime::Count) - 1);
 	Weather = FMath::Clamp(Weather, 0, int32(dh::port::Weather::Count) - 1);
@@ -48,6 +49,14 @@ TConstArrayView<FDHChoices::FPaint> FDHChoices::Paints()
 		{TEXT("Black"), FLinearColor(0.012f, 0.012f, 0.013f)},
 	};
 	return All;
+}
+
+FString FDHChoices::TyreGain(int32 Set, int32 Paving, int32 Weather)
+{
+	const dh::vehicle::Paving On = static_cast<dh::vehicle::Paving>(Paving);
+	const double Gain = dh::port::tyre_gain(static_cast<dh::port::Tyres>(Set), On, dh::port::rains(static_cast<dh::port::Weather>(Weather), On));
+	const int32 Percent = FMath::RoundToInt32((Gain - 1.0) * 100.0);
+	return Percent == 0 ? FString(TEXT("the same")) : FString::Printf(TEXT("%+d%%"), Percent);
 }
 
 const TCHAR* FDHChoices::TimeName(int32 Time)
@@ -157,6 +166,7 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	FParse::Value(Line, TEXT("-car="), Choices.Car);
 	FParse::Value(Line, TEXT("-paint="), Choices.Paint);
 	FParse::Value(Line, TEXT("-driver="), Choices.Person);
+	FParse::Value(Line, TEXT("-tyres="), Choices.Tyres);
 	FParse::Value(Line, TEXT("-paving="), Choices.Paving);
 	Choices.Time = FParse::Param(Line, TEXT("day")) ? int32(dh::port::Daytime::Afternoon) : Choices.Time;
 	FParse::Value(Line, TEXT("-time="), Choices.Time);
@@ -180,7 +190,7 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	bInMenu &= Laps <= 0;
 	Net = MakeShared<FDHNet>();
-	const dh::port::Look Look{Choices.Car, Choices.Paint, Choices.Person};
+	const dh::port::Look Look{Choices.Car, Choices.Paint, Choices.Person, Choices.Tyres};
 	FString Where;
 	if (FParse::Param(Line, TEXT("host")))
 	{

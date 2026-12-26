@@ -29,6 +29,7 @@ public:
     // 0..1: how much of that sense it leaves out. 0 is as in the Godot game;
     // from there it brakes later, comes closer, and nudges what's in its way.
     double rough = 0.0;
+    double grip = 1.0;  // of its tyres, see tyre_gain
 
     // Looks around. `others` leaves out the car itself. Call every step.
     void look(const OvalTrack& track, const BodyState& me, double speed, const std::vector<SeenCar>& others, double dt);

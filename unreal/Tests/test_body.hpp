@@ -55,7 +55,7 @@ struct TestCar {
             const Vec3 mount = body.pose.to_world(chassis.mount(i));
             const dh::port::GroundPlane plane = track ? ground_under(*track, mount) : dh::port::GroundPlane{{}, {0.0, 1.0, 0.0}};
             hit = chassis.land(i, body.pose, plane.point, plane.normal);
-            hit.ground = track ? track_ground.sample(mount.x, mount.z) : ground;
+            hit.ground = track ? track_ground.sample(mount.x, mount.z, chassis.tyres, chassis.ground_speed()) : ground;
         }
     }
 

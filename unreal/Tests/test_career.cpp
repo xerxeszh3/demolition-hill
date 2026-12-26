@@ -112,6 +112,49 @@ void test_events() {
     check(!it.hurdle(it.events.back()).empty(), "a dead engine passes the inspection");
 }
 
+void test_tyres() {
+    Career it(5);
+    it.cars = {car_of(0, 100)};
+    it.money = 400;
+    check(it.has(Tyres::AllTerrain) && !it.has(Tyres::Slicks) && !it.fit(Tyres::Slicks) && !it.buy_tyres(Tyres::AllTerrain), "fits a set that isn't theirs");
+    check(it.buy_tyres(Tyres::Slicks) && it.money == 400 - tyre_set(Tyres::Slicks).price && it.fitted == Tyres::Slicks, "buying a set");
+    check(!it.buy_tyres(Tyres::Rain) && !it.has(Tyres::Rain), "bought with no money");
+    it.money = 5000;
+    check(!it.buy_tyres(Tyres::Slicks) && !it.buy_tyres(Tyres::Count) && !it.buy_tyres(static_cast<Tyres>(-1)) && !it.fit(static_cast<Tyres>(31)) && it.money == 5000, "bought twice, or what there isn't");
+    check(it.fit(Tyres::AllTerrain) && it.fitted == Tyres::AllTerrain && it.fit(Tyres::Slicks), "can't change back");
+    it.sell(0);
+    check(it.has(Tyres::Slicks), "sold with the car");
+
+    // Written down, and a career from before there were any still loads.
+    it.buy_tyres(Tyres::Mud);
+    const std::string text = it.save();
+    Career back(6);
+    check(back.load(text) && back.has(Tyres::Mud) && back.has(Tyres::Slicks) && !back.has(Tyres::Snow) && back.fitted == Tyres::Mud && back.save() == text, "tyres aren't kept");
+    const std::size_t from = text.find("tyres "), to = text.find('\n', from) + 1;
+    check(back.load(text.substr(0, from) + text.substr(to)) && back.tyre_sets == 1 && back.fitted == Tyres::AllTerrain && back.money == it.money, "an older career");
+    check(back.load(text.substr(0, from) + "tyres 8 5\n" + text.substr(to)) && back.tyre_sets == 9 && back.fitted == Tyres::AllTerrain, "fitted without having them");
+    back.start_over();
+    check(back.tyre_sets == 1 && back.fitted == Tyres::AllTerrain, "tyres from the last career");
+
+    double before = 0.0;
+    for (int in = 0; in < kLeagues; ++in) {
+        CareerEvent event = event_of(Contest::Race, in);
+        event.paving = 1;
+        event.weather = 1;
+        int right = 0, all = 0;
+        for (event.seed = 1; event.seed < 200; ++event.seed) {
+            for (const Tyres each : Career::rival_tyres(event)) {
+                ++all;
+                right += each == Tyres::Rain ? 1 : 0;
+            }
+        }
+        const double share = static_cast<double>(right) / all;
+        check(share > before + 0.1 && all == 199 * league(in).rivals, "a better league doesn't know its tyres better");
+        before = share;
+    }
+    check(before > 0.9, "the final is on the wrong tyres");
+}
+
 void test_leagues() {
     Career it(5);
     it.cars = {car_of(0, 100)};
@@ -364,6 +407,7 @@ int main() {
     test_prices();
     test_repairs();
     test_events();
+    test_tyres();
     test_leagues();
     test_never_stuck();
     test_careers();

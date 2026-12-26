@@ -91,6 +91,17 @@ FTransform DHBody::Wheel(const dh::port::Chassis& Chassis, int32 i, bool bFacesO
 	return FTransform(DHConvert::Rotation(Pose) * (bTurned ? MeshTurn.Inverse() : MeshTurn), DHConvert::Position(Pose.origin));
 }
 
+void DHBody::Tread(UMeshComponent* Wheel, int32 Tyres)
+{
+	for (int32 Slot = 0; Slot < Wheel->GetNumMaterials(); ++Slot)
+	{
+		if (UMaterialInstanceDynamic* Skin = Wheel->CreateDynamicMaterialInstance(Slot))
+		{
+			Skin->SetScalarParameterValue(TEXT("Tread"), float(Tyres));
+		}
+	}
+}
+
 void DHBody::Dirty(UMeshComponent* Mesh, const FLinearColor& Dirt)
 {
 	for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)

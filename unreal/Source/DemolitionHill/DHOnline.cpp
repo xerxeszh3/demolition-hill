@@ -40,7 +40,7 @@ bool ADHGameMode::IsGuest() const
 
 dh::port::Look ADHGameMode::MyLook() const
 {
-	return {Session->Choices.Car, Session->Choices.Paint, Session->Choices.Person};
+	return {Session->Choices.Car, Session->Choices.Paint, Session->Choices.Person, Session->Choices.Tyres};
 }
 
 dh::port::Plan ADHGameMode::MyPlan() const
@@ -61,18 +61,20 @@ void ADHGameMode::StartTogether()
 	for (const dh::port::Player& Each : Host->players())
 	{
 		const int32 Paint = FMath::Clamp(Each.look.paint, 0, FDHChoices::Paints().Num() - 1);
-		Round.cars.push_back({Each.id, Each.name, Each.look.style, Coat(FDHChoices::Paints()[Paint].Color), Each.look.person});
+		Round.cars.push_back({Each.id, Each.name, Each.look.style, Coat(FDHChoices::Paints()[Paint].Color), Each.look.person, Each.look.tyres});
 		Taken.push_back(Each.look.person);
 	}
 	const int32 People = int32(Round.cars.size());
 	const double FirstHue = FMath::FRandRange(0.0, 360.0);
+	const dh::vehicle::Paving Paving = static_cast<dh::vehicle::Paving>(Round.plan.paving);
+	const std::vector<dh::port::Tyres> Fitted = dh::port::crowd_tyres(dh::port::kMostCars, dh::port::kRightTyres, Paving, dh::port::rains(static_cast<dh::port::Weather>(Round.plan.weather), Paving), Round.seed);
 	const std::vector<int> Crowd = dh::port::crowd(FMath::Max(dh::port::kMostCars - People, 0), Taken, Round.plan.hill ? dh::port::truck_driver(Taken) : INDEX_NONE, Round.seed);
 	for (int32 i = People; i < FMath::Min(People + Round.plan.bots, dh::port::kMostCars); ++i)
 	{
 		const int32 Style = FMath::RandRange(0, int32(dh::port::BodyStyle::Count) - 1);
 		const FLinearColor Color = FLinearColor(float(FMath::Fmod(FirstHue + i * 137.5, 360.0)), FMath::FRandRange(0.5f, 0.9f), FMath::FRandRange(0.08f, 0.45f)).HSVToLinearRGB();
 		const char* Name = dh::port::car_setup(static_cast<dh::port::BodyStyle>(Style)).name;
-		Round.cars.push_back({-1, std::string(Name) + " " + std::to_string(i), Style, Coat(Color), Crowd[i - People]});
+		Round.cars.push_back({-1, std::string(Name) + " " + std::to_string(i), Style, Coat(Color), Crowd[i - People], int(Fitted[i])});
 	}
 	Net().Round = Host->start(Round);
 	Session->bInMenu = false;

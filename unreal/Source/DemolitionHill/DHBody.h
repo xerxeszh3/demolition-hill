@@ -23,6 +23,8 @@ namespace DHBody
 	/** Lets the first box, with the others welded to it, move and collide. In BeginPlay. */
 	void Start(UObject* Owner, const TArray<UBoxComponent*>& Boxes, const dh::port::CarSetup& Spec);
 
+	/** Gives a wheel the tread of those (dh::port::Tyres). */
+	void Tread(UMeshComponent* Wheel, int32 Tyres);
 	/** Wheel i in the body's space, ready for its mesh. bFacesOut: made for the right side only. */
 	FTransform Wheel(const dh::port::Chassis& Chassis, int32 i, bool bFacesOut);
 	void Dirty(UMeshComponent* Mesh, const FLinearColor& Dirt);

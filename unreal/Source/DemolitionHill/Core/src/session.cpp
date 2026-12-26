@@ -7,6 +7,7 @@
 #include <random>
 
 #include "dh/port/car_specs.hpp"
+#include "dh/port/tyres.hpp"
 
 namespace dh::port {
 namespace {
@@ -52,13 +53,14 @@ void write(Writer& w, const Look& look) {
     w.u8(static_cast<std::uint8_t>(look.style));
     w.u8(static_cast<std::uint8_t>(look.paint));
     w.u8(static_cast<std::uint8_t>(look.person));
+    w.u8(static_cast<std::uint8_t>(look.tyres));
 }
 bool read(Reader& in, Look& look) {
-    std::uint8_t style = 0, paint = 0, person = 0;
-    if (!in.u8(style) || !in.u8(paint) || !in.u8(person) || style >= static_cast<int>(BodyStyle::Count) || person >= kPeople) {
+    std::uint8_t style = 0, paint = 0, person = 0, tyres = 0;
+    if (!in.u8(style) || !in.u8(paint) || !in.u8(person) || !in.u8(tyres) || style >= static_cast<int>(BodyStyle::Count) || person >= kPeople || tyres >= kTyreSets) {
         return false;
     }
-    look = {style, paint, person};
+    look = {style, paint, person, tyres};
     return true;
 }
 
@@ -164,6 +166,7 @@ Bytes encode_round(const RoundConfig& round) {
         w.text(car.name, kMostNameBytes);
         w.u8(static_cast<std::uint8_t>(car.style));
         w.u8(static_cast<std::uint8_t>(car.person));
+        w.u8(static_cast<std::uint8_t>(car.tyres));
         for (const double each : car.color) {
             w.half(each);
         }
@@ -178,14 +181,15 @@ bool decode_round(Reader& in, RoundConfig& round) {
     }
     round.cars.assign(count, {});
     for (RoundCar& car : round.cars) {
-        std::uint8_t player = 0, style = 0, person = 0;
-        if (!in.u8(player) || !in.text(car.name, kMostNameBytes) || !in.u8(style) || !in.u8(person) || style >= static_cast<int>(BodyStyle::Count) || person >= kPeople) {
+        std::uint8_t player = 0, style = 0, person = 0, tyres = 0;
+        if (!in.u8(player) || !in.text(car.name, kMostNameBytes) || !in.u8(style) || !in.u8(person) || !in.u8(tyres) || style >= static_cast<int>(BodyStyle::Count) || person >= kPeople || tyres >= kTyreSets) {
             return false;
         }
         car.player = player == 255 ? -1 : player;
         car.name = clean_name(car.name);
         car.style = style;
         car.person = person;
+        car.tyres = tyres;
         for (double& each : car.color) {
             if (!in.half(each)) {
                 return false;

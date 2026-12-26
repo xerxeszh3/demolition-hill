@@ -254,6 +254,9 @@ public:
 	// Before BeginPlay: with its headlights on; and the player's own, which light the road properly.
 	bool bHeadlights = false;
 	bool bOwnView = false;
+	/** What it runs on (dh::port::Tyres). After Setup, before it's spawned. */
+	void Fit(int32 Tyres);
+	int32 Tyres() const { return int32(Chassis.tyres); }
 	/** Who sits in it (dh::port::person). Once. */
 	void Seat(int32 Person);
 	/** Pulls the handbrake now and then, to see it slide. For tests. */

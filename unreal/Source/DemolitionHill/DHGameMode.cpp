@@ -164,7 +164,7 @@ void ADHGameMode::StartPlay()
 	{
 		Showroom = World->SpawnActor<ADHShowroom>();
 		Showroom->Open(Lamps > 0.5f);
-		Showroom->Show(Chosen.Car, FDHChoices::Paints()[Chosen.Paint].Color, Chosen.Person);
+		Showroom->Show(Chosen.Car, FDHChoices::Paints()[Chosen.Paint].Color, Chosen.Person, Chosen.Tyres);
 		Player->SetViewTarget(Showroom);
 		if (Net().Online() || !Net().Trouble.IsEmpty())
 		{
@@ -284,6 +284,8 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 	{
 		Truck->Seat(Trucker);
 	}
+	const dh::port::OvalTrack& Under = Track->Shape();
+	const std::vector<dh::port::Tyres> Fitted = bCareer ? dh::port::Career::rival_tyres(*Session->Event) : dh::port::crowd_tyres(Count, dh::port::kRightTyres, Under.paving, Under.raining, Field->Seed);
 	for (int32 i = 0; i < Count; ++i)
 	{
 		ADHCar* New = GetWorld()->SpawnActorDeferred<ADHCar>(ADHCar::StaticClass(), Places[i], nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -337,6 +339,8 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 			New->Title = bBot ? FString(UTF8_TO_TCHAR(It.name.c_str())) : FString(TEXT("You"));
 			New->Paint(FLinearColor(float(It.color[0]), float(It.color[1]), float(It.color[2])));
 		}
+		// The first of a career's rivals is car 1.
+		New->Fit(Given ? (*Given)[i].tyres : bBot ? int32(Fitted[bCareer ? i - 1 : i]) : bCareer ? int32(Session->Career().fitted) : Session->Choices.Tyres);
 		New->Seat(Given ? (*Given)[i].person : bBot ? Crowd[i] : Session->Choices.Person);
 		New->FinishSpawning(Places[i]);
 		Cars.Add(New);
@@ -800,7 +804,7 @@ bool ADHGameMode::RaceTested()
 		Rounds = FString::Printf(TEXT("%s after %.1f s\n"), RoundOver() ? TEXT("race over") : TEXT("FAILED: the race doesn't end"), Elapsed);
 		for (const dh::port::Standing& Each : Standings())
 		{
-			Rounds += FString::Printf(TEXT("  %s: %d laps, %.2f s, best %.2f s%s%s, put back on the track %d times\n"), *Cars[Each.car]->Title, Each.laps, Each.time, Each.best,
+			Rounds += FString::Printf(TEXT("  %s, %s: %d laps, %.2f s, best %.2f s%s%s, put back on the track %d times\n"), *Cars[Each.car]->Title, UTF8_TO_TCHAR(dh::port::tyre_set(static_cast<dh::port::Tyres>(Cars[Each.car]->Tyres())).name), Each.laps, Each.time, Each.best,
 				Each.home ? TEXT(", home") : TEXT(""), Each.out ? TEXT(", out") : TEXT(""), Cars[Each.car]->Status().Resets);
 		}
 	}

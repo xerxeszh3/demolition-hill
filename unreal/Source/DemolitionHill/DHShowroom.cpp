@@ -32,6 +32,12 @@ namespace
 	constexpr float CloseSwing = 6.0f;  // ... give or take
 	constexpr float PastMirror = 17.0f;  // the hatch has a big mirror in the way
 	constexpr float CloseQuick = 3.5f;   // 1/s
+	// And for a front wheel, steered this far out.
+	const FVector TyreFrom(-165.0, -4.0, 22.0);
+	const FVector TyreAt(0.0, -46.0, 6.0);
+	constexpr float TyreFov = 44.0f;
+	constexpr float TyreYaw = 238.0f;
+	constexpr float TyreSteer = 30.0f;
 }
 
 ADHShowroom::ADHShowroom()
@@ -84,7 +90,7 @@ void ADHShowroom::Open(bool bNight)
 	}
 }
 
-void ADHShowroom::Show(int32 Style, const FLinearColor& Paint, int32 Person, const dh::port::Wear& Wear)
+void ADHShowroom::Show(int32 Style, const FLinearColor& Paint, int32 Person, int32 Tyres, const dh::port::Wear& Wear)
 {
 	const auto Same = [](const dh::port::Wear& A, const dh::port::Wear& B) {
 		return A.health == B.health && A.lost == B.lost && std::equal(A.marks.begin(), A.marks.end(), B.marks.begin(), B.marks.end(), [](const dh::port::Impact& P, const dh::port::Impact& Q) { return P.impulse == Q.impulse && P.point.x == Q.point.x && P.point.z == Q.point.z; });
@@ -130,6 +136,7 @@ void ADHShowroom::Show(int32 Style, const FLinearColor& Paint, int32 Person, con
 			Wheel->DestroyComponent();
 		}
 		Wheels.Reset();
+		Straight.Reset();
 
 		const dh::port::CarSetup Spec = dh::port::car_setup(static_cast<dh::port::BodyStyle>(Style));
 		Body = NewObject<UDHBodywork>(this);
@@ -160,7 +167,12 @@ void ADHShowroom::Show(int32 Style, const FLinearColor& Paint, int32 Person, con
 			Wheel->SetRelativeTransform(DHBody::Wheel(Chassis, i, Own != nullptr));
 			Wheel->RegisterComponent();
 			Wheels.Add(Wheel);
+			Straight.Add(Wheel->GetRelativeRotation().Quaternion());
 		}
+	}
+	for (UStaticMeshComponent* Wheel : Wheels)
+	{
+		DHBody::Tread(Wheel, Tyres);
 	}
 	if (bNew || !Same(Worn, Wear))
 	{
@@ -182,9 +194,33 @@ void ADHShowroom::Tick(float DeltaSeconds)
 		Body->Step(DeltaSeconds, Still, nullptr);
 	}
 	Near = FMath::FInterpTo(Near, bClose && Occupant ? 1.0f : 0.0f, DeltaSeconds, CloseQuick);
+	NearTyre = FMath::FInterpTo(NearTyre, bTyres && Wheels.Num() ? 1.0f : 0.0f, DeltaSeconds, CloseQuick);
+	for (int32 i = 0; i < FMath::Min(Wheels.Num(), 2); ++i)
+	{
+		Wheels[i]->SetRelativeRotation(FQuat(FVector::UpVector, -FMath::DegreesToRadians(TyreSteer * NearTyre)) * Straight[i]);
+	}
 	const double Yaw = Stand->GetRelativeRotation().Yaw;
-	const double Rest = CloseYaw + (Shown == int32(dh::port::BodyStyle::Hatch) ? PastMirror : 0.0f) + CloseSwing * FMath::Sin(Clock * 0.45f);
-	Stand->SetRelativeRotation(FRotator(0.0, bClose ? Yaw + FMath::FindDeltaAngleDegrees(Yaw, Rest) * FMath::Min(DeltaSeconds * CloseQuick, 1.0f) : Yaw + Turn * DeltaSeconds, 0.0));
+	const double Rest = (bTyres ? TyreYaw : CloseYaw + (Shown == int32(dh::port::BodyStyle::Hatch) ? PastMirror : 0.0f)) + CloseSwing * FMath::Sin(Clock * 0.45f);
+	Stand->SetRelativeRotation(FRotator(0.0, bClose || bTyres ? Yaw + FMath::FindDeltaAngleDegrees(Yaw, Rest) * FMath::Min(DeltaSeconds * CloseQuick, 1.0f) : Yaw + Turn * DeltaSeconds, 0.0));
+	FVector Eye = From;
+	FVector To = At;
+	float Wide = Fov;
+	if (Wheels.Num())
+	{
+		const FVector Hub = Stand->GetRelativeTransform().TransformPosition(Wheels[0]->GetRelativeLocation());
+		Eye += (Hub + TyreFrom - From) * NearTyre;
+		To += (Hub + TyreAt - At) * NearTyre;
+		Wide += (TyreFov - Fov) * NearTyre;
+	}
+	if (Occupant)
+	{
+		const FVector Face = Stand->GetRelativeTransform().TransformPosition(Occupant->Face());
+		Eye += (Face + CloseFrom - From) * Near;
+		To += (Face + CloseAt - At) * Near;
+		Wide += (CloseFov - Fov) * Near;
+	}
+	Camera->SetRelativeLocationAndRotation(Eye, (To - Eye).Rotation());
+	Camera->SetFieldOfView(Wide);
 	if (!Occupant)
 	{
 		return;
@@ -192,8 +228,4 @@ void ADHShowroom::Tick(float DeltaSeconds)
 	// A look round now and then, or at whoever's looking in.
 	const double Glance = FMath::Sin(Clock * 0.6f) * FMath::Sin(Clock * 0.23f);
 	Occupant->Step(DeltaSeconds, {}, FMath::Lerp(Glance * 0.9, -0.85 + Glance * 0.3, double(Near)), FVector::ZeroVector);
-	const FVector Face = Stand->GetRelativeTransform().TransformPosition(Occupant->Face());
-	const FVector Eye = FMath::Lerp(From, Face + CloseFrom, Near);
-	Camera->SetRelativeLocationAndRotation(Eye, (FMath::Lerp(At, Face + CloseAt, Near) - Eye).Rotation());
-	Camera->SetFieldOfView(FMath::Lerp(Fov, CloseFov, Near));
 }

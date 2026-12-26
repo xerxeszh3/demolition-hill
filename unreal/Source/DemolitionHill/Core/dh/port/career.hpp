@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "dh/port/car_specs.hpp"
+#include "dh/port/tyres.hpp"
 #include "dh/port/wreck.hpp"
 
 // Career mode's book-keeping: buy a car, win money with it, and keep it (or
@@ -68,6 +69,8 @@ public:
     bool champion = false;
     std::vector<CareerCar> cars;
     int current = 0;                  // the one that goes to the next event
+    std::uint32_t tyre_sets = 1;      // theirs: a bit for each of Tyres. They fit every car, and last
+    Tyres fitted = Tyres::AllTerrain;
     std::vector<CareerCar> lot;       // for sale
     std::vector<CareerEvent> events;  // on offer
     std::vector<std::string> news;    // what happened last
@@ -87,6 +90,14 @@ public:
     bool sell(int which);
     bool repair(int which, Job job);
 
+    bool has(Tyres tyres) const { return (tyre_sets >> static_cast<int>(tyres) & 1u) != 0; }
+    // Puts them on as well.
+    bool buy_tyres(Tyres tyres);
+    bool fit(Tyres tyres);
+    static vehicle::Paving paving(const CareerEvent& event) { return static_cast<vehicle::Paving>(event.paving); }
+    static bool raining(const CareerEvent& event);
+    static Tyres best_for(const CareerEvent& event) { return best_tyres(paving(event), raining(event)); }
+
     static int fee(const CareerEvent& event) { return league(event.league).fee; }
     // $ for coming in at `place`, from 1.
     static int prize(const CareerEvent& event, int place);
@@ -99,6 +110,8 @@ public:
     void settle(const CareerEvent& event, int place, const Wear& wear, bool gave_up = false);
     // Who else drives in it: the better the league, the better their cars.
     static std::vector<CareerCar> rivals(const CareerEvent& event);
+    // And the more of them have thought of their tyres.
+    static std::vector<Tyres> rival_tyres(const CareerEvent& event);
 
     std::string save() const;
     // False if that isn't a career; it's left as it was then.

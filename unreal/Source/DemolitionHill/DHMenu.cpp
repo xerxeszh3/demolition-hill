@@ -157,7 +157,8 @@ public:
 		}
 		ChildSlot
 		[
-			SNew(SBox).HeightOverride(44.0f)
+			// A long page has lower ones, to leave room for the note.
+			SNew(SBox).HeightOverride(FMath::Min(44.0f, 750.0f / FMath::Max(Menu->Rows(), 1)))
 			[
 				SNew(SBorder).BorderImage(White()).Padding(FMargin(0.0f, 0.0f, 16.0f, 0.0f))
 				.BorderBackgroundColor_Lambda([Lit] { return FSlateColor(Lit() ? FLinearColor(1.0f, 1.0f, 1.0f, 0.07f) : FLinearColor::Transparent); })

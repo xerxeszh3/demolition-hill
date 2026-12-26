@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "dh/port/vec.hpp"
+#include "dh/port/tyres.hpp"
 #include "dh/vehicle/surface.hpp"
 
 namespace dh::port {
@@ -163,7 +164,11 @@ std::vector<Outline> outlines(const OvalTrack& track, double lateral);
 // Nor does it know wet asphalt.
 struct TrackGround : vehicle::OvalGround {
     OvalTrack shape;
-    vehicle::GroundSample sample(double x, double z) const;
+    // As those tyres have it, going over it at `speed` (m/s).
+    vehicle::GroundSample sample(double x, double z, Tyres tyres = Tyres::AllTerrain, double speed = 0.0) const;
+    // The grip at a place on the oval that isn't asphalt, put together from
+    // what's there: native/core's own for the all-terrains.
+    vehicle::SurfaceGrip made_up(double along, double lateral, Tyres tyres) const;
     // Of the rain that stands on the ground there: 0 none .. 1 a deep puddle.
     double water(double x, double z) const;
     // The same place on the oval.

@@ -412,6 +412,53 @@ Bump = normalize(float3(Bump.xy * (1.0 - pooled * 0.95) + ring * pooled, Bump.z)
 return color * %(tint)s * lerp(0.75, 1.15, macro);
 """
 
+# The tread of a set of tyres (dh::port::Tyres, 0 is the one in the picture),
+# drawn where the picture has its own: across the top. The patterns are those of
+# car_tire.gdshader in Jim Smith's Demolition Hill (GPL-3.0-or-later).
+TREADS = """
+float studs = 0.0, groove = 1.0;
+if (Tread > 0.5 && UV.y < 0.176)
+{
+    #define RIDGE(X, GAP) (smoothstep((GAP) - soft, (GAP) + soft, X) * smoothstep((GAP) - soft, (GAP) + soft, 1.0 - (X)))
+    float around = atan2(p.z, p.y) / 6.2832 + 0.5;
+    float a = clamp(p.x / 0.118, -1.0, 1.0), side = a < 0.0 ? 0.0 : 1.0, b = abs(a);
+    // Softer the further away, and then only its average.
+    float soft = clamp(Depth * 0.00006, 0.03, 0.4);
+    float shown = saturate(1.6 - Depth * 0.0009);
+    float h = 1.0;
+    if (Tread < 1.5)  // dirt: a grid of square blocks
+    {
+        h = RIDGE(frac(around * 34.0), 0.13) * RIDGE(frac(a * 2.5 + 0.5), 0.08);
+    }
+    else if (Tread < 2.5)  // mud: chevrons of tall lugs with wide gaps
+    {
+        h = RIDGE(frac(around * 17.0 + side * 0.5 - b * 0.7), 0.24) * smoothstep(0.02, 0.08, b);
+    }
+    else if (Tread > 3.5 && Tread < 4.5)  // rain: channels all the way round, and curved ones feeding them
+    {
+        h = smoothstep(0.05, 0.09, b) * smoothstep(0.05, 0.09, abs(b - 0.45)) * lerp(1.0, RIDGE(frac(around * 20.0 - b * b * 1.6), 0.1), smoothstep(0.08, 0.2, b));
+    }
+    else if (Tread > 4.5)  // snow: small blocks cut across, and steel studs
+    {
+        float row = floor(b * 3.0);
+        h = RIDGE(frac(around * 44.0 + row * 0.5 + side * 0.25), 0.12) * RIDGE(frac(b * 3.0), 0.07);
+        h *= 1.0 - 0.35 * smoothstep(0.6, 1.0, sin(around * 6.2832 * 176.0)) * saturate(1.3 - Depth * 0.002);
+        float2 at = float2((frac(around * 22.0 + step(0.45, b) * 0.5) - 0.5) * 3.2, (abs(b - 0.45) - 0.24) * 3.6);
+        studs = smoothstep(0.17, 0.12, length(at)) * shown;
+    }
+    float middle = Tread < 1.5 ? 0.6 : Tread < 2.5 ? 0.5 : Tread < 3.5 ? 1.0 : 0.75;
+    float worn = 0.85 + 0.3 * fine;
+    // Slicks have been scrubbed in: a little paler, with fine lines round them.
+    float3 rubber = float3(0.021, 0.0205, 0.02) * worn;
+    if (Tread > 2.5 && Tread < 3.5)
+    {
+        rubber *= 1.25 + 0.35 * (TEX(Noise, float2(a * 2.0, around * 0.6)).r - 0.5);
+    }
+    groove = lerp(middle, h, shown);
+    color = lerp(float3(0.0025, 0.0025, 0.0025), rubber, groove);
+}
+"""
+
 PAINT = SAMPLE + """
 float3 p = Local * 0.01;
 // Along the car and up it, with a bit of across for the parts that face ahead or up.
@@ -431,6 +478,7 @@ float3 dustColor = lerp(float3(0.26, 0.19, 0.13), float3(0.6, 0.64, 0.7), Dirt.a
 // Whatever was on it before the snow is still mud.
 float3 mudColor = lerp(float3(0.10, 0.065, 0.04), float3(0.58, 0.62, 0.69), Dirt.a * max(splat, saturate(Dirt.r * 1.5)));
 float3 color = %(base)s;
+%(treads)s
 // Damage: x bent (paint crazes, then flakes off), y rubbed bare along the side.
 float2 hurt = Hurt * Worn;
 float streak = TEX(Noise, float2(p.y * 0.4 + p.x * 0.3, p.z * 6.0)).r * 0.6 + TEX(Noise, float2(p.y * 1.1, p.z * 17.0)).r * 0.4;
@@ -448,11 +496,15 @@ bare *= 1.0 - inside;
 dust *= 1.0 - 0.75 * Wet;
 color = lerp(color, dustColor, dust * %(dust)s);
 color = lerp(color, mudColor, mud);
+// The road wipes a tyre's blocks and studs, not what's between them.
+color *= lerp(0.22, 1.0, groove);
+color = lerp(color, float3(0.5, 0.5, 0.52), studs * (1.0 - 0.4 * mud));
 Rough = lerp(lerp(lerp(%(rough)s, 0.45, bare), 0.75, dust * %(dust)s), 0.9, mud);
 // Rain: mud shines, and paint runs with it.
 color *= lerp(1.0, 0.6, Wet * mud);
 Rough *= lerp(1.0, 0.45, Wet);
-Metal = max(%(metal)s, bare * 0.6) * (1.0 - max(mud, dust * 0.5));
+Rough = lerp(Rough, 0.35, studs * (1.0 - mud));
+Metal = max(max(%(metal)s, studs), bare * 0.6) * (1.0 - max(mud, dust * 0.5));
 %(coat)s
 return color;
 """
@@ -836,8 +888,9 @@ def folds(graph):
         problems.append(graph.name + ": folding not connected")
 
 
-def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb * Tint", scars=1.0, pictures=None, cut_out=False):
-    """pictures: BaseC and, for occlusion, roughness and metal, BaseR."""
+def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb * Tint", scars=1.0, pictures=None, cut_out=False, treads=False):
+    """pictures: BaseC and, for occlusion, roughness and metal, BaseR.
+    treads: it's a wheel, whose tyre comes in sets."""
     settings = {"blend_mode": unreal.BlendMode.BLEND_MASKED} if cut_out else {}
     graph = Graph(name, unreal.MaterialShadingModel.MSM_CLEAR_COAT if coat else None, two_sided=True, **settings)
     folds(graph)
@@ -852,6 +905,9 @@ def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb 
     graph.feed("Hurt", graph.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1))
     graph.feed("Worn", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Worn", default_value=0.0))
     graph.feed("Scars", graph.node(unreal.MaterialExpressionConstant, r=scars))
+    if treads:
+        graph.feed("Tread", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Tread", default_value=0.0))
+        graph.feed("Depth", graph.node(unreal.MaterialExpressionPixelDepth))
     graph.wet()
     graph.textures(Noise=noise)
     outputs = {"Rough": (F1, P.MP_ROUGHNESS), "Metal": (F1, P.MP_METALLIC)}
@@ -861,7 +917,7 @@ def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb 
     if cut_out:
         outputs["Mask"] = (F1, P.MP_OPACITY_MASK)
     return graph.finish(PAINT % {
-        "rough": rough, "metal": metal, "dust": dust, "base": base, "coated": "1.0" if coat else "0.0",
+        "treads": TREADS if treads else "float studs = 0.0, groove = 1.0;", "rough": rough, "metal": metal, "dust": dust, "base": base, "coated": "1.0" if coat else "0.0",
         "coat": "Coat = (1.0 - max(mud, dust)) * (1.0 - max(bare, crazed * 0.6)) * (1.0 - inside); CoatRough = 0.08 + dust * 0.4;" if coat else "Mask = TEX(BaseC, UV).a > 0.4 ? 1.0 : 0.0;" if cut_out else "",
     }, outputs)
 
@@ -937,7 +993,7 @@ def car_slots(noise):
         "Frame": part("M_CarFrame", "frame", "0.6"),
         "SeatsDark": part("M_CarSeatsDark", "seats_dark", "0.5", scars=0.0),
         "Seats": part("M_CarSeats", "seats", "0.5", scars=0.0),
-        "Wheel": part("M_CarWheel", "wheel", "0.6", scars=0.0),
+        "Wheel": part("M_CarWheel", "wheel", "0.6", scars=0.0, treads=True),
         "Plate": part("M_CarPlate", "plate", "0.6", orm=False, metal="0.0", cut_out=True),
         "Badge": part("M_CarBadge", "badge", "0.4", scars=0.0, orm=False, metal="0.7", cut_out=True),
         "LampsLit": lit_lamps(load("lights", "color", "jpg")),

@@ -253,7 +253,7 @@ vehicle::DriverInput DerbyDriver::get_clear(const OvalTrack& arena, const BodySt
     return out;
 }
 
-vehicle::DriverInput DerbyDriver::attack(const OvalTrack& arena, const BodyState& body, double speed, const SeenCar& them) {
+vehicle::DriverInput DerbyDriver::attack(const OvalTrack& arena, const Chassis& car, const BodyState& body, double speed, const SeenCar& them) {
     // Where they'll be when it gets there, but not in the wall.
     const double gap = (them.pose.origin - body.pose.origin).length();
     const double arrive = std::clamp(gap / std::max(body.linear_velocity.length(), 6.0), 0.0, 1.5);
@@ -276,7 +276,8 @@ vehicle::DriverInput DerbyDriver::attack(const OvalTrack& arena, const BodyState
     // As fast as the bend that leads there allows.
     const double bend = 2.0 * std::sin(std::min(std::abs(angle), 0.5 * kPi)) / distance;
     const double grip = arena.paving == vehicle::Paving::Snow ? 4.0 : (arena.paving == vehicle::Paving::Asphalt ? 7.0 : 5.2) * arena.weather_grip();
-    const double desired = std::clamp(std::sqrt(grip / std::max(bend, 1e-3)), 4.0, kTopSpeed * mix(0.6, 1.0, rough));
+    const double hold = grip * tyre_gain(car.tyres, arena.paving, arena.raining);
+    const double desired = std::clamp(std::sqrt(hold / std::max(bend, 1e-3)), 4.0, kTopSpeed * mix(0.6, 1.0, rough));
     out.steer = std::clamp(angle * kSteerGain, -1.0, 1.0);
     out.throttle = std::clamp((desired - speed) * 0.6, 0.0, std::min(pedal, pedal_));
     out.brake = speed > 4.0 && speed > desired + 2.5 ? std::min((speed - desired) * 0.12, 0.6) : 0.0;
@@ -351,7 +352,7 @@ vehicle::DriverInput DerbyDriver::update(const OvalTrack& arena, const Chassis& 
         back_off(arena, body, others);
         return get_clear(arena, body, speed, others, dt);
     }
-    return attack(arena, body, speed, *them);
+    return attack(arena, car, body, speed, *them);
 }
 
 // --- Where things stand -----------------------------------------------------------
