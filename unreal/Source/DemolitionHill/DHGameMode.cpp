@@ -33,6 +33,7 @@
 #include "DHCar.h"
 #include "DHConvert.h"
 #include "DHCrashes.h"
+#include "DHDriver.h"
 #include "DHFair.h"
 #include "DHHud.h"
 #include "DHMenu.h"
@@ -128,7 +129,8 @@ void ADHGameMode::StartPlay()
 	Shape.raining = dh::port::rains(Weather, On);
 	UKismetMaterialLibrary::SetScalarParameterValue(World, LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/Art/Materials/Weather.Weather")), TEXT("Wet"), Shape.raining ? 1.0f : 0.0f);
 	Track->Build(Shape);
-	World->SpawnActor<ADHFair>()->Build(Track, Lamps);
+	Fair = World->SpawnActor<ADHFair>();
+	Fair->Build(Track, Lamps);
 	if (Paving == 2 || Shape.raining)
 	{
 		ADHSnowfall* Snowfall = World->SpawnActorDeferred<ADHSnowfall>(ADHSnowfall::StaticClass(), FTransform::Identity);
@@ -162,6 +164,7 @@ void ADHGameMode::StartPlay()
 	Sound = World->SpawnActor<ADHSound>();
 	Sound->bInBackground = bShow;
 	Sound->Follow(Track, Dirty, Truck != nullptr, Field->Seed);
+	Fair->Follow(Sound);
 	APlayerController* Player = World->GetFirstPlayerController();
 	if (Player && bShow)
 	{
@@ -540,6 +543,14 @@ void ADHGameMode::Tick(float DeltaSeconds)
 		{
 			RunDeckTest();
 		}
+		else if (FParse::Param(FCommandLine::Get(), TEXT("lineup")))
+		{
+			RunLineUp();
+		}
+		else if (FParse::Param(FCommandLine::Get(), TEXT("crowd")))
+		{
+			RunCrowdTest();
+		}
 		else if (Trailer)
 		{
 			RunHillTest();
@@ -571,6 +582,90 @@ void ADHGameMode::Look(const FVector& From, const FVector& At)
 	ACameraActor* Camera = GetWorld()->SpawnActor<ACameraActor>(From, (At - From).Rotation());
 	Camera->GetCameraComponent()->SetFieldOfView(80.0f);
 	GetWorld()->GetFirstPlayerController()->SetViewTarget(Camera);
+}
+
+/** Looks in at the window of every car, and of the truck, for who's at the wheel. */
+void ADHGameMode::RunLineUp()
+{
+	constexpr double Each = 0.6;  // s, for the picture to settle
+	TArray<ADHCar*> All(ObjectPtrDecay(Cars));
+	if (Truck)
+	{
+		All.Add(Truck);
+	}
+	if (LookedInto >= 0 && Elapsed > AimedAt + Each - 0.15 && !bAimed)
+	{
+		bAimed = true;
+		TakePicture(*FString::Printf(TEXT("%02d.png"), LookedInto));
+	}
+	if (Elapsed < 1.0 || (LookedInto >= 0 && Elapsed < AimedAt + Each))
+	{
+		return;
+	}
+	if (++LookedInto >= All.Num())
+	{
+		FString Report;
+		int32 Empty = 0;
+		for (const ADHCar* Every : All)
+		{
+			if (!Every->AtTheWheel() || !Every->AtTheWheel()->Here())
+			{
+				++Empty;
+				Report += FString::Printf(TEXT("FAILED: nobody in %s\n"), *Every->Title);
+			}
+		}
+		Finish(Report + FString::Printf(TEXT("somebody at the wheel of %d cars out of %d\n"), All.Num() - Empty, All.Num()));
+		return;
+	}
+	AimedAt = Elapsed;
+	bAimed = false;
+	const ADHCar* Now = All[LookedInto];
+	const FVector Face = Now->AtTheWheel() ? Now->AtTheWheel()->Face() : FVector::ZeroVector;
+	// From the front, on their own side, along with the car.
+	const FVector From = Face + FVector(150.0, -200.0, 45.0);
+	ACameraActor* Camera = GetWorld()->SpawnActor<ACameraActor>();
+	Camera->GetRootComponent()->SetMobility(EComponentMobility::Movable);
+	Camera->AttachToComponent(Now->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+	Camera->SetActorRelativeLocation(From);
+	Camera->SetActorRelativeRotation((Face - FVector(0.0, 0.0, 15.0) - From).Rotation());
+	Camera->GetCameraComponent()->SetFieldOfView(50.0f);
+	GetWorld()->GetFirstPlayerController()->SetViewTarget(Camera);
+}
+
+void ADHGameMode::RunCrowdTest()
+{
+	struct FMoment
+	{
+		double At;  // s
+		float Mood;  // from the moment before
+		double Along, Away, High;  // m
+	};
+	// From where a car goes by, from close up, and again a little later: they must have moved.
+	const FMoment Moments[] = {{3.0, 0.0f, 6.0, 14.0, 1.6}, {3.6, 0.0f, 6.0, 14.0, 1.6}, {6.0, 0.0f, 2.0, 3.0, 2.2}, {9.0, 0.6f, 2.0, 3.0, 2.2}, {12.0, 1.0f, 2.0, 3.0, 2.2}, {12.6, 1.0f, 2.0, 3.0, 2.2}, {15.0, 1.0f, 6.0, 14.0, 1.6}, {17.0, 1.0f, 16.0, 45.0, 6.0}};
+	if (Pictures >= UE_ARRAY_COUNT(Moments))
+	{
+		if (Elapsed > Moments[UE_ARRAY_COUNT(Moments) - 1].At + 0.5)
+		{
+			Finish(FString::Printf(TEXT("%d fans, excited %.2f\n"), Fair->HowMany(), Fair->HowExcited()));
+		}
+		return;
+	}
+	const FMoment& Now = Moments[Pictures];
+	Fair->Forced = Now.Mood;
+	if (!bAimed)
+	{
+		bAimed = true;
+		const FVector From = Fair->BeforeStand(Now.Along, Now.Away, Now.High);
+		ACameraActor* Camera = GetWorld()->SpawnActor<ACameraActor>(From, (Fair->BeforeStand(0.0, -3.0, 2.6) - From).Rotation());
+		Camera->GetCameraComponent()->SetFieldOfView(75.0f);
+		GetWorld()->GetFirstPlayerController()->SetViewTarget(Camera);
+	}
+	if (Elapsed > Now.At)
+	{
+		bAimed = false;
+		TakePicture(*FString::Printf(TEXT("%02d.png"), Pictures));
+		++Pictures;
+	}
 }
 
 /** Watches the bots until one of them wins. */

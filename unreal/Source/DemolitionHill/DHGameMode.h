@@ -19,6 +19,7 @@
 #include "DHGameMode.generated.h"
 
 class ADHCar;
+class ADHFair;
 class ADHShowroom;
 class ADHSound;
 class ADHTrack;
@@ -198,6 +199,9 @@ private:
 	bool RaceTested();
 	void RunHillTest();
 	void RunDerbyTest();
+	void RunLineUp();
+	/** Looks at the crowd, bored and then not. */
+	void RunCrowdTest();
 	void RunDeckTest();
 	void Finish(FString Report);
 	void Look(const FVector& From, const FVector& At);
@@ -264,6 +268,9 @@ private:
 	int32 TestLaps = 0;
 	bool bAimed = false;
 	double AimedAt = 0.0;
+	UPROPERTY()
+	TObjectPtr<ADHFair> Fair;
+	int32 LookedInto = -1;  // which car a line-up is at
 	double FirstAboard = 0.0;
 	bool bDeckTest = false;
 	int32 DeckMove = -1;

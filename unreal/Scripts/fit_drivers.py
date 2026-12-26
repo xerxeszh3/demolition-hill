@@ -969,6 +969,27 @@ def belts(mesh, cloth, shoulders, color):
     tube(mesh, "Gear", disc, [0.031, 0.031, 0.026], "plain", np.array([0.42, 0.42, 0.43, 0.3]), sides=18)
 
 
+def tucked(skull, posed, triangles, u, hat):
+    """Hair, tucked in under a hat: where its corners are then, and which of its triangles are left."""
+    # A few corners of these are far off their hair.
+    far = np.linalg.norm(posed - skull.middle, axis=1) > 0.42
+    good = ~far[triangles].any(1)
+    long = np.linalg.norm(posed[triangles] - np.roll(posed[triangles], 1, 1), axis=2).max(1)
+    good &= long < 0.12
+    triangles, u = triangles[good], u[good]
+    if hat:
+        way = posed - skull.middle
+        r = np.linalg.norm(way, axis=1)
+        high = np.clip((way[:, 1] - (0.012 - 0.030 * way[:, 2] / 0.1)) / 0.02 + 0.5, 0, 1)
+        limit = skull.out(way) + 0.004
+        keep = np.minimum(r, limit) * high + r * (1 - high)
+        posed = skull.middle + way / r[:, None] * keep[:, None]
+        # Well inside it there's none, or it would show through.
+        under = (way[:, 1] - (0.012 - 0.030 * way[:, 2] / 0.1))[triangles].min(1) > 0.022
+        triangles, u = triangles[~under], u[~under]
+    return posed, triangles, u
+
+
 # --- Who's who -----------------------------------------------------------------------
 
 WHITE, AFRICAN, ASIAN = {"caucasian": 1.0}, {"african": 1.0}, {"asian": 1.0}
@@ -1305,22 +1326,7 @@ def build(human, who, person, out):
     hair_points = None
     if person["hair"]:
         posed, triangles, normals, u, _ = worn("proxies/hair_%s.pack" % person["hair"])
-        # A few corners of these are far off their hair.
-        far = np.linalg.norm(posed - skull_skin.middle, axis=1) > 0.42
-        good = ~far[triangles].any(1)
-        long = np.linalg.norm(posed[triangles] - np.roll(posed[triangles], 1, 1), axis=2).max(1)
-        good &= long < 0.12
-        triangles, u = triangles[good], u[good]
-        if hat:
-            way = posed - skull_skin.middle
-            r = np.linalg.norm(way, axis=1)
-            high = np.clip((way[:, 1] - (0.012 - 0.030 * way[:, 2] / 0.1)) / 0.02 + 0.5, 0, 1)
-            limit = skull_skin.out(way) + 0.004
-            keep = np.minimum(r, limit) * high + r * (1 - high)
-            posed = skull_skin.middle + way / r[:, None] * keep[:, None]
-            # Well inside it there's none, or it would show through.
-            under = (way[:, 1] - (0.012 - 0.030 * way[:, 2] / 0.1))[triangles].min(1) > 0.022
-            triangles, u = triangles[~under], u[~under]
+        posed, triangles, u = tucked(skull_skin, posed, triangles, u, hat)
         Sheet(head, HAIR).add("Hair", posed[triangles], normals[triangles], u)
         hair_points = posed[np.unique(triangles)]
     middle = skull_skin.middle

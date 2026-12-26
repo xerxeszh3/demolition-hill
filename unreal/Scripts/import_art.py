@@ -52,6 +52,13 @@ def texture(path, name, kind):
         asset.set_editor_property("flip_green_channel", True)  # made for OpenGL
     elif kind == "data":
         asset.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
+    elif kind == "table":  # numbers to look up, as they are
+        asset.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_HDR_F32)
+        asset.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
+        asset.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
+        asset.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
+        asset.set_editor_property("filter", unreal.TextureFilter.TF_BILINEAR)
+        asset.set_editor_property("never_stream", True)
     assets.save_loaded_asset(asset)
     return asset
 
@@ -106,6 +113,8 @@ class Graph:
             sampler = unreal.MaterialSamplerType.SAMPLERTYPE_COLOR
             if name.endswith("N"):
                 sampler = unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL
+            elif name == "Moves":
+                sampler = unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR
             elif name.endswith("R") or name in ("Noise", "Damp", "Marks"):
                 sampler = unreal.MaterialSamplerType.SAMPLERTYPE_MASKS
             self.feed(name, self.node(unreal.MaterialExpressionTextureObjectParameter, parameter_name=name, texture=asset, sampler_type=sampler))
@@ -124,7 +133,7 @@ class Graph:
         assets.save_loaded_asset(self.material)
 
     def block(self, code, outputs, returned):
-        """What moves the corners has to be a block of its own that returns it: Unreal
+        """returned: the property, or the node, that what the code returns goes to. What moves the corners has to be a block of its own that returns it: Unreal
         leaves a block out, further outputs and all, wherever what it returns isn't used."""
         custom = mel.create_material_expression(self.material, unreal.MaterialExpressionCustom, -300, 0)
         custom.set_editor_property("description", self.name)
@@ -146,7 +155,8 @@ class Graph:
         for name, node, output in self.inputs:
             if not mel.connect_material_expressions(node, output, custom, name):
                 problems.append("%s: input %s not connected" % (self.name, name))
-        if not mel.connect_material_property(custom, "return" if outputs else "", returned):
+        out = "return" if outputs else ""
+        if not (mel.connect_material_property(custom, out, returned) if isinstance(returned, unreal.MaterialProperty) else mel.connect_material_expressions(custom, out, returned, "")):
             problems.append(self.name + ": what the code returns not connected")
         for name, (_, prop) in outputs.items():
             if not mel.connect_material_property(custom, name, prop):
@@ -623,6 +633,75 @@ Rough = 0.48;
 Spec = 0.35;
 return hair.rgb * Color.rgb;
 """
+
+# The crowd (fit_fans.py). MOVED looks up where a corner has got to: `at` and
+# `facing`, metres with y up and -z ahead, from `p` and `n` at rest. Who: when
+# and how easily they cheer, 0..1, and what they do meanwhile. Here: where they
+# are, x and y in cm, and which way they're turned. They cheer in
+# spells of about ten seconds, more of them the higher the Mood. Moves is all
+# clips in a row, 65 moments each, the last the same as the first.
+MOVED = """
+#define MOMENT(X, Y) Moves.SampleLevel(MovesSampler, float2((X) / 650.0, ((Y) + 0.5) / 45.0), 0)
+#define SPUN(Q, V) ((V) + 2.0 * cross((Q).xyz, cross((Q).xyz, V) + (Q).w * (V)))
+#define DICE(A, B) frac(sin(dot(float2(A, B), float2(12.9898, 78.233))) * 43758.5453)
+static const float Lasts[10] = {8.0, 9.0, 8.0, 3.4, 3.4, 2.4, 2.8, 3.6, 3.3, 8.0};
+float3 p = Pos.xzy * 0.01, n = Rest.xzy;
+float own = Who.x, still = Who.z;
+float spell = 8.0 + 5.0 * DICE(own, 1.7);
+float turns = Clock / spell + own * 19.0;
+float since = frac(turns) * spell;
+float calm = 0.06 + 0.86 * lerp(DICE(floor(turns), own * 31.0), Who.y, 0.35);
+float up = smoothstep(0.0, 0.8, since) * smoothstep(0.0, 0.8, spell - since) * smoothstep(calm - 0.05, calm + 0.05, Mood);
+// Who's on their feet anyway doesn't sit down to clap.
+float first = still > 8.5 ? 4.0 : 3.0;
+float cheer = first + floor(DICE(own * 57.0, floor(turns)) * (9.0 - first) * 0.999);
+float pace = 0.9 + 0.2 * DICE(own, 5.1);
+float xa = still * 65.0 + frac(Clock * pace / Lasts[int(still)] + own * 7.0) * 64.0 + 0.5;
+float xb = cheer * 65.0 + frac(Clock * pace / Lasts[int(cheer)] + own * 7.0) * 64.0 + 0.5;
+// Heads follow the cars, as far as necks go.
+float2x2 turning = float2x2(cos(Here.z), sin(Here.z), -sin(Here.z), cos(Here.z));
+float2 ahead = mul(float2(0.0, -1.0), turning), way = Focus.xy - Here.xy;
+float2 flat = float2(dot(way, ahead), dot(way, float2(-ahead.y, ahead.x)));
+float look = clamp(-atan2(flat.y, flat.x), -1.0, 1.0) * saturate(flat.x / 400.0 + 0.6) * 0.42;
+float left = p.x < 0.0 ? 1.0 : 0.0;
+float share[9] = {saturate(1.0 - LimbsA.x - LimbsA.y - LimbsB.x - LimbsB.y - LimbsC.x - LimbsC.y - LimbsD.x - LimbsD.y), LimbsA.x, LimbsA.y, LimbsB.x, LimbsB.y, LimbsC.x, LimbsC.y, LimbsD.x, LimbsD.y};
+float3 at = 0.0, facing = 0.0;
+float whole = 0.0;
+[loop] for (int k = 0; k < 9; ++k)
+{
+    [branch] if (share[k] > 0.015)
+    {
+        float limb = k < 3 ? k : 3.0 + (k - 3) * 2.0 + left;
+        float4 qa = MOMENT(xa, limb * 2.0), qb = MOMENT(xb, limb * 2.0);
+        float4 q = normalize(lerp(qa, dot(qa, qb) < 0.0 ? -qb : qb, up));
+        float3 joint = lerp(MOMENT(xa, limb * 2.0 + 1.0).xyz, MOMENT(xb, limb * 2.0 + 1.0).xyz, up);
+        float3 from = p - MOMENT(0.5, 30.0 + limb).xyz;
+        float3 to = SPUN(q, from), turned = SPUN(q, n);
+        if (k == 2)
+        {
+            float4 y = float4(0.0, sin(look), 0.0, cos(look));
+            to = SPUN(y, to);
+            turned = SPUN(y, turned);
+        }
+        at += (to + joint) * share[k];
+        facing += turned * share[k];
+        whole += share[k];
+    }
+}
+at /= max(whole, 0.01);
+"""
+FAN = SAMPLE + """
+Rough = 0.8;
+Spec = 0.3;
+return TEX(BaseC, UV).rgb * Color.rgb * lerp(1.0, Tint, Alpha) * Shade;
+"""
+FAN_HAIR = SAMPLE + """
+float4 hair = TEX(BaseC, UV);
+Mask = hair.a > 0.18 + 0.5 * InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) ? 1.0 : 0.0;
+Rough = 0.5;
+Spec = 0.3;
+return hair.rgb * Color.rgb * Shade;
+"""
 EMBER = """
 float draw = 0.65 + 0.35 * sin(View.GameTime * 1.7) * sin(View.GameTime * 0.53);
 Emit = Color.rgb * 9.0 * draw;
@@ -859,6 +938,91 @@ def people(noise):
             box = mesh.get_bounding_box()
             unreal.log("DHART %s size %s .. %s, triangles %d" % (target, box.min, box.max, mesh.get_num_triangles(0)))
             assets.save_loaded_asset(mesh)
+    assets.delete_directory("/Game/Art/Incoming")
+
+
+def crowd():
+    """Whoever's on the grandstand: a mesh, two pictures and a table of movements each."""
+    there = os.path.join(UNREAL, "Art", "fans")
+    names = sorted(f[:-4] for f in os.listdir(there) if f.endswith(".glb"))
+    own = {who: {"Fan": texture(os.path.join(there, who + ".jpg"), "T_" + who, "color"), "Hair": texture(os.path.join(there, who + "_Hair.png"), "T_%s_Hair" % who, "color"),
+                 "Moves": texture(os.path.join(there, who + "_Moves.exr"), "T_%s_Moves" % who, "table")} for who in names}
+
+    def stuff(name, code, outputs, picture, **settings):
+        graph = Graph(name, tangent_space_normal=False, **settings)
+        each = unreal.MaterialExpressionPerInstanceCustomData
+        graph.feed("Pos", graph.node(unreal.MaterialExpressionPreSkinnedPosition))
+        graph.feed("Rest", graph.node(unreal.MaterialExpressionPreSkinnedNormal))
+        for k, limbs in enumerate(("LimbsA", "LimbsB", "LimbsC", "LimbsD")):
+            graph.feed(limbs, graph.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=k + 1))
+        graph.feed("Who", graph.node(unreal.MaterialExpressionPerInstanceCustomData3Vector, data_index=0))
+        graph.feed("Clock", graph.node(unreal.MaterialExpressionTime))
+        graph.feed("Mood", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Mood", default_value=0.15))
+        graph.feed("Focus", graph.node(unreal.MaterialExpressionVectorParameter, parameter_name="Focus", default_value=unreal.LinearColor(0.0, 0.0, 0.0, 0.0)))
+        graph.feed("Here", graph.node(unreal.MaterialExpressionPerInstanceCustomData3Vector, data_index=7))
+        graph.textures(Moves=own[names[0]]["Moves"])
+        # The meshes have z ahead for y, and look along -y.
+        graph.block(MOVED + "return float3(mul((at - p).xz, turning), at.y - p.y) * 100.0;", {}, P.MP_WORLD_POSITION_OFFSET)
+        handed = graph.node(unreal.MaterialExpressionVertexInterpolator)
+        graph.block(MOVED + "return normalize(float3(mul(facing.xz, turning), facing.y) + float3(0.0, 0.0, 0.0001));", {}, handed)
+        if not mel.connect_material_property(handed, "", P.MP_NORMAL):
+            problems.append(name + ": normals not connected")
+        graph.inputs = []
+        graph.feed("UV", graph.node(unreal.MaterialExpressionTextureCoordinate))
+        graph.feed("Color", graph.node(unreal.MaterialExpressionVertexColor))
+        graph.feed("Shade", graph.node(each, data_index=3, const_default_value=1.0))
+        if name == "M_Fan":
+            graph.feed("Alpha", graph.node(unreal.MaterialExpressionVertexColor), "A")
+            graph.feed("Tint", graph.node(unreal.MaterialExpressionPerInstanceCustomData3Vector, data_index=4))
+        graph.textures(BaseC=picture)
+        return graph.finish(code, outputs)
+
+    lit = {"Rough": (F1, P.MP_ROUGHNESS), "Spec": (F1, P.MP_SPECULAR)}
+    base = {"Fan": stuff("M_Fan", FAN, lit, own[names[0]]["Fan"]),
+            "Hair": stuff("M_FanHair", FAN_HAIR, dict(lit, Mask=(F1, P.MP_OPACITY_MASK)), own[names[0]]["Hair"], blend_mode=unreal.BlendMode.BLEND_MASKED, two_sided=True)}
+    for who in names:
+        slots = {}
+        for slot in base:
+            path = "/Game/Art/Materials/MI_%s_%s" % (who, slot)
+            if assets.does_asset_exist(path):
+                assets.delete_asset(path)
+            made = tools.create_asset(path.split("/")[-1], "/Game/Art/Materials", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+            mel.set_material_instance_parent(made, base[slot])
+            for key, picture in (("BaseC", own[who][slot]), ("Moves", own[who]["Moves"])):
+                if not mel.set_material_instance_texture_parameter_value(made, key, picture):
+                    problems.append("%s: no picture %s to set" % (path, key))
+            mel.update_material_instance(made)
+            assets.save_loaded_asset(made)
+            slots[slot] = made
+        import_file(os.path.join(there, who + ".glb"), "/Game/Art/Incoming/" + who)
+        found = [a for a in assets.list_assets("/Game/Art/Incoming/" + who, recursive=True) if isinstance(unreal.load_asset(a), unreal.StaticMesh)]
+        if len(found) != 1:
+            problems.append("%s: %d meshes in the file" % (who, len(found)))
+            continue
+        target = "/Game/Art/Fans/" + who
+        if assets.does_asset_exist(target):
+            assets.delete_asset(target)
+        assets.rename_asset(found[0].split(".")[0], target)
+        mesh = unreal.load_asset(target)
+        for index, slot in enumerate(mesh.get_editor_property("static_materials")):
+            mesh.set_material(index, slots[str(slot.get_editor_property("material_slot_name"))])
+        # Nanite only keeps four of the five texture coordinates.
+        nanite = mesh.get_editor_property("nanite_settings")
+        nanite.set_editor_property("enabled", False)
+        mesh.set_editor_property("nanite_settings", nanite)
+        # Rougher ones for those further away: how much is left, up to how tall on the screen.
+        steps = unreal.StaticMeshReductionOptions()
+        steps.set_editor_property("auto_compute_lod_screen_size", False)
+        steps.set_editor_property("reduction_settings", [unreal.StaticMeshReductionSettings(share, size) for share, size in ((0.32, 1.0), (0.12, 0.40), (0.045, 0.17), (0.018, 0.075))])
+        # There are no subsystems without the editor's window, but it does without one.
+        if unreal.new_object(unreal.StaticMeshEditorSubsystem).set_lods_with_notification(mesh, steps, True) != 4:
+            problems.append(who + ": not four levels of detail")
+        # Arms go up and legs forward from where they are at rest.
+        mesh.set_editor_property("positive_bounds_extension", unreal.Vector(30.0, 35.0, 65.0))
+        mesh.set_editor_property("negative_bounds_extension", unreal.Vector(30.0, 55.0, 0.0))
+        box = mesh.get_bounding_box()
+        unreal.log("DHART %s size %s .. %s, triangles %s" % (target, box.min, box.max, [mesh.get_num_triangles(k) for k in range(mesh.get_num_lods())]))
+        assets.save_loaded_asset(mesh)
     assets.delete_directory("/Game/Art/Incoming")
 
 
@@ -1123,6 +1287,8 @@ def main():
         noise = unreal.load_asset("/Game/Art/Textures/T_Noise")
         wisp(noise)
         people(noise)
+    elif "-onlycrowd" in unreal.SystemLibrary.get_command_line():
+        crowd()
     else:
         everything()
     for problem in problems:
@@ -1170,6 +1336,7 @@ def everything():
     beam()
     wisp(noise)
     people(noise)
+    crowd()
 
     color = unreal.LinearColor
     slots = dict(car_slots(noise), **trailer_slots(noise), **{

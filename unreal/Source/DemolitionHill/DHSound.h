@@ -58,6 +58,9 @@ public:
 	void Follow(const ADHTrack* Track, const TArray<TObjectPtr<ADHCar>>& InCars, bool bInTruck, uint32 Seed);
 	virtual void Tick(float DeltaSeconds) override;
 
+	/** 0..1, how worked up the crowd is. */
+	float Excitement() const;
+
 	/** Behind the menu it's all a bit further away. */
 	bool bInBackground = false;
 

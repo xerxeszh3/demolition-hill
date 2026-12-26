@@ -16,6 +16,7 @@
 
 #include "DHConvert.h"
 #include "DHSettings.h"
+#include "DHSound.h"
 #include "DHTrack.h"
 #include "DemolitionHill.h"
 
@@ -106,6 +107,7 @@ void ADHFair::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	// About its axle, which points along the straights (ahead).
 	BigWheel->AddLocalRotation(FQuat(FVector::ForwardVector, WheelSpin * DeltaSeconds));
+	Cheer(DeltaSeconds);
 	PickIn -= DeltaSeconds;
 	if (UDHUserSettings::OnDeck() && PickIn <= 0.0)
 	{
@@ -176,8 +178,7 @@ void ADHFair::Commit(FBatch& Batch, const TCHAR* Shape, const TCHAR* Material, U
 	Copies->RegisterComponent();
 	if (bSmall)
 	{
-		// Hundreds of specks of light only add noise to the bounced light, and
-		// a crowd up close costs it 20 ms a frame.
+		// Hundreds of specks of light only add noise to the bounced light.
 		Copies->SetAffectDynamicIndirectLighting(false);
 	}
 	Copies->AddInstances(Batch.Places, false);
@@ -366,14 +367,18 @@ void ADHFair::BuildGrandstand(const Pose& Stand, double Length, int32 Seed)
 
 void ADHFair::SeatCrowd(const Pose& Stand, double First, double Length, int32 Seed)
 {
-	// Night-out clothes: denim, black, greys, whites, reds, olive, tan.
-	const FLinearColor Clothes[] = {{0.05f, 0.09f, 0.2f}, {0.02f, 0.02f, 0.025f}, {0.12f, 0.12f, 0.13f}, {0.5f, 0.49f, 0.45f}, {0.3f, 0.03f, 0.025f},
-		{0.08f, 0.1f, 0.04f}, {0.25f, 0.18f, 0.1f}, {0.06f, 0.14f, 0.25f}, {0.35f, 0.28f, 0.05f}};
-	const FLinearColor Skins[] = {{0.56f, 0.34f, 0.24f}, {0.45f, 0.26f, 0.17f}, {0.27f, 0.14f, 0.08f}, {0.12f, 0.06f, 0.035f}};
-	const FLinearColor Hair[] = {{0.02f, 0.013f, 0.008f}, {0.09f, 0.045f, 0.02f}, {0.3f, 0.2f, 0.09f}, {0.25f, 0.24f, 0.23f}, {0.4f, 0.03f, 0.02f}};
+	// What's on their tops: white, greys, black, navy, denim, reds, orange, yellow, greens, teal, pink.
+	const FLinearColor Tops[] = {{1.0f, 1.0f, 1.0f}, {0.95f, 0.93f, 0.88f}, {0.4f, 0.4f, 0.42f}, {0.06f, 0.06f, 0.065f}, {0.09f, 0.09f, 0.1f}, {0.06f, 0.09f, 0.22f}, {0.16f, 0.27f, 0.5f},
+		{0.62f, 0.07f, 0.05f}, {0.38f, 0.05f, 0.06f}, {0.95f, 0.38f, 0.08f}, {0.95f, 0.72f, 0.18f}, {0.13f, 0.25f, 0.1f}, {0.27f, 0.3f, 0.15f}, {0.08f, 0.35f, 0.36f}, {0.85f, 0.4f, 0.5f}};
+	const int32 Everybody[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+	const int32 LongSleeved[] = {1, 4, 6, 8, 10, 11};
+	const TArrayView<const int32> Coming = bSnowy ? MakeArrayView(LongSleeved) : MakeArrayView(Everybody);
+	constexpr int32 FanFloats = 10;
+	constexpr float StandsAnyway = 9.0f;  // the last of fit_fans.py's clips
+	TMap<int32, FBatch> Copies;
 	FRandomStream Dice(Seed);
-	const auto Pick = [&Dice](const auto& From) { return From[Dice.RandRange(0, UE_ARRAY_COUNT(From) - 1)]; };
 	const int32 PerRow = FMath::FloorToInt(Length / 0.62);
+	int32 Beside = INDEX_NONE;
 	for (int32 Tier = 0; Tier < Tiers; ++Tier)
 	{
 		for (int32 Seat = 0; Seat < PerRow; ++Seat)
@@ -382,34 +387,82 @@ void ADHFair::SeatCrowd(const Pose& Stand, double First, double Length, int32 Se
 			{
 				continue;
 			}
-			const bool bStanding = Dice.FRand() < 0.1f;
-			const double Hips = SeatHeight(Tier) + (bStanding ? 0.88 : 0.5);
-			const double Along = -Length * 0.5 + (Seat + Dice.FRandRange(0.35f, 0.65f)) * Length / PerRow;
-			// Facing the track (local -x), turned up or down it a little.
-			const Pose Person = In(Stand, {First + Tier * TierDepth + Dice.FRandRange(0.2f, 0.3f), Hips, Along}, Up, UE_DOUBLE_HALF_PI + Dice.FRandRange(-0.45f, 0.45f));
-			const double Lean = Dice.FRandRange(-0.05f, 0.18f);
-			const Pose Chest = In(Person, {0.0, 0.0, 0.0}, Right, -Lean);
-			const FLinearColor Top = Pick(Clothes) * Dice.FRandRange(0.8f, 1.2f);
-			const FLinearColor Trousers = FLinearColor(0.03f, 0.04f, 0.075f) * Dice.FRandRange(0.5f, 1.8f);
-			const FLinearColor Skin = Pick(Skins);
-			Balls.Add(Place(In(Chest, {0.0, 0.3, 0.0}), {0.44, 0.72, 0.27}), Top);
-			for (const double Side : {-1.0, 1.0})
-			{
-				const Vec3 Shoulder = Chest.to_world({Side * 0.2, 0.48, 0.0});
-				const Vec3 Hand = bStanding && Dice.FRand() < 0.5f ? Chest.to_world({Side * 0.3, 1.0, -0.1}) : Chest.to_world({Side * 0.14, 0.12, -0.32});
-				Balls.Add(Place(Between(Shoulder, Hand), {0.11, (Hand - Shoulder).length() + 0.1, 0.11}), Top);
-				Balls.Add(Place(In({Hand, Chest.right, Chest.up, Chest.back}, {}), {0.09, 0.1, 0.09}), Skin);
-				const Vec3 Hip = Person.to_world({Side * 0.1, 0.02, 0.0});
-				const Vec3 Knee = Person.to_world(bStanding ? Vec3{Side * 0.1, -0.42, -0.02} : Vec3{Side * 0.12, 0.04, -0.44});
-				const Vec3 Foot = Person.to_world(bStanding ? Vec3{Side * 0.1, -0.86, 0.0} : Vec3{Side * 0.12, -0.42, -0.42});
-				Balls.Add(Place(Between(Hip, Knee), {0.17, (Knee - Hip).length() + 0.14, 0.17}), Trousers);
-				Balls.Add(Place(Between(Knee, Foot), {0.13, (Foot - Knee).length() + 0.1, 0.13}), Trousers);
-			}
-			const Pose Head = In(Chest, {0.0, 0.76, -0.03}, Up, Dice.FRandRange(-0.5f, 0.5f));
-			Balls.Add(Place(Head, {0.19, 0.25, 0.22}), Skin, 0.6f);
-			Balls.Add(Place(In(Head, {0.0, 0.045, 0.025}), {0.21, 0.21, 0.22}), Pick(Hair), 0.7f);
+			// No twins next to each other.
+			int32 Who = Dice.RandRange(0, Coming.Num() - 1);
+			Who = Who == Beside ? (Who + 1) % Coming.Num() : Who;
+			Beside = Who;
+			const double Along = -Length * 0.5 + (Seat + Dice.FRandRange(0.42f, 0.58f)) * Length / PerRow;
+			// On the bench, facing the track (local -x), turned up or down it a little.
+			const Pose Person = In(Stand, {First + Tier * TierDepth + 0.3, SeatHeight(Tier), Along}, Up, UE_DOUBLE_HALF_PI + Dice.FRandRange(-0.16f, 0.16f));
+			const FTransform At = DHConvert::Transform(Person);
+			FBatch& Batch = Copies.FindOrAdd(Coming[Who]);
+			const FQuat Turn = At.GetRotation() * MeshTurn;
+			Batch.Places.Add(FTransform(Turn, At.GetLocation(), FVector(Dice.FRandRange(0.96f, 1.04f))));
+			const FLinearColor Top = Tops[Dice.RandRange(0, UE_ARRAY_COUNT(Tops) - 1)] * Dice.FRandRange(0.85f, 1.1f);
+			const float Meanwhile = Dice.FRand() < 0.1f ? StandsAnyway : float(Dice.RandRange(0, 2));
+			Batch.Looks.Append({Dice.FRand(), Dice.FRand(), Meanwhile, float(Dice.FRandRange(0.8f, 1.12f)), Top.R, Top.G, Top.B,
+				float(At.GetLocation().X), float(At.GetLocation().Y), float(FMath::DegreesToRadians(Turn.Rotator().Yaw))});
+			++Fans;
 		}
 	}
+	for (TPair<int32, FBatch>& Each : Copies)
+	{
+		const FString Name = FString::Printf(TEXT("Fan%02d"), Each.Key);
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Art/Fans/%s.%s"), *Name, *Name));
+		if (!Mesh)
+		{
+			continue;  // LoadObject has said so
+		}
+		UInstancedStaticMeshComponent* Alike = NewObject<UInstancedStaticMeshComponent>(this);
+		Alike->SetStaticMesh(Mesh);
+		Alike->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Alike->SetNumCustomDataFloats(FanFloats);
+		Alike->SetMobility(EComponentMobility::Movable);
+		// What's in their shadow is the stand under its roof. Drawn again whenever
+		// somebody moves, it would cost more than the crowd itself.
+		Alike->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Static;
+		// The bounced light and the reflections don't know how they move.
+		Alike->SetAffectDynamicIndirectLighting(false);
+		Alike->SetVisibleInRayTracing(false);
+		if (UDHUserSettings::OnDeck())
+		{
+			Alike->bOverrideMinLOD = true;
+			Alike->MinLOD = 1;
+		}
+		Alike->SetupAttachment(RootComponent);
+		Alike->RegisterComponent();
+		Alike->AddInstances(Each.Value.Places, false);
+		for (int32 i = 0; i < Each.Value.Places.Num(); ++i)
+		{
+			Alike->SetCustomData(i, MakeArrayView(Each.Value.Looks).Slice(i * FanFloats, FanFloats), i == Each.Value.Places.Num() - 1);
+		}
+		for (int32 Slot = 0; Slot < Alike->GetNumMaterials(); ++Slot)
+		{
+			Dressed.Add(Alike->CreateDynamicMaterialInstance(Slot));
+		}
+	}
+}
+
+void ADHFair::Cheer(float DeltaSeconds)
+{
+	constexpr float Quiet = 0.14f;  // there's always somebody
+	constexpr float Rise = 3.0f, Fall = 0.35f;  // 1/s
+	const float Wanted = Forced >= 0.0f ? Forced : FMath::Max(Quiet, Sound ? Sound->Excitement() : 0.0f);
+	Mood = FMath::FInterpConstantTo(Mood, Wanted, DeltaSeconds, Wanted > Mood ? Rise : Fall);
+	// They look at whoever the camera's with.
+	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	const AActor* Star = Camera ? Camera->GetViewTarget() : nullptr;
+	const FVector At = Star ? Star->GetActorLocation() : FVector::ZeroVector;
+	for (UMaterialInstanceDynamic* Each : Dressed)
+	{
+		Each->SetScalarParameterValue(TEXT("Mood"), Mood);
+		Each->SetVectorParameterValue(TEXT("Focus"), FLinearColor(At));
+	}
+}
+
+FVector ADHFair::BeforeStand(double Along, double Away, double High) const
+{
+	return DHConvert::Position(Oval.stands()[0].at.to_world({Oval.track_width * 0.5 + 3.0 - Away, High, Along}));
 }
 
 // --- Food booths ----------------------------------------------------------------

@@ -228,6 +228,11 @@ FString ADHSound::Meters() const
 	return Horns + FString::Printf(TEXT("sound: loudest %.2f before the limiter, which took off %.1f dB at most\n"), Mixer.peak(), -20.0 * FMath::LogX(10.0, FMath::Max(Mixer.most_limited(), 1e-6)));
 }
 
+float ADHSound::Excitement() const
+{
+	return Scene ? float(Scene->excitement()) : 0.0f;
+}
+
 void ADHSound::WriteTape(const FString& File) const
 {
 	FDHDesk& Desk = *Output->Desk;
