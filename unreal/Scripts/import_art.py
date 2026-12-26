@@ -6,7 +6,8 @@ Run it once after building, and again when the art changes (from the repository'
     UnrealEditor-Cmd.exe <full path>/unreal/DemolitionHill.uproject -run=pythonscript
         -script=<full path>/unreal/Scripts/import_art.py -unattended -nosplash -AllowCommandletRendering
 
-With -onlypeople it only sees to those who drive. Nothing it makes is kept in git.
+With -onlypeople it only sees to those who drive, with -onlycrowd to those who
+watch and with -onlyland to what's round the tracks. Nothing it makes is kept in git.
 """
 import json
 import os
@@ -773,14 +774,20 @@ return float3(0.5, 0.51, 0.52);
 SKY = {
     "cube": """
 float3 d = -Parameters.CameraVector;
-float3 clear = TextureCubeSampleLevel(Sky, SkySampler, float3(-d.y, d.x, d.z), 0).rgb;
+// The pictures have fields and trees of their own along the bottom: from there down it's the sky just above them.
+float low = 5.0 * saturate((0.12 - d.z) / 0.035);  // blurred, or its stars would be streaks
+d = normalize(float3(d.xy, max(d.z, 0.085)));
+float3 clear = TextureCubeSampleLevel(Sky, SkySampler, float3(-d.y, d.x, d.z), low).rgb;
 float3 dull = TextureCubeSampleLevel(Sky, SkySampler, float3(-d.y, d.x, d.z), Cloud).rgb;
 return min(lerp(clear, dull, smoothstep(0.05, 0.16, d.z)), 60.0) * Energy * Tint.rgb;
 """,
     "flat": """
 float3 d = -Parameters.CameraVector;
+// The pictures have fields and trees of their own along the bottom: from there down it's the sky just above them.
+float low = 5.0 * saturate((0.12 - d.z) / 0.035);  // blurred, or its stars would be streaks
+d = normalize(float3(d.xy, max(d.z, 0.085)));
 float2 at = float2(frac(atan2(d.y, d.x) / 6.2831853), acos(clamp(d.z, -1.0, 1.0)) / 3.1415927);
-float3 clear = Texture2DSampleLevel(Sky, SkySampler, at, 0).rgb;
+float3 clear = Texture2DSampleLevel(Sky, SkySampler, at, low).rgb;
 float3 dull = Texture2DSampleLevel(Sky, SkySampler, at, Cloud).rgb;
 return min(lerp(clear, dull, smoothstep(0.05, 0.16, d.z)), 60.0) * Energy * Tint.rgb;
 """,
@@ -1273,6 +1280,284 @@ def import_cars(slots):
     assets.delete_directory("/Game/Art/Incoming")
 
 
+# --- The landscapes (ADHLand) ----------------------------------------------------------
+
+# What a copy of a thing is under snow: `lying`, how much of it.
+LYING = "float lying = Snow * smoothstep(%s, %s, Facing.z + (TEX(Noise, World.xy * 0.004).r - 0.5) * 0.5);\n"
+WHITE = "float3(0.6, 0.65, 0.72)"
+
+# The ground, all of it. Its colours are on two maps, one of what's near and one
+# of everything, made by the game from dh::port::Land; a third has how it slopes.
+LAND = SNOW + RAIN + """
+#define ROCK(At) (TEX(Noise, (At) * 0.0021).r * 0.5 + TEX(Noise, (At) * 0.013 + 0.31).r * 0.3 + TEX(Noise, (At) * 0.083 + 0.77).r * 0.2)
+float2 at = float2(World.y, -World.x) * 0.01;  // the simulation's x and z
+float high = World.z * 0.01;
+float2 lean = TEX(Slope, at / (2.0 * Reach.y) + 0.5).rg * (255.0 / 127.0) - 1.0;
+float3 up = Reach.z > 0.5 ? normalize(Facing) : normalize(float3(-lean.y, lean.x, sqrt(max(1.0 - dot(lean, lean), 0.01))));
+float4 on = lerp(TEX(NearC, at / (2.0 * Reach.x) + 0.5), TEX(FarC, at / (2.0 * Reach.y) + 0.5), smoothstep(0.9, 0.99, max(abs(at.x), abs(at.y)) / Reach.x));
+float macro = TEX(Noise, w * 0.011).r, middling = TEX(Noise, w * 0.06 + 0.2).r;
+
+// Up close, what it's made of: pictures of grass and of gravel, for how much lighter or darker than on average.
+float close = smoothstep(14000.0, 2500.0, Depth);
+float turn = smoothstep(0.4, 0.6, TEX(Noise, w * 0.07 + 0.3).r);
+float2 a = w / 2.3, b = w.yx / 2.3 * 0.73 + 0.31;
+float3 grass = lerp(TEX(GrassC, a).rgb, TEX(GrassC, b).rgb, turn) / Texture2DSampleLevel(GrassC, GrassCSampler, a, 12).rgb;
+float3 grit = lerp(TEX(GritC, a).rgb, TEX(GritC, b).rgb, turn) / Texture2DSampleLevel(GritC, GritCSampler, a, 12).rgb;
+float3 fine = lerp(grass, grit, on.a);
+color = on.rgb * lerp(float3(1.0, 1.0, 1.0), min(fine, 3.0), close) * lerp(0.72, 1.28, macro) * lerp(0.85, 1.15, middling);
+float2 bump = lerp(BUMP(GrassN, a).xy, BUMP(GritN, a).xy, on.a) * close * 0.8;
+Rough = lerp(0.95, 0.85, on.a);
+Spec = 0.25;
+
+// Rock where it's steep, in layers where there are any.
+float rocky = smoothstep(0.86, 0.70, up.z + (middling - 0.5) * 0.22) * Rock.a;
+if (rocky > 0.001)
+{
+    float2 q = (abs(up.x) > abs(up.y) ? World.yz : World.xz) * 0.01;
+    float worn = ROCK(q * float2(1.0, 1.6)), worn2 = ROCK((q + float2(0.6, 0.0)) * float2(1.0, 1.6)), worn3 = ROCK((q + float2(0.0, 0.6)) * float2(1.0, 1.6));
+    float layer = TEX(Noise, float2(high * 0.0065 + worn * 0.01, 0.37)).r;
+    float3 stone = Rock.rgb * lerp(0.45, 1.55, worn);
+    stone *= lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.62, 0.5, 0.45), float3(1.45, 1.4, 1.3), smoothstep(0.35, 0.65, layer)), Layers);
+    color = lerp(color, stone, rocky);
+    bump = lerp(bump, float2(worn - worn2, worn - worn3) * 5.0, rocky);
+}
+
+// Snow: on the tops, and everywhere at Christmas.
+float cap = smoothstep(SnowLine - 90.0, SnowLine + 90.0, high + (macro - 0.5) * 260.0);
+float lying = max(Snow * smoothstep(0.55, 0.78, up.z + (middling - 0.5) * 0.25), cap * smoothstep(0.55, 0.8, up.z + (middling - 0.5) * 0.4));
+// What's under it shows through: the fields don't all turn alike.
+float3 cold = lerp(float3(0.47, 0.54, 0.66), white, smoothstep(0.36, 0.58, here)) * lerp(0.86, 1.04, saturate(dot(on.rgb, 2.2)));
+color = lerp(color, cold, lying);
+bump = lerp(bump, -lumps.yx * float2(1.0, -1.0) * 2.6 * near, lying);
+Emit = float3(0.7, 0.8, 1.0) * GLINT(w) * 0.6 * GlintScale * lying;
+
+float film = Wet * lerp(0.45, 1.0, up.z);
+float pooled = Wet * smoothstep(0.99, 0.999, up.z) * smoothstep(0.62, 0.8, TEX(Noise, w * 0.09 + 0.7).r) * lerp(0.4, 1.0, on.a);
+color *= lerp(1.0, 0.6, film);
+Rough = lerp(lerp(Rough, 0.55, film), 0.05, pooled);
+Bump = normalize(up + float3(bump * (1.0 - pooled * 0.95) + ring * pooled, 0.0));
+return color;
+"""
+
+# Leaves and needles are lit through; each copy brings its own tint.
+LEAF = SAMPLE + LYING % ("0.25", "0.6") + """
+float3 color = Color.rgb * Color.rgb * lerp(float3(1.0, 1.0, 1.0), Tint, Alpha);
+color = lerp(color * lerp(1.0, 0.7, Wet), """ + WHITE + """, lying * 0.9);
+Rough = lerp(0.72, 0.45, Wet);
+Spec = 0.3;
+Through = lerp(color * float3(0.9, 1.0, 0.45), color * 0.4, lying);
+Bump = float3(0.0, 0.0, Parameters.TwoSidedSign);  // their normals are the crown's, whichever side one sees
+return color;
+"""
+
+BARK = SAMPLE + LYING % ("0.5", "0.8") + """
+float3 color = Color.rgb * Color.rgb * lerp(0.6, 1.4, TEX(Noise, float2(World.x + World.y, World.z * 0.25) * 0.02).r) * lerp(1.0, 0.6, Wet);
+Rough = lerp(0.95, 0.6, Wet);
+return lerp(color, """ + WHITE + """, lying);
+"""
+
+ROCK = SAMPLE + LYING % ("0.45", "0.7") + """
+float2 q = (abs(Facing.z) > 0.6 ? World.xy : abs(Facing.x) > 0.6 ? World.yz : World.xz) * 0.01;
+float grain = TEX(Noise, q * 0.31).r * 0.5 + TEX(Noise, q * 1.7 + 0.4).r * 0.5;
+float3 color = Color.rgb * Color.rgb * Tint * lerp(0.55, 1.45, grain) * lerp(1.0, 0.6, Wet);
+Rough = lerp(0.9, 0.4, Wet);
+return lerp(color, """ + WHITE + """, lying);
+"""
+
+WATER = SAMPLE + """
+#define WAVES(At) (TEX(Noise, (At) * 0.021 + float2(0.0041, 0.0023) * Clock).r * 1.6 + TEX(Noise, (At) * 0.083 - float2(0.009, 0.013) * Clock).r * 0.5 + TEX(Noise, (At) * 0.31 + float2(0.031, -0.022) * Clock).r * 0.14)
+float2 w = World.xy * 0.01;
+float still = Snow * Freezes;
+float wave = WAVES(w);
+float2 slope = float2(wave - WAVES(w + float2(0.4, 0.0)), wave - WAVES(w + float2(0.0, 0.4)));
+// Further away they're smaller than a pixel, and only spread what's mirrored.
+float close = smoothstep(90000.0, 3000.0, Depth);
+Bump = normalize(float3(slope * lerp(0.5, 1.6, close) * (1.0 - still), 1.0));
+Rough = lerp(lerp(0.2, 0.06, close), 0.42, still);
+Spec = lerp(0.5, 0.35, still);
+float3 ice = lerp(float3(0.36, 0.45, 0.54), float3(0.62, 0.67, 0.74), smoothstep(0.4, 0.6, TEX(Noise, w * 0.017).r));
+return lerp(float3(0.008, 0.021, 0.025), ice, still);
+"""
+
+# Walls and roofs: every copy of a cube, a tube or a gable brings its colour,
+# what it's made of (ADHLand's EStuff), its size and how many windows are lit.
+BUILT = SAMPLE + LYING % ("0.35", "0.6") + """
+float3 p = Local * 0.01 * Size;
+float3 q = abs(Local * 0.01);
+bool round_ = Kind > 9.5;
+int kind = int(Kind + 0.5) - (round_ ? 10 : 0);
+bool roof = Facing.z > 0.25;
+float3 side = normalize(cross(float3(0.0, 0.0, 1.0), Facing) + float3(0.00001, 0.0, 0.0));
+bool ends = q.x * 1.0 >= q.y;
+float wide = ends ? Size.y : Size.x;
+float u = round_ ? atan2(p.y, p.x) * Size.x * 0.5 : roof ? p.y : ends ? p.y : p.x;
+float h = p.z + Size.z * 0.5;
+float px = max(Depth * 0.01 * 0.0011, 0.0005);
+float near = smoothstep(9000.0, 2500.0, Depth);
+float grime = TEX(Noise, float2(u + Seed * 40.0, h * 0.4) * 0.05).r, spots = TEX(Noise, float2(u, h + Seed * 90.0) * 0.31).r;
+float3 color = Tint * lerp(0.72, 1.18, grime) * lerp(0.92, 1.06, spots);
+float3 n = Facing;
+Rough = 0.85;
+Metal = 0.0;
+Emit = float3(0.0, 0.0, 0.0);
+if (kind <= 3 && !roof && Facing.z > -0.25)
+{
+    // Windows: as many as go into the wall, floor by floor.
+    float4 open = kind == 0 ? float4(0.27, 0.73, 0.3, 0.78) : kind == 1 ? float4(0.03, 0.97, 0.36, 0.84) : kind == 2 ? float4(0.03, 0.97, 0.05, 0.95) : float4(0.04, 0.96, 0.62, 0.86);
+    float step_ = kind == 0 ? 2.6 : kind == 3 ? 6.0 : 3.4, tall = kind == 3 ? 6.6 : 3.3;
+    float many = max(floor(wide / step_), 1.0);
+    float2 cell = float2((u / wide + 0.5) * many, h / tall);
+    float2 in_ = frac(cell);
+    float2 soft = px / float2(wide / many, tall);
+    float2 lo = saturate((in_ - open.xz) / soft + 0.5), hi = saturate((open.yw - in_) / soft + 0.5);
+    float2 share = open.yw - open.xz;
+    float2 seen = lerp(lo * hi, share, saturate(soft * 1.5 - 0.5));
+    float pane = seen.x * seen.y * (h > Size.z - 1.0 ? 0.0 : 1.0);
+    float2 own = floor(cell) + float2(ends ? 31.0 : 0.0, sign(ends ? Facing.x : Facing.y) * 17.0) + Seed * 977.0;
+    float roll = frac(sin(dot(own, float2(127.1, 311.7))) * 43758.5453), other = frac(roll * 57.31);
+    color = kind == 0 ? color * lerp(0.86, 1.1, frac(sin(dot(floor(float2(u * 4.0 + 0.5 * fmod(floor(h * 13.0), 2.0), h * 13.0)), float2(12.99, 78.23))) * 43758.5) * near + 0.5 * (1.0 - near)) : color;
+    float3 dark = lerp(float3(0.012, 0.016, 0.02), float3(0.06, 0.055, 0.05), other * 0.6);
+    color = lerp(color, dark, pane);
+    Rough = lerp(Rough, 0.08, pane);
+    float lit = lerp(step(roll, Lit), Lit, saturate(max(soft.x, soft.y) * 2.0 - 0.6));
+    Emit = lerp(float3(1.0, 0.62, 0.3), float3(0.8, 0.9, 1.0), kind == 2 ? 0.7 * other : 0.25 * other) * pane * lit * lerp(0.35, 1.2, other) * Shine;
+}
+if (kind == 3 || kind == 4)
+{
+    // Corrugated, with rust where the water runs.
+    float rib = u * 6.2831853 / (kind == 4 ? 0.28 : 0.45);
+    n = normalize(n + side * cos(rib) * 0.45 * near);
+    color *= lerp(1.0, lerp(0.72, 1.12, sin(rib) * 0.5 + 0.5), near);
+    float rust = smoothstep(0.52, 0.72, TEX(Noise, float2(u * 0.35 + Seed * 7.0, h * 0.06)).r * 0.6 + spots * 0.4) * saturate(1.3 - Seed);
+    color = lerp(color, float3(0.16, 0.055, 0.022) * lerp(0.6, 1.4, spots), rust * 0.75 * (Emit.r > 0.0 ? 0.0 : 1.0));
+    Rough = lerp(min(Rough, 0.5), 0.95, rust);
+    Metal = 0.0;
+}
+if (kind == 5)
+{
+    float board = u / 0.24;
+    float edge = saturate((abs(frac(board) - 0.5) - 0.44) / 0.06) * near;
+    color *= lerp(0.8, 1.12, frac(sin(floor(board) * 91.7 + Seed) * 43758.5)) * (1.0 - 0.65 * edge);
+}
+if (kind == 6)
+{
+    float log_ = h / 0.27;
+    float curve = frac(log_) - 0.5;
+    color *= lerp(0.8, 1.15, frac(sin(floor(log_) * 57.3 + Seed) * 43758.5)) * lerp(1.0, 1.0 - 0.75 * smoothstep(0.36, 0.5, abs(curve)), near);
+    n = normalize(n + float3(0.0, 0.0, 1.0) * curve * 1.6 * near);
+}
+if (kind == 7)
+{
+    float row = h / (0.2 * max(sqrt(1.0 - Facing.z * Facing.z), 0.3));
+    float slate = frac(sin(dot(floor(float2(u * 4.0 + 0.5 * fmod(floor(row), 2.0), row)), float2(12.99, 78.23))) * 43758.5);
+    color *= lerp(1.0, lerp(0.7, 1.2, slate) * lerp(0.6, 1.0, smoothstep(0.0, 0.25, frac(row))), near);
+}
+color *= lerp(1.0, 0.68, Wet);
+Rough *= lerp(1.0, 0.55, Wet);
+color = lerp(color, """ + WHITE + """, lying);
+Rough = lerp(Rough, 0.92, lying);
+Emit *= 1.0 - lying;
+Bump = n;
+return color;
+"""
+
+
+def landscape(noise, sets=None):
+    """The ground, what grows on it and what stands there."""
+    if sets is None:
+        sets = {name: [unreal.load_asset("/Game/Art/Textures/T_%s_%s" % (name, kind)) for kind in "CNR"] for name in ("grass004", "gravel043")}
+    number, vector, each = unreal.MaterialExpressionScalarParameter, unreal.MaterialExpressionVectorParameter, unreal.MaterialExpressionPerInstanceCustomData
+    three = unreal.MaterialExpressionPerInstanceCustomData3Vector
+
+    def begin(name, shading=None, depth=False, **settings):
+        graph = Graph(name, shading, **settings)
+        graph.feed("World", graph.node(unreal.MaterialExpressionWorldPosition))
+        graph.feed("Facing", graph.node(unreal.MaterialExpressionVertexNormalWS))
+        graph.feed("Snow", graph.node(number, parameter_name="Snow", default_value=0.0))
+        graph.wet()
+        if depth:
+            graph.feed("Depth", graph.node(unreal.MaterialExpressionPixelDepth))
+        graph.textures(Noise=noise)
+        return graph
+
+    graph = begin("M_Land", depth=True, tangent_space_normal=False)
+    graph.feed("GlintScale", graph.node(number, parameter_name="GlintScale", default_value=1.0))
+    graph.feed("SnowLine", graph.node(number, parameter_name="SnowLine", default_value=9000.0))
+    graph.feed("Layers", graph.node(number, parameter_name="Layers", default_value=0.0))
+    # How far the two maps go, m, and whether the mesh knows better how it slopes.
+    graph.feed("Reach", graph.node(vector, parameter_name="Reach", default_value=unreal.LinearColor(640.0, 5120.0, 0.0, 0.0)))
+    rock = graph.node(vector, parameter_name="Rock", default_value=unreal.LinearColor(0.16, 0.15, 0.14, 1.0))
+    whole = graph.node(unreal.MaterialExpressionAppendVector)
+    mel.connect_material_expressions(rock, "", whole, "A")
+    mel.connect_material_expressions(rock, "A", whole, "B")
+    graph.feed("Rock", whole)
+    graph.textures(GrassC=sets["grass004"][0], GrassN=sets["grass004"][1], GritC=sets["gravel043"][0], GritN=sets["gravel043"][1], NearC=sets["grass004"][0], FarC=sets["grass004"][0])
+    graph.feed("Slope", graph.node(unreal.MaterialExpressionTextureObjectParameter, parameter_name="Slope", texture=noise, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS))
+    graph.finish(LAND, dict(SURFACE, Emit=(F3, P.MP_EMISSIVE_COLOR)))
+
+    def grown(name, code, outputs, shading=None, **settings):
+        graph = begin(name, shading, **settings)
+        graph.feed("Color", graph.node(unreal.MaterialExpressionVertexColor))
+        graph.feed("Alpha", graph.node(unreal.MaterialExpressionVertexColor), "A")
+        graph.feed("Tint", graph.node(three, data_index=0, const_default_value=unreal.LinearColor(1.0, 1.0, 1.0, 1.0)))
+        return graph.finish(code, outputs)
+
+    rough = {"Rough": (F1, P.MP_ROUGHNESS)}
+    slots = {
+        "Leaf": grown("M_Leaf", LEAF, dict(SURFACE, Through=(F3, P.MP_SUBSURFACE_COLOR)), unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE, two_sided=True),
+        "Bark": grown("M_Bark", BARK, rough),
+        "Rock": grown("M_Rock", ROCK, rough),
+    }
+
+    graph = begin("M_Water", depth=True)
+    graph.feed("Clock", graph.node(unreal.MaterialExpressionTime))
+    graph.feed("Freezes", graph.node(number, parameter_name="Freezes", default_value=0.0))
+    graph.finish(WATER, SURFACE)
+
+    graph = begin("M_Built", depth=True, tangent_space_normal=False)
+    graph.feed("Local", graph.node(unreal.MaterialExpressionLocalPosition))
+    graph.feed("Tint", graph.node(three, data_index=0))
+    graph.feed("Kind", graph.node(each, data_index=3))
+    graph.feed("Seed", graph.node(each, data_index=4))
+    graph.feed("Lit", graph.node(each, data_index=5))
+    graph.feed("Size", graph.node(three, data_index=6))
+    graph.feed("Shine", graph.node(number, parameter_name="Shine", default_value=1.0))
+    slots["Wall"] = graph.finish(BUILT, dict(SURFACE, Metal=(F1, P.MP_METALLIC), Emit=(F3, P.MP_EMISSIVE_COLOR)))
+
+    there = os.path.join(UNREAL, "Art", "land")
+    for name in sorted(f[:-4] for f in os.listdir(there) if f.endswith(".glb")):
+        import_file(os.path.join(there, name + ".glb"), "/Game/Art/Incoming/" + name)
+        found = [a for a in assets.list_assets("/Game/Art/Incoming/" + name, recursive=True) if isinstance(unreal.load_asset(a), unreal.StaticMesh)]
+        if len(found) != 1:
+            problems.append("%s: %d meshes in the file" % (name, len(found)))
+            continue
+        target = "/Game/Art/Land/" + name
+        if assets.does_asset_exist(target):
+            assets.delete_asset(target)
+        assets.rename_asset(found[0].split(".")[0], target)
+        mesh = unreal.load_asset(target)
+        leafy = False
+        for index, slot in enumerate(mesh.get_editor_property("static_materials")):
+            kind = str(slot.get_editor_property("material_slot_name"))
+            leafy = leafy or kind == "Leaf"
+            mesh.set_material(index, slots[kind])
+        nanite = mesh.get_editor_property("nanite_settings")
+        plain = name == "Gable" or name.endswith("Far")
+        nanite.set_editor_property("enabled", not plain)
+        if not plain:
+            if leafy:
+                # Or a wood would thin out with the distance.
+                nanite.set_editor_property("shape_preservation", unreal.NaniteShapePreservation.PRESERVE_AREA)
+            nanite.set_editor_property("fallback_target", unreal.NaniteFallbackTarget.PERCENT_TRIANGLES)
+            nanite.set_editor_property("fallback_percent_triangles", 1.0 if name.startswith("Corn") else 0.12)
+            nanite.set_editor_property("fallback_relative_error", 0.0)
+        mesh.set_editor_property("nanite_settings", nanite)
+        box = mesh.get_bounding_box()
+        unreal.log("DHART %s size %s .. %s, triangles %d" % (target, box.min, box.max, mesh.get_num_triangles(0)))
+        assets.save_loaded_asset(mesh)
+    assets.delete_directory("/Game/Art/Incoming")
+
+
 def copy_sounds():
     """The game reads the recordings itself (DHSound.cpp)."""
     there = os.path.join(UNREAL, "Content", "Audio")
@@ -1289,6 +1574,9 @@ def main():
         people(noise)
     elif "-onlycrowd" in unreal.SystemLibrary.get_command_line():
         crowd()
+    elif "-onlyland" in unreal.SystemLibrary.get_command_line():
+        sky()
+        landscape(unreal.load_asset("/Game/Art/Textures/T_Noise"))
     else:
         everything()
     for problem in problems:
@@ -1337,6 +1625,7 @@ def everything():
     wisp(noise)
     people(noise)
     crowd()
+    landscape(noise, sets)
 
     color = unreal.LinearColor
     slots = dict(car_slots(noise), **trailer_slots(noise), **{

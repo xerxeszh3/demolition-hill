@@ -7,17 +7,32 @@ measured against.
 
 | Folder | What it is | State |
 | --- | --- | --- |
-| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, crashes, a race's rules, a derby's with its arena and bots, the truck and trailer with the hill's rules and bots, the weather and what it does to the grip, career mode's book-keeping, what tyres throw up and leave behind, everything you hear, and what goes over the network, in plain C++, on top of `native/core` | Drives like the Godot game but for the tyres and springs, and crashes its own way (see below) |
-| `Source/DemolitionHill/DH*` | The Unreal side: cars, the truck and its trailer, track, the county fair round it, flying dirt and tyre tracks, falling snow and rain, sky and light, headlights, camera, menus, sound output, self-test | King of the hill, a race, a figure 8 or a demo derby against seven others, at any time of day and in any weather, or a career of them |
+| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, crashes, a race's rules, a derby's with its arena and bots, the truck and trailer with the hill's rules and bots, the weather and what it does to the grip, the landscape round each layout, career mode's book-keeping, what tyres throw up and leave behind, everything you hear, and what goes over the network, in plain C++, on top of `native/core` | Drives like the Godot game but for the tyres and springs, and crashes its own way (see below) |
+| `Source/DemolitionHill/DH*` | The Unreal side: cars, the truck and its trailer, track, the county fair round it and the land round that, flying dirt and tyre tracks, falling snow and rain, sky and light, headlights, camera, menus, sound output, self-test | King of the hill, a race, a figure 8 or a demo derby against seven others, at any time of day and in any weather, or a career of them |
 | `Source/DHPicture`, `Shaders` | AMD's FSR in the place of Unreal's upscaler, and Anti-Lag 2 | Works; without `Scripts/get_fsr.py` it's left out |
 | `Art` | The cars and their textures (from `Scripts/fit_car.py`), the eleven drivers (from `Scripts/fit_drivers.py`), the twelve fans in the stands and how they move (from `Scripts/fit_fans.py`), a wheel and noise from the Godot game, a lump of mud, and a cloudy sky | |
 | `Scripts/fit_car.py` | Turns a downloaded car model into one of ours: size, wheels, panels that come off. All six cars and the truck are ([ASSETS.md](../ASSETS.md)) | Works |
 | `Scripts/fit_drivers.py` | Makes the people who drive out of MakeHuman's, seated and with their hands on the wheel | Works |
 | `Scripts/fit_fans.py` | Makes the fans out of the same people, lighter, and the ten things they do: watch, chat, clap, wave, jump... `--look FILE.png` draws them | Works |
+| `Scripts/grow_plants.py` | Grows the landscapes' trees, shrubs, cacti, corn and boulders into `Art/land`; `--look FILE.png` draws them | Works |
 | `Scripts/fit_trailer.py` | The same for the trailer and its ramp | Works |
 | `Scripts/get_fsr.py` | Fetches AMD's libraries for it into `build/fsr`, at one fixed version and checked | Works |
 | `Scripts/import_art.py` | Makes Unreal materials and meshes out of `Art` and `game/assets`, and brings the recordings over | Works |
 | `Tests` | Recordings of the Godot game and the test that holds `Core` against them | Runs without either engine |
+
+## Landscapes
+
+Each layout has a landscape of its own, in every weather, at every time of day and in the snow:
+
+| Layout | Where it is |
+| --- | --- |
+| Oval (king of the hill and race) | A county fair among farm fields: barns, silos, corn, hedgerows, a water tower |
+| Figure 8 | A scrapyard in the red desert: stacked wrecks, cacti, mesas |
+| Road course | A valley of spruces with a lake, cabins and snowy peaks |
+| Arena | A harbour town: warehouses, containers, cranes, ships, and a skyline that lights up at night |
+
+`Core/src/land.cpp` decides how high the ground is, what grows on it and what stands where; `DHLand.cpp` builds it. All of it is
+scenery: nobody can drive there. On a Steam Deck the trees are simpler, end sooner, and the street lamps light nothing.
 
 ## Career
 
@@ -237,6 +252,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-slide` | Your car pulls the handbrake every three seconds, to look at skid marks and smoke |
 | `-lineup` | With `-test`: takes a picture of everybody at the wheel, car by car, and counts them |
 | `-crowd` | With `-test`: takes pictures of the stand, calm and cheering, near and far |
+| `-land` | With `-test`: takes pictures of the landscape, all round from the start line and from above |
 | `-crash` | With `-test`: your car drives into the wall, is hit until it falls apart, and is repaired |
 | `-deck` | With `-test -bots=1`: your car is put on the trailer, drives to and fro there and shoves the other one off |
 | `-drive` | Your car drives itself |
@@ -287,6 +303,7 @@ guests play over lines with lag, jitter and loss, and feeds them garbage. `Tests
 events each and checks that nobody gets stuck or into debt, that mending wrecks to sell them never pays, that a worn car
 comes back the same, and that a broken save file does no harm. `Tests/test_pads.cpp` reads what PlayStation gamepads send, broken packets too, and checks what's sent back to shake them. `Tests/test_tyres.cpp` laps and stops on every set on every
 surface, wet and dry, and checks that the right one wins, that nobody crashes on the wrong one, and that the bots know what they're on.
+`Tests/test_land.cpp` checks that no landscape reaches onto the track, stands in the fair's way or hides the sun or the moon; `land_tests FOLDER` also draws a map of each.
 
 For the comparison the port drives on the Godot game's springs and tyres. The cars may differ by at most 0.25 m/s, 2 degrees and 1.5 m. Measured: 0.09 m/s, 0.6 degrees and 0.82 m. The test
 stands a plain rigid body in for the engine, so it says nothing about Unreal's own physics.
@@ -302,7 +319,6 @@ rotation or torque becomes (z, -x, -y).
 
 ## On the list
 
-- A landscape of its own for each layout: the oval, the figure 8, the road course and the arena all stand in the same county fair now.
 - A first run on a real Steam Deck, and tuning for it.
 
 ## Licence

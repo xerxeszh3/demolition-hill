@@ -25,6 +25,8 @@ public:
 	void Build(const dh::port::OvalTrack& Shape);
 
 	const dh::port::OvalTrack& Shape() const { return Oval; }
+	/** There's a landscape round it, made of this: that's drawn in place of its own level ground, which stays there to drive on. */
+	void Surround(UMaterialInterface* Earth, bool bInside);
 
 	/** Where something is on the map of marks: m across it, and along the lap; the arena is mapped from above. */
 	dh::port::TrackCoords Spot(const dh::port::Vec3& At) const;

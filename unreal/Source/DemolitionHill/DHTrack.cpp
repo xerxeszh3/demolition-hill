@@ -358,6 +358,16 @@ void ADHTrack::FlushMarks()
 	}
 }
 
+void ADHTrack::Surround(UMaterialInterface* Earth, bool bInside)
+{
+	Ground->SetMeshSectionVisible(2, false);
+	Ground->SetMaterial(0, Earth);
+	if (bInside && !Oval.arena)
+	{
+		Ground->SetMaterial(1, Earth);
+	}
+}
+
 void ADHTrack::BuildGround()
 {
 	FMeshBuffers Mesh;
@@ -377,6 +387,9 @@ void ADHTrack::BuildGround()
 			}
 		}
 	}
+	const bool bSnow = Oval.paving == dh::vehicle::Paving::Snow;
+	Mesh.Commit(Ground, 2, Art(bSnow ? TEXT("M_SnowGround") : TEXT("M_Fairground")));
+	Mesh = FMeshBuffers();
 	// The bare earth behind the outer wall, down to the foot of the slope.
 	const double Half = Oval.track_width * 0.5;
 	const dh::port::Outline Edge = dh::port::outlines(Oval, Half)[0];
@@ -400,7 +413,6 @@ void ADHTrack::BuildGround()
 			}
 		}
 	}
-	const bool bSnow = Oval.paving == dh::vehicle::Paving::Snow;
 	Mesh.Commit(Ground, 0, Art(bSnow ? TEXT("M_SnowGround") : TEXT("M_Fairground")));
 
 	if (Oval.arena)

@@ -20,6 +20,7 @@
 
 class ADHCar;
 class ADHFair;
+class ADHLand;
 class ADHShowroom;
 class ADHSound;
 class ADHTrack;
@@ -202,6 +203,7 @@ private:
 	void RunLineUp();
 	/** Looks at the crowd, bored and then not. */
 	void RunCrowdTest();
+	void RunLandTest();
 	void RunDeckTest();
 	void Finish(FString Report);
 	void Look(const FVector& From, const FVector& At);
@@ -270,6 +272,8 @@ private:
 	double AimedAt = 0.0;
 	UPROPERTY()
 	TObjectPtr<ADHFair> Fair;
+	UPROPERTY()
+	TObjectPtr<ADHLand> Land;
 	int32 LookedInto = -1;  // which car a line-up is at
 	double FirstAboard = 0.0;
 	bool bDeckTest = false;

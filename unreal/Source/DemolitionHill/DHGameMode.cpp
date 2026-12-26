@@ -35,6 +35,7 @@
 #include "DHCrashes.h"
 #include "DHDriver.h"
 #include "DHFair.h"
+#include "DHLand.h"
 #include "DHHud.h"
 #include "DHMenu.h"
 #include "DHNet.h"
@@ -131,6 +132,8 @@ void ADHGameMode::StartPlay()
 	Track->Build(Shape);
 	Fair = World->SpawnActor<ADHFair>();
 	Fair->Build(Track, Lamps);
+	Land = World->SpawnActor<ADHLand>();
+	Land->Build(Track, Lamps);
 	if (Paving == 2 || Shape.raining)
 	{
 		ADHSnowfall* Snowfall = World->SpawnActorDeferred<ADHSnowfall>(ADHSnowfall::StaticClass(), FTransform::Identity);
@@ -547,6 +550,10 @@ void ADHGameMode::Tick(float DeltaSeconds)
 		{
 			RunLineUp();
 		}
+		else if (FParse::Param(FCommandLine::Get(), TEXT("land")))
+		{
+			RunLandTest();
+		}
 		else if (FParse::Param(FCommandLine::Get(), TEXT("crowd")))
 		{
 			RunCrowdTest();
@@ -630,6 +637,40 @@ void ADHGameMode::RunLineUp()
 	Camera->SetActorRelativeRotation((Face - FVector(0.0, 0.0, 15.0) - From).Rotation());
 	Camera->GetCameraComponent()->SetFieldOfView(50.0f);
 	GetWorld()->GetFirstPlayerController()->SetViewTarget(Camera);
+}
+
+/** Takes in the view: from the start line all round, from above the wheel, and from high up. */
+void ADHGameMode::RunLandTest()
+{
+	struct FView
+	{
+		double High, Yaw, Pitch;  // m above the start line and degrees
+	};
+	const FView Outlooks[] = {{2.2, 0.0, 2.0}, {2.2, 90.0, 2.0}, {2.2, 180.0, 2.0}, {2.2, 270.0, 2.0}, {30.0, -17.0, -4.0}, {30.0, 73.0, -4.0}, {30.0, 163.0, -4.0}, {30.0, 253.0, -4.0}, {260.0, -17.0, -22.0}};
+	constexpr double Each = 1.6;  // s
+	if (Pictures >= UE_ARRAY_COUNT(Outlooks))
+	{
+		if (Elapsed > AimedAt + Each)
+		{
+			Finish(FString::Printf(TEXT("%d things in the landscape\n"), Land->HowMany()));
+		}
+		return;
+	}
+	const FView& Now = Outlooks[Pictures];
+	if (!bAimed)
+	{
+		bAimed = true;
+		AimedAt = Elapsed;
+		const FVector From = Land->Viewpoint + FVector(0.0, 0.0, Now.High * 100.0);
+		ACameraActor* Camera = GetWorld()->SpawnActor<ACameraActor>(From, FRotator(Now.Pitch, Now.Yaw, 0.0));
+		Camera->GetCameraComponent()->SetFieldOfView(85.0f);
+		GetWorld()->GetFirstPlayerController()->SetViewTarget(Camera);
+	}
+	if (Elapsed > AimedAt + Each)
+	{
+		bAimed = false;
+		TakePicture(*FString::Printf(TEXT("%d.png"), Pictures++));
+	}
 }
 
 void ADHGameMode::RunCrowdTest()

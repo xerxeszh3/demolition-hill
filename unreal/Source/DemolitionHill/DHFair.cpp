@@ -13,6 +13,7 @@
 
 #include "dh/port/car_specs.hpp"
 #include "dh/port/chassis.hpp"
+#include "dh/port/land.hpp"
 
 #include "DHConvert.h"
 #include "DHSettings.h"
@@ -145,7 +146,11 @@ void ADHFair::Build(const ADHTrack* Track, float Lamps)
 	BuildStringLights();
 	BuildGrandstand();
 	BuildBooths();
-	BuildFerrisWheel();
+	const dh::port::Scenery Around = dh::port::Land::scenery_of(Oval);
+	if (Around == dh::port::Scenery::Farmland || Around == dh::port::Scenery::Harbour)
+	{
+		BuildFerrisWheel();
+	}
 	BuildParking();
 	if (!Oval.arena)
 	{

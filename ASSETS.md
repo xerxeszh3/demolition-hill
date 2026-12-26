@@ -133,5 +133,6 @@ Everything else is generated at runtime by GPL-3.0 code in this repository:
 | Surface, car paint and tyre shaders | `game/shaders/` |
 | Dust, sparks, smoke puffs, chain-link fence pattern | `game/scripts/vehicle/car_effects.gd`, `game/scripts/track/fair_dressing.gd` |
 | Lump of mud for the Unreal port (`unreal/Art/Clod.obj`), its snow and flying dirt | A ball with its corners pushed about at random; `unreal/Scripts/import_art.py`, `unreal/Source/DemolitionHill/DHSpray.cpp` |
+| Landscapes of the Unreal port: trees, shrubs, cacti, corn, boulders (`unreal/Art/land/`), the ground, water and buildings | `unreal/Scripts/grow_plants.py`, `unreal/Scripts/import_art.py`, `unreal/Source/DemolitionHill/Core/src/land.cpp`, `unreal/Source/DemolitionHill/DHLand.cpp` |
 | Engine sounds (synthesized live) | `native/core/src/audio/engine_synth.cpp` |
 | Font | Godot's built-in default font (MIT, part of the engine) |
