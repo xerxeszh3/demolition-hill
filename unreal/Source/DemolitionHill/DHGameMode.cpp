@@ -442,6 +442,50 @@ void ADHGameMode::RunDerby(float DeltaSeconds)
 	}
 }
 
+void ADHGameMode::RunHill(float DeltaSeconds)
+{
+	// -breakdown: everybody's engine dies after so many seconds, for tests.
+	float At = 0.0f;
+	if (TestLaps > 0 && !Field->bGuest && FParse::Value(FCommandLine::Get(), TEXT("-breakdown="), At) && Elapsed >= At && Elapsed - DeltaSeconds < At)
+	{
+		for (ADHCar* Each : Cars)
+		{
+			Each->Stop();
+		}
+	}
+	DeadFor.SetNumZeroed(Cars.Num());
+	if (Field->bGuest)
+	{
+		// The host sees to the bots. In a test the guest wants to be back as well.
+		float& Mine = DeadFor[Field->Me];
+		Mine = Car->Bodywork().State().alive() ? 0.0f : Mine + DeltaSeconds;
+		if (TestLaps > 0 && Mine > 3.0f)
+		{
+			UE_LOG(LogDemolitionHill, Display, TEXT("%.1f s: the guest asks to be put back in"), Elapsed);
+			Car->PutBack();
+			Mine = 0.0f;
+			++Towed;
+		}
+		return;
+	}
+	for (int32 i = 0; i < Cars.Num(); ++i)
+	{
+		const bool bRuns = Cars[i]->Bodywork().State().alive();
+		if (!bRuns && DeadFor[i] == 0.0f)
+		{
+			UE_LOG(LogDemolitionHill, Display, TEXT("%.1f s: %s breaks down, %.0f m along, the truck %.0f; %.0f N s"), Elapsed, *Cars[i]->Title, FMath::Fmod(Cars[i]->Status().Progress, 401.0), FMath::Fmod(Truck->Status().Progress, 401.0), Cars[i]->Bodywork().HardestHit());
+		}
+		DeadFor[i] = bRuns ? 0.0f : DeadFor[i] + DeltaSeconds;
+		if (DeadFor[i] > dh::port::kTowedAfter && Cars[i]->IsBot() && !RoundOver())
+		{
+			Cars[i]->PutBack();
+			UE_LOG(LogDemolitionHill, Display, TEXT("%.1f s: %s is put back in"), Elapsed, *Cars[i]->Title);
+			DeadFor[i] = 0.0f;
+			++Towed;
+		}
+	}
+}
+
 const ADHCar* ADHGameMode::Winner() const
 {
 	FScopeLock Hold(&Field->Lock);
@@ -484,6 +528,10 @@ void ADHGameMode::Tick(float DeltaSeconds)
 	if (Field->bDerby && !Field->bGuest)
 	{
 		RunDerby(DeltaSeconds);
+	}
+	if (Trailer)
+	{
+		RunHill(DeltaSeconds);
 	}
 	const bool bStart = Player && Player->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right);
 	bool bHome = false;
@@ -626,10 +674,12 @@ void ADHGameMode::RunLineUp()
 	}
 	AimedAt = Elapsed;
 	bAimed = false;
-	const ADHCar* Now = All[LookedInto];
+	ADHCar* Now = All[LookedInto];
+	Now->Honk(FParse::Param(FCommandLine::Get(), TEXT("honk")));
 	const FVector Face = Now->AtTheWheel() ? Now->AtTheWheel()->Face() : FVector::ZeroVector;
 	// From the front, on their own side, along with the car.
-	const FVector From = Face + FVector(150.0, -200.0, 45.0);
+	const bool bBehind = FParse::Param(FCommandLine::Get(), TEXT("behind"));
+	const FVector From = Face + (bBehind ? FVector(-420.0, -110.0, 60.0) : FVector(150.0, -200.0, 45.0));
 	ACameraActor* Camera = GetWorld()->SpawnActor<ACameraActor>();
 	Camera->GetRootComponent()->SetMobility(EComponentMobility::Movable);
 	Camera->AttachToComponent(Now->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
@@ -797,7 +847,7 @@ void ADHGameMode::RunHillTest()
 		Holds.Reset();
 		return;
 	}
-	FString Report = Rounds + FString::Printf(TEXT("rig: straightened %d times, coupling at most %.3f m apart\n"), Trailer->Resets(), Trailer->WorstGap());
+	FString Report = Rounds + FString::Printf(TEXT("rig: straightened %d times, coupling at most %.3f m apart; %d cars that broke down put back in\n"), Trailer->Resets(), Trailer->WorstGap(), Towed);
 	for (const ADHCar* Each : Cars)
 	{
 		const FDHCarStatus Now = Each->Status();
@@ -1002,6 +1052,11 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 	// On the straight, in the turn, the car itself from close by, and the whole place.
 	const double Moments[] = {3.0, 11.0, 14.0, 16.0, 18.0, 20.0};
 	const TCHAR* Names[] = {TEXT("straight.png"), TEXT("turn.png"), TEXT("close.png"), TEXT("close2.png"), TEXT("wide.png"), TEXT("stand.png")};
+	if (!bBrakesSeen && Elapsed > 4.0 && !Car->bSideCamera && Car->Brakes())
+	{
+		bBrakesSeen = true;
+		TakePicture(TEXT("brakes.png"));
+	}
 	if (!Car->bRunAmok && Won == 0.0 && Pictures < UE_ARRAY_COUNT(Moments))
 	{
 		Car->bSideCamera = (Pictures == 2 || Pictures == 3) && Elapsed > Moments[Pictures] - 1.0;

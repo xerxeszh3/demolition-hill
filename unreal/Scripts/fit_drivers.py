@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Makes the people who drive: eleven fairground regulars, seated, with their
-hands on the wheel, a mesh for the body and one for the head so that it can turn.
+hands on the wheel, a mesh for the body and one for the head so that it can turn,
+and the left arm a few times over: on the wheel, and on its way out of the window.
 
     python unreal/Scripts/fit_drivers.py <folder> [names]
 
@@ -16,6 +17,7 @@ idea (game/scripts/people in github.com/benzmac16v/demolition-hill, GPL-3.0-or-l
 Writes unreal/Art/drivers and Core/src/people.inc; needs numpy and Pillow. All
 sizes in metres from the middle of the hips, x to the right, y up, -z ahead.
 """
+import copy
 import gzip
 import json
 import os
@@ -149,6 +151,14 @@ def between(a, b):
     if s < 1e-9:
         return np.eye(3)
     return about(axis, np.degrees(np.arctan2(s, c)))
+
+
+def part(a, b, share):
+    """Some of the way from one turn to another."""
+    whole = b @ a.T
+    axis = np.array([whole[2, 1] - whole[1, 2], whole[0, 2] - whole[2, 0], whole[1, 0] - whole[0, 1]])
+    size = np.degrees(np.arccos(np.clip((np.trace(whole) - 1) / 2, -1, 1)))
+    return about(axis, size * share) @ a if size > 1e-3 and np.linalg.norm(axis) > 1e-9 else a
 
 
 class Pose:
@@ -302,6 +312,70 @@ def sit(human, points):
             pose.turns["finger1-2." + side] = about(axis, size * 0.8) @ turn
             pose.turns["finger1-3." + side] = about(axis, size) @ turn
     return points, pose
+
+
+# Out of the window: where the wrist ends up, by way of where it's clear of the
+# wheel. The sill is 0.49 to 0.57 above the hips and 0.43 to 0.53 out, depending
+# on the car, and the roof's edge 0.88 to 0.98 up and 0.17 to 0.42 out.
+SALUTE = {"at": np.array([-0.70, 0.70, -0.16]), "by": np.array([-0.27, 0.72, -0.40]), "along": np.array([-0.22, 1.0, -0.04]), "palm": np.array([0.85, 0.15, 0.50])}
+SALUTES = 6  # arms: the first on the wheel, the last one all the way out
+
+
+def salutes(pose):
+    """The left arm of somebody who sits, from the wheel to out of the window with the middle finger up."""
+    side = "L"
+    n = lambda v: v / np.linalg.norm(v)
+    wrist = pose.head["wrist." + side]
+    along = n(pose.head["finger3-1." + side] - wrist)
+    index = pose.head["finger2-1." + side] - pose.head["finger5-1." + side]
+    index = n(index - along * (index @ along))
+    palm = np.cross(along, index)
+    palm *= np.sign(palm @ (pose.tail["finger3-3." + side] - pose.head["finger3-1." + side]))
+    to_along = n(SALUTE["along"])
+    to_palm = n(SALUTE["palm"] - to_along * (SALUTE["palm"] @ to_along))
+    to_index = np.cross(to_palm, to_along) * np.sign(np.cross(palm, along) @ index)
+    hand = np.stack([to_along, to_index, to_palm], 1) @ np.stack([along, index, palm], 1).T
+    fingers = {}
+    for finger, angles in (("2", (82, 98, 62)), ("3", (2, 3, 3)), ("4", (84, 98, 62)), ("5", (86, 94, 60))):
+        base = hand
+        # Each about its own knuckle, or the little one sticks out.
+        way = pose.head["finger%s-2.%s" % (finger, side)] - pose.head["finger%s-1.%s" % (finger, side)]
+        for k, a in enumerate(angles):
+            base = about(hand @ np.cross(way, palm), a) @ base
+            fingers["finger%s-%d.%s" % (finger, k + 1, side)] = base
+    # The thumb over the fingers.
+    thumb = hand @ n(pose.tail["finger1-3." + side] - pose.head["finger1-2." + side])
+    lie = n(-to_index * 0.90 + to_palm * 0.30 + to_along * 0.10)
+    for k, share in ((1, 0.35), (2, 0.8), (3, 1.0)):
+        fingers["finger1-%d.%s" % (k, side)] = part(np.eye(3), between(thumb, lie), share) @ hand
+    was = {name: pose.turn(name) for name in fingers}
+    held, start = pose.turn("wrist." + side), pose.at("wrist." + side)
+    out = [pose]
+    for k in range(1, SALUTES):
+        t = k / (SALUTES - 1)
+        now = copy.copy(pose)
+        now.turns = dict(pose.turns)
+        goal = start * (1 - t) ** 2 + SALUTE["by"] * 2 * t * (1 - t) + SALUTE["at"] * t * t
+        turn = part(held, hand, t)
+        reach(now, ["upperarm01." + side], ["lowerarm01." + side], "wrist." + side, goal, np.array([-0.75, -1.0 + 0.3 * t, 0.15 + 0.25 * t]))
+        arm = now.turns["lowerarm01." + side]
+        axis = n(now.at("wrist." + side) - now.at("lowerarm01." + side))
+        have, want = arm @ palm, turn @ palm
+        have, want = have - axis * (have @ axis), want - axis * (want @ axis)
+        twist = np.degrees(np.arctan2(np.cross(have, want) @ axis, have @ want))
+        now.turns["lowerarm01." + side] = about(axis, twist * 0.25) @ arm
+        now.turns["lowerarm02." + side] = about(axis, twist * 0.7) @ arm
+        now.turns["wrist." + side] = turn
+        for name, to in fingers.items():
+            # A fist first, and then the finger.
+            share = np.clip(t * 2.0 - 1.0, 0.0, 1.0) if name.startswith("finger3") else np.clip(t * 1.6, 0.0, 1.0)
+            if name.startswith("finger3") and t < 1.0:
+                fist = part(turn, turn @ hand.T @ fingers["finger4" + name[7:]], min(t * 1.6, 1.0))
+                now.turns[name] = part(fist, turn @ hand.T @ to, share)
+            else:
+                now.turns[name] = turn @ part(held.T @ was[name], hand.T @ to, share)
+        out.append(now)
+    return out
 
 
 def above_neck(human):
@@ -1268,23 +1342,35 @@ def build(human, who, person, out):
     shape = human.shape(person)
     points, pose = sit(human, shape)
     hips = shape[0] * TURN * SIZE - points[0]
-    skin = pose.apply(points, human.weights)
+    poses = salutes(pose)
+    skins = [each.apply(points, human.weights) for each in poses]
+    skin = skins[0]
     up = above_neck(human)
     real = (human.regions[human.triangles] != 255).all(1)
     smooth = normals_of(skin, human.triangles[real])
     hidden = np.zeros(len(shape), bool)
     head, body = Mesh(), Mesh()
+    arms = [Mesh() for _ in poses]
 
     def worn(path):
         at, weights, triangles, corners, uvs, covers = human.dress(shape, path)
         posed = pose.apply(at * TURN * SIZE - hips, weights)
         return posed, triangles, normals_of(posed, triangles), flat(uvs[corners]), covers
 
+    def add_body(slot, posed, triangles, which, uv, colors=None):
+        """What goes along with the left arm goes to each of the arms, as it is there."""
+        moved = (np.max([np.abs(each - posed[0]).max(1) for each in posed], 0) > 5e-5)[triangles].any(1)
+        for mesh, at, some in [(body, posed[0], which & ~moved)] + [(arm, each, which & moved) for arm, each in zip(arms, posed)]:
+            if some.any():
+                t = triangles[some]
+                mesh.add(slot, at[t], normals_of(at, triangles[which] if slot == "Clothes" else triangles)[t], uv[some], None if colors is None else colors[some])
+
     skull_skin = Skull(skin[(up > 0.9) & (human.regions != 255)])
     # --- Clothes.
     posed, triangles, normals, uvs, covers = worn("proxies/outfit_%s.pack" % person["outfit"])
     hidden[covers] = True
-    body.add("Clothes", posed[triangles], normals[triangles], uvs)
+    at, weights = human.dress(shape, "proxies/outfit_%s.pack" % person["outfit"])[:2]
+    add_body("Clothes", [each.apply(at * TURN * SIZE - hips, weights) for each in poses], triangles, np.ones(len(triangles), bool), uvs)
     cloth_points, cloth_triangles = posed, triangles
     rest = human.dress(shape, "proxies/outfit_%s.pack" % person["outfit"])[0]
     piece = pieces_of(triangles, len(posed))
@@ -1303,9 +1389,9 @@ def build(human, who, person, out):
     # The insides of the mouth and nose stay in the dark.
     inside = (uv[:, :, 0].max(1) < 0.16) & (uv[:, :, 1] > 0.34).all(1) & (uv[:, :, 1] < 0.46).all(1) & top
     inside |= (uv[:, :, 1].min(1) > 0.86) & top
-    for mesh, which in ((head, shown & top), (body, shown & ~top)):
-        t = human.triangles[which]
-        mesh.add("Skin", skin[t], smooth[t], uv[which], np.where(inside[which, None, None], 0.35, 1.0) * np.ones(4))
+    t = human.triangles[shown & top]
+    head.add("Skin", skin[t], smooth[t], uv[shown & top], np.where(inside[shown & top, None, None], 0.35, 1.0) * np.ones(4))
+    add_body("Skin", skins, human.triangles[real], (shown & ~top)[real], uv[real])
     # Each goes on for a bit just inside the other, or the cut would open when the head turns.
     way = skin[human.triangles] - pose.at("neck01")
     neck = (np.linalg.norm(way[:, :, ::2], axis=2).max(1) < 0.085) & (np.abs(way[:, :, 1]).max(1) < 0.055)
@@ -1384,9 +1470,9 @@ def build(human, who, person, out):
     for part in head.parts.values():
         for p in part:
             p[:, :, :3] -= pivot
-    write(os.path.join(out, who + ".glb"), {who + "_Body": body, who + "_Head": head})
+    write(os.path.join(out, who + ".glb"), {who + "_Body": body, who + "_Head": head, **{"%s_Arm%d" % (who, k): arm for k, arm in enumerate(arms)}})
     top = max(p[:, :, 1].max() for q in head.parts.values() for p in q) + pivot[1]
-    print("%-8s %6d + %6d triangles, %.2f m high" % (who, head.size(), body.size(), top), flush=True)
+    print("%-8s %6d + %6d + %6d triangles, %.2f m high" % (who, head.size(), body.size(), arms[0].size(), top), flush=True)
     three = lambda v: "{%s}" % ", ".join("%.4f" % (x + 0.0) for x in v)
     return '{"%s", %s, Smokes::%s, %s, %.3f},' % (who, three(pivot), (person.get("smoke") or "nothing").capitalize(), three(tip - pivot if tip is not None else np.zeros(3)), top)
 

@@ -17,6 +17,8 @@ constexpr double kRampMargin = 5.0;       // the same, driving up it
 constexpr double kMergeDistance = 12.0;   // m behind the ramp's toe where it lines up
 constexpr double kTrackDistance = 25.0;   // m behind the ramp's toe up to where it just drives round
 constexpr double kSteerGain = 1.4;
+constexpr double kBackInRoom = 5.0;       // m from the middle of any other car
+constexpr double kBackInAhead = 40.0;     // m from the truck's nose: time to get going
 constexpr double kHalfDeck = kDeckLength * 0.5;
 constexpr double kHalfWidth = kDeckWidth * 0.5;
 
@@ -46,6 +48,20 @@ double clear_of_rig(const OvalTrack& track, double along, const RigState& rig) {
     return ahead_by(track, nose, along) < kRigLength + 6.0 ? nose - kRigLength - 14.0 : along;
 }
 
+TrackCoords back_in_slot(const OvalTrack& track, const RigState& rig, const std::vector<SeenCar>& others) {
+    const double nose = track.coords(rig.truck.pose.to_world(kTruckNose)).along;
+    TrackCoords slot;
+    for (int row = 0; row < 4; ++row) {  // further on if it's crowded there
+        slot.along = std::fmod(nose + kBackInAhead + row * 8.0, track.lap_length());
+        slot.lateral = clearest_lane(track, slot.along, others);
+        const Vec3 at = track.point_at(slot.along, slot.lateral);
+        if (std::none_of(others.begin(), others.end(), [&](const SeenCar& other) { return (other.pose.origin - at).length() < kBackInRoom; })) {
+            break;
+        }
+    }
+    return slot;
+}
+
 void HillRound::start(const OvalTrack& track, const RigState& rig, const std::vector<SeenCar>& cars) {
     const double truck = fraction(track, rig.truck.pose.to_world(kTruckNose));
     rules_.reset();
@@ -65,7 +81,18 @@ void HillRound::update(const OvalTrack& track, const RigState& rig, const std::v
         laps_[i].update(fraction(track, cars[i].pose.origin));
         status[i] = {static_cast<int>(i), cars[i].alive, laps_[i].total(), cars[i].aboard};
     }
+    if (!rules_.finished() && std::none_of(cars.begin(), cars.end(), [](const SeenCar& car) { return car.alive; })) {
+        rules_.reset();  // the rules would call it a day
+        return;
+    }
     rules_.update(truck_.total(), status);
+}
+
+void HillRound::back_in(const OvalTrack& track, int car, double along) {
+    if (car >= 0 && car < static_cast<int>(laps_.size())) {
+        const double lag = truck_.total() - along / track.lap_length();
+        laps_[static_cast<std::size_t>(car)].reset(truck_.total() - (lag - std::floor(lag)));
+    }
 }
 
 bool HillRound::lapped(int car) const {

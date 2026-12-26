@@ -869,7 +869,7 @@ def wisp(noise):
 
 
 def people(noise):
-    """Whoever drives: two meshes and three pictures each, and what they share."""
+    """Whoever drives: a few meshes and three pictures each, and what they share."""
     there = os.path.join(UNREAL, "Art", "drivers")
     with open(os.path.join(there, "cast.json"), encoding="utf-8") as f:
         cast = json.load(f)
@@ -932,7 +932,7 @@ def people(noise):
         folder = "/Game/Art/Incoming/" + who
         import_file(os.path.join(there, who + ".glb"), folder)
         found = [a for a in assets.list_assets(folder, recursive=True) if isinstance(unreal.load_asset(a), unreal.StaticMesh)]
-        if len(found) != 2:
+        if len(found) != 8:  # the body, the head and the left arm six times
             problems.append("%s: %d meshes in the file" % (who, len(found)))
         for path in found:
             target = "/Game/Art/Drivers/" + path.split(".")[-1]
@@ -1109,14 +1109,14 @@ def car_glass(noise):
     return graph.finish(GLASS, {"Rough": (F1, P.MP_ROUGHNESS), "Spec": (F1, P.MP_SPECULAR), "Opacity": (F1, P.MP_OPACITY)})
 
 
-# Burn: how bright the left headlamp is, the right one, and whatever's behind.
-BURN = "float burn = Local.y > 0.0 ? Burn.z : Local.x < 0.0 ? Burn.x : Burn.y; "
+# Burn: how bright the left headlamp is, the right one, and the same behind.
+BURN = "float burn = Local.y > 0.0 ? (Local.x < 0.0 ? Burn.z : Burn.w) : Local.x < 0.0 ? Burn.x : Burn.y; "
 
 
 def burning(graph):
     folds(graph)
     graph.feed("Local", graph.node(unreal.MaterialExpressionLocalPosition))
-    graph.feed("Burn", graph.node(unreal.MaterialExpressionVectorParameter, parameter_name="Burn", default_value=unreal.LinearColor(1, 1, 1, 1)))
+    graph.feed("Burn", graph.node(unreal.MaterialExpressionVectorParameter, parameter_name="Burn", default_value=unreal.LinearColor(1, 1, 1, 1)), "RGBA")
 
 
 def lamps(noise):
@@ -1136,7 +1136,9 @@ def lit_lamps(picture, name="M_CarLampsLit"):
     graph.feed("Color", graph.node(unreal.MaterialExpressionVertexColor))
     graph.feed("Glow", graph.node(unreal.MaterialExpressionVertexColor), "A")
     graph.textures(BaseC=picture)
-    return graph.finish(SAMPLE + BURN + "float3 glass = TEX(BaseC, UV).rgb * Color.rgb; Rough = 0.08; Emit = glass * Glow * burn * 5.0; return glass;",
+    return graph.finish(SAMPLE + BURN + "float3 glass = TEX(BaseC, UV).rgb * Color.rgb; Rough = 0.08; "
+                        # A bulb behind red glass, however pale that is in the picture.
+                        "Emit = (Local.y > 0.0 ? float3(max(glass.r, 0.3), glass.g * 0.06, glass.b * 0.04) : glass) * Glow * burn * 5.0; return glass;",
                         {"Rough": (F1, P.MP_ROUGHNESS), "Emit": (F3, P.MP_EMISSIVE_COLOR)})
 
 

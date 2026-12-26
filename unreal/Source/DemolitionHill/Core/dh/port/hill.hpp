@@ -20,6 +20,10 @@ TrackCoords hill_slot(const OvalTrack& track, int slot, int count);
 // Where to put a car back that was at `along`: there, or well behind the
 // trailer when the rig is in the way.
 double clear_of_rig(const OvalTrack& track, double along, const RigState& rig);
+// Where a car that broke down comes back: just up the road from the truck, so
+// that it has to go all the way round to reach the ramp.
+TrackCoords back_in_slot(const OvalTrack& track, const RigState& rig, const std::vector<SeenCar>& others);
+constexpr double kTowedAfter = 6.0;  // s until a bot's is back; players say when
 
 // How the round stands, for those who only hear of it.
 struct HillNews {
@@ -40,7 +44,11 @@ struct HillNews {
 class HillRound {
 public:
     void start(const OvalTrack& track, const RigState& rig, const std::vector<SeenCar>& cars);
+    // While nobody's car runs, the round waits for the first to come back.
     void update(const OvalTrack& track, const RigState& rig, const std::vector<SeenCar>& cars);
+    // It broke down and has just been put on the track at `along`. If the truck
+    // passes it now it's a lap down.
+    void back_in(const OvalTrack& track, int car, double along);
 
     // From the host of a game: from now on it's as it says.
     void tell(HillNews news) { told_ = std::move(news); }

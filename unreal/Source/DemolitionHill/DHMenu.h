@@ -39,6 +39,8 @@ struct FDHMenuPage
  * Shows one page at a time down the left of the screen. Works by keyboard,
  * gamepad and mouse alike. What the rows do is up to ADHGameMode.
  */
+class SBox;
+
 class SDHMenu : public SCompoundWidget
 {
 public:
@@ -50,6 +52,7 @@ public:
 	/** Only this, until the next page. */
 	void Wait(const FString& Message);
 	int32 Row() const { return Selected; }
+	int32 Rows() const { return Page.Rows.Num(); }
 	/** A long page has lower ones, to leave room for the note and for what's to be read. */
 	float RowHeight() const;
 	FString RowName() const { return Page.Rows.IsValidIndex(Selected) ? Page.Rows[Selected].Name : FString(); }
@@ -93,4 +96,7 @@ private:
 	TSharedPtr<STextBlock> Heading;
 	TSharedPtr<STextBlock> Under;
 	TSharedPtr<STextBlock> Note;
+	/** Room for the longest note on the page: if it changed with the row, the rows would move away from the mouse. */
+	TSharedPtr<SBox> NoteRoom;
+	float NoteHigh = 0.0f;
 };

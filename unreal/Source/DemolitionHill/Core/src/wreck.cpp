@@ -302,6 +302,14 @@ void Wreck::tell(const Impact& impact) {
     told_.push_back(impact);
 }
 
+void Wreck::patch() {
+    std::array<std::uint8_t, damage::kZoneCount> now = model_.pack();
+    for (std::size_t i = damage::kEngine; i < now.size(); ++i) {
+        now[i] = std::max(now[i], static_cast<std::uint8_t>(damage::kFullHealth * 0.5));
+    }
+    model_.unpack(now);
+}
+
 void Wreck::stop() {
     std::array<std::uint8_t, damage::kZoneCount> now = model_.pack();
     now[damage::kEngine] = 0;

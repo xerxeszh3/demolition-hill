@@ -19,6 +19,7 @@ struct SeenCar {
     bool alive = true;
     bool aboard = false;  // riding the trailer
     double shove = 0.0;   // N it would push a rider in front of it aside with, + to its right
+    bool pushes = false;  // aboard with a foot down
 };
 
 // The ordinary driving sense of the Godot game's bots, with the same numbers

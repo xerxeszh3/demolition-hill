@@ -81,6 +81,21 @@ Xbox gamepads, and whatever Windows takes for one, work through Unreal. PlayStat
 translating for one, it's left to them. The menus and hints use the names on the gamepad that you're holding. Crashes, sliding tyres, rough
 ground and the rev limiter shake it; *Gamepad's rumble* in the settings says how much. The right stick looks around.
 
+## Steering and sliding
+
+The driving aids (`Core/src/driving_aids.cpp`) turn the front wheels as far as the tyres can use at that speed, and no further: the muscle
+car gets 90% of its grip out of a turn at speed, where it used to get about 80%. Pull the handbrake in a turn and the
+tail comes out to some 26 degrees, not round. Keep your foot down and it stays there: the rear tyres spin and push the car on
+round the bend, steering out of the slide takes it wider and steering in brings it tighter. Lift, or steer straight, and it comes back into line.
+The Godot game steers as it always did.
+
+## King of the hill, broken down
+
+A car whose engine dies isn't out: R puts it back on the track 40 m ahead of the truck, repaired (in a career only patched up, and it
+costs what it costs). It has to go all the way round to reach the ramp; to wait for the trailer to come by counts as being lapped. Bots
+are back after six seconds. The trailer's deck holds tyres better than it did, in the rain above all, the truck takes its turns a little
+slower in the rain, and leaning on somebody up there no longer makes them slide.
+
 ## Horn and view
 
 H, or the left one of the four buttons (X, Square), is the horn: a meep in the hatch, two tones in the sedan, coupe and van,
@@ -88,6 +103,8 @@ deeper ones in the wagon and the muscle car. Everybody hears it, online too. V, 
 In there you hear your own engine through the bulkhead and the others through the glass. C, or the right one of the four buttons (B,
 Circle), looks back for as long as you hold it: from behind the car you see what's chasing you, and from the seat you lean over to see out of the
 back window, if the car has one.
+
+Whoever honks with their side window broken also puts an arm out and a middle finger up. Everybody sees that as well.
 
 ## Graphics
 
@@ -171,7 +188,8 @@ Night, late afternoon, sunset or early morning, each with a clear sky, rain or f
 snow or fog. Rain takes about a quarter of the grip on asphalt and less than a tenth on clay, and asphalt gets puddles
 that are slicker still (`Core/src/conditions.cpp`, `Core/src/oval_track.cpp`); the bots brake for it. Fog only costs you
 the view. Headlights come on by themselves whenever it's dark or thick. They break with the car's nose, the left one
-first, and go out with the engine.
+first, and go out with the engine. The tail lights are on whenever the headlights are, and the brake lights with the brakes, day and night; they go
+with the car's tail. The trailer's are on the truck's wires.
 
 ## Sound
 
@@ -248,9 +266,11 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-inside` | From the driver's seat |
 | `-lookback` | Looking back all the time, for pictures |
 | `-honk` | Your car sounds its horn every three seconds |
+| `-smashed` | Every car starts with its windows broken |
+| `-breakdown=N` | With `-test`: everybody's engine dies after N seconds on the hill |
 | `-playstation` | Calls a gamepad's buttons by PlayStation's names |
 | `-slide` | Your car pulls the handbrake every three seconds, to look at skid marks and smoke |
-| `-lineup` | With `-test`: takes a picture of everybody at the wheel, car by car, and counts them |
+| `-lineup` | With `-test`: takes a picture of everybody at the wheel, car by car, and counts them; with `-behind` from there, with `-honk` they honk |
 | `-crowd` | With `-test`: takes pictures of the stand, calm and cheering, near and far |
 | `-land` | With `-test`: takes pictures of the landscape, all round from the start line and from above |
 | `-crash` | With `-test`: your car drives into the wall, is hit until it falls apart, and is repaired |
@@ -293,7 +313,8 @@ cmake --build build/port-tests && ctest --test-dir build/port-tests --output-on-
 
 It also compares laps with the manual to laps with the automatic and to laps in first alone.
 It sends eight cars round together on every surface, on the oval, the figure 8 and the road course, politely and roughly, dry and in the rain, and checks that they pass, keep off the walls and get
-home, that the right one wins, and that wheels throw up mud that lands and dirties the car behind, and that glass cracks and breaks where it's hit. `Tests/test_hill.cpp` parks and tows the
+home, that the right one wins, and that wheels throw up mud that lands and dirties the car behind, and that glass cracks and breaks where it's hit. `Tests/test_handling.cpp` steers every car on every surface at every speed, pulls the handbrake, and checks how much of the grip it gets, that it slides for as long as
+it's meant to and doesn't spin. `Tests/test_hill.cpp` parks and tows the
 trailer and has bots play whole rounds on every surface. `Tests/test_derby.cpp` has them fight
 whole derbies on every surface, and checks that each has a winner, that nobody leaves the arena and that few get stuck
 or hide. `Tests/test_crash.cpp` drives them into

@@ -122,6 +122,8 @@ private:
 	void NewRound();
 	/** The host's: who's still running, and who has hidden for too long. */
 	void RunDerby(float DeltaSeconds);
+	/** Has the bots that broke down put back in. */
+	void RunHill(float DeltaSeconds);
 
 	// DHOnline.cpp
 	FDHNet& Net() const;
@@ -286,6 +288,9 @@ private:
 	double RoundFrom = 0.0;
 	int32 RoundsDone = 0;
 	int32 KnockedOff = 0;
+	TArray<float> DeadFor;  // s, each car's engine
+	int32 Towed = 0;
+	bool bBrakesSeen = false;
 	int32 WereRunning = 0;
 	FString Rounds;  // how each went
 	FString TestFolder;

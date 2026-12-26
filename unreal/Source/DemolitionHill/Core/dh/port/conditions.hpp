@@ -3,6 +3,7 @@
 
 #include "dh/damage/damage_model.hpp"
 #include "dh/vehicle/surface.hpp"
+#include "dh/vehicle/vehicle_sim.hpp"
 
 namespace dh::port {
 
@@ -26,5 +27,10 @@ struct Headlamps {
     bool operator==(const Headlamps&) const = default;
 };
 Headlamps headlamps_left(double nose_health, bool alive);
+// The same behind: a pair goes with the tail.
+inline Headlamps tail_lamps_left(double tail_health, bool alive) { return headlamps_left(tail_health, alive); }
+// Whether the brake lights are on. `pedals`: as the car gets them, `gear`: what
+// it's in. An automatic backs up with the brake and stops with the throttle.
+bool braking(const vehicle::DriverInput& pedals, int gear);
 
 }  // namespace dh::port

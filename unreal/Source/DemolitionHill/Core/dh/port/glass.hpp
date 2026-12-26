@@ -37,6 +37,8 @@ public:
     void repair();
 
     const std::vector<Pane>& panes() const { return panes_; }
+    // The window, not the windscreen, whose middle is nearest. -1 if there's none.
+    int nearest(const Vec3& point) const;
     int pane_of(std::size_t corner) const { return pane_of_[corner]; }
     // How badly it's cracked, 0..1.
     double cracked(int pane) const;

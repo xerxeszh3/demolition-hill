@@ -204,7 +204,16 @@ void ADHGameMode::AddPlanRows(FDHMenuPage& Page, TFunction<FDHMenuPage()> Again)
 		It.Weather = Around(It.Weather, By, int32(dh::port::Weather::Count));
 		Reload();
 	}));
-	Page.Rows.Add(Choice(TEXT("Game"), TEXT("King of the hill: catch the trailer, drive up its ramp and stay there for a lap. Race: be the first to have gone round often enough. Figure 8: the same, on a track that crosses itself: look both ways. Demo derby: run into everybody, and be the last one running. A minute without a hit and you're out. Road course: a race with seven bends, left and right. Brake before them, and take them wide, close and wide again."), [&It] {
+	// Only about the one that's chosen.
+	const TCHAR* About[] = {
+		TEXT("Catch the trailer, drive up its ramp and stay there for a lap. If your engine dies you can come back in, just ahead of the truck."),
+		TEXT("Be the first to have gone round often enough."),
+		TEXT("A race on a track that crosses itself: look both ways."),
+		TEXT("Run into everybody, and be the last one running. A minute without a hit and you're out."),
+		TEXT("A race with seven bends, left and right. Brake before them, and take them wide, close and wide again."),
+	};
+	static_assert(UE_ARRAY_COUNT(About) == int32(EDHGame::Count));
+	Page.Rows.Add(Choice(TEXT("Game"), About[int32(It.Game)], [&It] {
 		const TCHAR* Names[] = {TEXT("King of the hill"), TEXT("Race"), TEXT("Figure 8"), TEXT("Demo derby"), TEXT("Road course")};
 		return FString(Names[It.Game]);
 	}, [this, &It, Again](int32 By) {

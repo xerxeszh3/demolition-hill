@@ -17,6 +17,7 @@
 class ADHCar;
 class ADHTrack;
 class UBoxComponent;
+class UMaterialInstanceDynamic;
 class UPhysicsConstraintComponent;
 class UStaticMeshComponent;
 struct FDHCrashes;
@@ -80,6 +81,10 @@ private:
 	TObjectPtr<UPhysicsConstraintComponent> Hitch;
 	UPROPERTY()
 	TObjectPtr<ADHCar> Truck;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> Lamps;
+	float Glow = -1.0f;
 
 	TSharedPtr<FDHField> Field;
 	TSharedPtr<FDHCrashes> Crashes;

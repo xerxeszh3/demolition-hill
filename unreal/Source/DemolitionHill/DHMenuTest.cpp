@@ -31,6 +31,7 @@ namespace
 {
 	// wait: seconds; key: pressed for a frame; hold and let: for longer; shot: a picture; is: must be so;
 	// click: a row, and how far along it, by mouse;
+	// hover: the mouse over all rows, one after the other, and to this one; none of them may move;
 	// until: like is, once it is so; mark: remembers where the truck is, for moved.
 	// A career: a car, a repair, an event left early, another one, and all over again.
 #define DH_CAREER_STEPS \
@@ -45,7 +46,7 @@ namespace
 		TEXT("key Down"), TEXT("key Enter"), TEXT("is page GARAGE"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 8"), TEXT("key Enter"), TEXT("key Enter"), TEXT("is page GARAGE"), TEXT("is owned 0"), TEXT("wait 1.5"), TEXT("shot 50-sold"), TEXT("key Escape"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 3"), TEXT("key Enter"), TEXT("key Enter"), TEXT("is page CAREER"), TEXT("is money 1200"), TEXT("is best 0"), TEXT("is played 0"), TEXT("key Escape"), TEXT("is page DEMO HILL"), TEXT("is row 1"), TEXT("wait 1"), TEXT("shot 51-main")
 
 	const TCHAR* const Script[] = {
-		TEXT("wait 7"), TEXT("is page DEMO HILL"), TEXT("is row 0"), TEXT("is menu 1"), TEXT("shot 01-main"),
+		TEXT("wait 7"), TEXT("is page DEMO HILL"), TEXT("is row 0"), TEXT("is menu 1"), TEXT("shot 01-main"), TEXT("hover 5"), TEXT("is row 5"), TEXT("hover 0"), TEXT("is row 0"),
 		TEXT("click 3 0.96"), TEXT("is row 3"), TEXT("is car 1"), TEXT("click 3 0.5"), TEXT("is car 0"), TEXT("click 14 0.1"), TEXT("is page SETTINGS"),
 		TEXT("click 4 0.656"), TEXT("is row 4"), TEXT("is crowd 50"), TEXT("click 4 0.05"), TEXT("is crowd 50"), TEXT("click 9 0.1"), TEXT("is page DEMO HILL"), TEXT("is row 14"),
 		TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 0"),
@@ -88,7 +89,7 @@ namespace
 		TEXT("wait 4"), TEXT("is held 0"), TEXT("key Gamepad_Special_Left"), TEXT("wait 0.3"), TEXT("is page PAUSED"), TEXT("shot 18-paused"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"),
 		TEXT("wait 8"), TEXT("is menu 1"), TEXT("is game 2"),
 		// hosting, with nobody else there
-		TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is row 0"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"),
+		TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is row 0"), TEXT("hover 1"), TEXT("is row 1"), TEXT("hover 0"), TEXT("is row 0"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"),
 		TEXT("type Wes D"), TEXT("is name Wes D"), TEXT("is row 0"), TEXT("key Down"), TEXT("key Down"), TEXT("type 12./34"), TEXT("is address 12.34"), TEXT("shot 19-together"),
 		TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is online 0"), TEXT("wait 0.3"), TEXT("shot 20-no-address"), TEXT("type .1.1"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("is online 1"), TEXT("wait 0.3"), TEXT("shot 21-joining"),
 		TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is online 0"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("wait 0.5"), TEXT("is people 1"), TEXT("shot 22-lobby"),
@@ -185,6 +186,9 @@ namespace
 	double Until = 0.0;
 	double PatientTill = 0.0;
 	FVector Marked = FVector::ZeroVector;
+	int32 Hovering = 0;  // rows so far
+	int32 HoversOver = 0;
+	TArray<FVector2D> Spots;
 	int32 Wrong = 0;
 }
 
@@ -349,6 +353,42 @@ void ADHGameMode::RunMenuTest()
 		Slate.ProcessMouseButtonDownEvent(nullptr, Press);
 		Slate.ProcessMouseButtonUpEvent(Release);
 		Until = Now + 0.25;
+	}
+	else if (What == TEXT("hover") && Menu)
+	{
+		const int32 Rows = Menu->Rows();
+		if (Hovering == 0)
+		{
+			Spots.Reset();
+			for (int32 i = 0; i < Rows; ++i)
+			{
+				Spots.Add(Menu->Spot(i, 0.3));
+			}
+		}
+		for (int32 i = 0; i < Rows && Hovering > 0; ++i)
+		{
+			const double Moved = FVector2D::Distance(Menu->Spot(i, 0.3), Spots[i]);
+			if (Moved > 0.5 || (i == HoversOver && Menu->Row() != i))
+			{
+				++Wrong;
+				Session->TestReport += FString::Printf(TEXT("step %d: with the mouse on row %d row %d moved by %.1f, and row %d is chosen\n"), Session->TestStep, HoversOver, i, Moved, Menu->Row());
+				UE_LOG(LogDemolitionHill, Warning, TEXT("menu: with the mouse on row %d row %d moved by %.1f"), HoversOver, i, Moved);
+				break;
+			}
+		}
+		if (Hovering <= Rows)
+		{
+			HoversOver = Hovering < Rows ? Hovering : FCString::Atoi(*Rest);
+			const FPointerEvent Move(0, 0, Spots[HoversOver], Spots[HoversOver] - FVector2D(0.0, 9.0), TSet<FKey>(), FKey(), 0.0f, FModifierKeysState());
+			FSlateApplication::Get().ProcessMouseMoveEvent(Move);
+			++Hovering;
+			--Session->TestStep;  // see what comes of it
+			Until = Now + 0.08;
+		}
+		else
+		{
+			Hovering = 0;
+		}
 	}
 	else if (What == TEXT("shot"))
 	{

@@ -30,8 +30,7 @@ void UDHDriver::Sit(int32 Person, const dh::port::Seat& Seat)
 	SetRelativeLocation(DHConvert::Position(Seat.hips));
 	SetRelativeScale3D(FVector(Seat.size));
 	Neck = DHConvert::Position(Who.neck);
-	const auto Part = [this, &Who](const TCHAR* What) {
-		UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(GetOwner());
+	const auto Load = [&Who](const FString& What) {
 		const FString Name = FString(UTF8_TO_TCHAR(Who.name)) + What;
 		const FString Path = FString::Printf(TEXT("/Game/Art/Drivers/%s.%s"), *Name, *Name);
 		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
@@ -39,6 +38,10 @@ void UDHDriver::Sit(int32 Person, const dh::port::Seat& Seat)
 		{
 			UE_LOG(LogDemolitionHill, Warning, TEXT("No mesh %s: run Scripts/import_art.py"), *Path);
 		}
+		return Mesh;
+	};
+	const auto Part = [this](UStaticMesh* Mesh) {
+		UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(GetOwner());
 		Component->SetStaticMesh(Mesh);
 		Component->SetupAttachment(this);
 		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -47,8 +50,14 @@ void UDHDriver::Sit(int32 Person, const dh::port::Seat& Seat)
 		Component->RegisterComponent();
 		return Component;
 	};
-	Body = Part(TEXT("_Body"));
-	Head = Part(TEXT("_Head"));
+	Body = Part(Load(TEXT("_Body")));
+	Head = Part(Load(TEXT("_Head")));
+	Arms.Reset();
+	for (int32 i = 0; i < dh::port::Salute::kArms; ++i)
+	{
+		Arms.Add(Load(FString::Printf(TEXT("_Arm%d"), i)));
+	}
+	LeftArm = Part(Arms[0]);
 	Head->SetRelativeLocation(Neck);
 
 	UMaterialInterface* Look = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Art/Materials/M_Wisp.M_Wisp"), nullptr, LOAD_NoWarn | LOAD_Quiet);
@@ -101,7 +110,7 @@ FRotator UDHDriver::Nodding() const { return DHConvert::Rotation(Sway.pose()).Ro
 
 bool UDHDriver::Here() const
 {
-	return Body && Head && Body->GetStaticMesh() && Head->GetStaticMesh() && Body->IsVisible() && Head->IsVisible();
+	return Body && Head && LeftArm && Body->GetStaticMesh() && Head->GetStaticMesh() && LeftArm->GetStaticMesh() && Body->IsVisible() && Head->IsVisible();
 }
 
 FVector UDHDriver::Eyes() const
@@ -124,6 +133,13 @@ void UDHDriver::Step(float DeltaSeconds, const dh::port::Vec3& Pull, double Stee
 	{
 		return;
 	}
+	const int32 Before = Arm.arm();
+	Arm.step(DeltaSeconds, bWaves);
+	if (Arm.arm() != Before)
+	{
+		LeftArm->SetStaticMesh(Arms[Arm.arm()]);
+	}
+	SetRelativeRotation(FRotator(0.0, 0.0, -FMath::RadiansToDegrees(Arm.lean())));
 	Sway.step(DeltaSeconds, Pull, Steer);
 	Head->SetRelativeRotation(DHConvert::Rotation(Sway.pose()) * DHBody::MeshTurn);
 	if (Smoke)

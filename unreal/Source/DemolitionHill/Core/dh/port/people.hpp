@@ -30,6 +30,8 @@ struct Seat {
 };
 Seat seat_of(BodyStyle style);
 Seat truck_seat();
+// Where the driver's arm goes out of the window, if there's no glass in it.
+Vec3 arm_goes_out(const Seat& seat);
 
 // Whose truck it is; somebody else takes it if one of the players came as him.
 int truck_driver(const std::vector<int>& players);
@@ -55,6 +57,22 @@ private:
         void step(double delta, double to, double quick, double most);
     };
     Spring yaw_, nod_, tilt_;
+};
+
+// The left arm, on its way out of the window with the middle finger up while
+// somebody leans on the horn, and back to the wheel.
+class Salute {
+public:
+    static constexpr int kArms = 6;  // to choose from: on the wheel, ... , all the way out
+
+    void step(double delta, bool on);
+    int arm() const;
+    // rad to the left: without it only the long-armed get past the door.
+    double lean() const;
+
+private:
+    double out_ = 0.0;    // 0..1
+    double holds_ = 0.0;  // s until it may come back
 };
 
 }  // namespace dh::port

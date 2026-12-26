@@ -97,10 +97,12 @@ public:
 	/** R from its own wheels, G thrown at it, A whether that's snow. */
 	void Dirty(const FLinearColor& Dirt);
 	/** Where the headlamps are, left and right, in the car's space (cm). None if it has none. */
-	TArray<FVector> Headlamps();
+	TArray<FVector> Headlamps() { return FindLamps(false); }
+	/** The same behind. */
+	TArray<FVector> TailLamps() { return FindLamps(true); }
 	/** Whether the piece that holds this one, 0 left and 1 right, is still on the car. */
 	bool Wired(int32 Side) const;
-	/** How bright the lamps are, 1 as made: R the left headlamp, G the right one, B whatever's behind. */
+	/** How bright the lamps are, 1 as made: R the left headlamp, G the right one, B and A those behind. */
 	void Shine(const FLinearColor& Burn);
 	/** Something pushes on the car: where, which way (world) and how hard (N s). */
 	void Touch(uint64 Other, const FVector& At, const FVector& Push, double Impulse);
@@ -109,6 +111,12 @@ public:
 	/** Once a frame. Sparks and splinters go to Spray, if there is one. */
 	void Step(float DeltaSeconds, const dh::port::SprayCar& Trace, dh::port::Spray* Spray);
 	void Repair();
+	/** Only what it takes to drive on; it looks no better for it. */
+	void Patch() { Wreck.patch(); }
+	/** Whether there's no glass in the side window nearest to here (car space, m). */
+	bool Open(const dh::port::Vec3& At) const;
+	/** Every window breaks. For tests. */
+	void Smash();
 	/** Whole but for this, which happened long ago. After Build. */
 	void Wear(const dh::port::Wear& Was);
 
@@ -132,6 +140,7 @@ public:
 	double HardestHit() const { return Hardest; }  // N s
 
 private:
+	TArray<FVector> FindLamps(bool bBehind);
 	FDHPart* AddPart(const FString& Name, int32 Piece, bool bBends);
 	void AddWindows(const FString& Name, int32 Piece, bool bBreaks, uint32 Seed);
 	/** Panes of it that cracked or broke. */

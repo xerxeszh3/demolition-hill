@@ -244,7 +244,11 @@ public:
 	void Wear(float DeltaSeconds, const dh::port::SprayCar& Now, dh::port::Spray& Spray);
 	virtual void DispatchPhysicsCollisionHit(const FRigidBodyCollisionInfo& MyInfo, const FRigidBodyCollisionInfo& OtherInfo, const FCollisionImpactData& Impact) override;
 
-	/** Back on the track; a car that's done for is fixed on the way, but not in a round on the hill or in a derby. */
+	/**
+	 * Back on the track; a car that's done for is fixed on the way, but not in a
+	 * derby or a career's race. On the hill it's back just ahead of the truck,
+	 * with all the way round to go; in a career it's only patched up there.
+	 */
 	void PutBack();
 	void Repair();
 	/** Its engine dies, and it's out of the derby. */
@@ -262,6 +266,11 @@ public:
 	// Before BeginPlay: with its headlights on; and the player's own, which light the road properly.
 	bool bHeadlights = false;
 	bool bOwnView = false;
+	/** Whether nobody but the game drives it. */
+	bool IsBot() const { return Who == EDHDriver::Racer; }
+	bool Brakes() const { return BrakesFor > 0.0f; }
+	/** How brightly it shines behind, 0 for not at all. */
+	float Behind() const { return FMath::Max(Glows.B, Glows.A); }
 	/** What it runs on (dh::port::Tyres). After Setup, before it's spawned. */
 	void Fit(int32 Tyres);
 	int32 Tyres() const { return int32(Chassis.tyres); }
@@ -311,7 +320,7 @@ private:
 	void Buzz(float DeltaSeconds);
 	void AddHeadlights();
 	/** What's left of them. */
-	void Shine(const dh::port::Headlamps& Left);
+	void Shine(const dh::port::Headlamps& Ahead, const dh::port::Headlamps& Behind, bool bBrakes);
 
 	UPROPERTY()
 	TObjectPtr<UBoxComponent> Lower;
@@ -333,7 +342,10 @@ private:
 	TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY()
 	TArray<TObjectPtr<USpotLightComponent>> Beams;  // left and right, or none
-	dh::port::Headlamps LampsLeft;
+	UPROPERTY()
+	TObjectPtr<USpotLightComponent> RedLight;  // on the road behind it, when it's dark
+	FLinearColor Glows = FLinearColor(-1.0f, -1.0f, -1.0f, -1.0f);  // as Bodywork's Shine
+	float BrakesFor = 0.0f;  // s the brake lights stay on: a foot that trembles isn't seen
 	int32 Style_ = 0;
 	FLinearColor Color_ = FLinearColor::White;
 	bool bPainted = false;
@@ -389,6 +401,8 @@ private:
 
 	// Handed between the threads.
 	std::atomic<bool> bWantsReset{false};
+	std::atomic<bool> bTowed{false};  // to just ahead of the truck
+	std::atomic<bool> bBrakes{false};
 	std::atomic<bool> bManual{false};
 	std::atomic<bool> bHorn{false};
 	std::atomic<int32> Shifts{0};  // up, less down

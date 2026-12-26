@@ -251,6 +251,39 @@ int32 UDHBodywork::PanesLost() const
 	return Count;
 }
 
+bool UDHBodywork::Open(const Vec3& At) const
+{
+	bool bOpen = false;
+	double Nearest = TNumericLimits<double>::Max();
+	for (const FDHPart& Part : Parts)
+	{
+		const int Index = Part.Panes ? Part.Panes->nearest(At) : -1;
+		if (Index < 0)
+		{
+			continue;
+		}
+		const dh::port::Glazing::Pane& Pane = Part.Panes->panes()[Index];
+		const double Away = (Pane.middle - At).length();
+		if (Away < Nearest)
+		{
+			Nearest = Away;
+			bOpen = Pane.state == dh::port::Glazing::State::Gone || (Part.Piece != INDEX_NONE && Wreck.pieces()[Part.Piece].state == dh::port::Wreck::State::Gone);
+		}
+	}
+	return bOpen;
+}
+
+void UDHBodywork::Smash()
+{
+	for (FDHPart& Part : Parts)
+	{
+		if (Part.Panes)
+		{
+			Shatter(Part, Part.Panes->smash(), {}, nullptr);
+		}
+	}
+}
+
 void UDHBodywork::Shatter(FDHPart& Part, const std::vector<int>& Which, const dh::port::SprayCar& Trace, dh::port::Spray* Spray)
 {
 	for (const int Index : Which)
@@ -302,7 +335,7 @@ void UDHBodywork::Dirty(const FLinearColor& Dirt)
 	}
 }
 
-TArray<FVector> UDHBodywork::Headlamps()
+TArray<FVector> UDHBodywork::FindLamps(bool bBehind)
 {
 	FVector Sum[2] = {FVector::ZeroVector, FVector::ZeroVector};
 	int32 Count[2] = {0, 0}, Most[2] = {0, 0};
@@ -316,7 +349,7 @@ TArray<FVector> UDHBodywork::Headlamps()
 			{
 				const FColor& Color = Shape->Colors[i];
 				const Float3& At = Shape->Sheet->points[i];
-				if (Color.A > 50 && FMath::Min3(Color.R, Color.G, Color.B) > 90 && At.z < -1.0f && FMath::Abs(At.x) > 0.2f)
+				if (Color.A > 50 && (bBehind ? At.z > 1.0f : FMath::Min3(Color.R, Color.G, Color.B) > 90 && At.z < -1.0f) && FMath::Abs(At.x) > 0.2f)
 				{
 					const int32 Side = At.x < 0.0f ? 0 : 1;
 					Sum[Side] += FVector(-At.z, At.x, At.y) * 100.0;
@@ -324,7 +357,7 @@ TArray<FVector> UDHBodywork::Headlamps()
 				}
 			}
 		}
-		for (int32 Side = 0; Side < 2; ++Side)
+		for (int32 Side = 0; Side < 2 && !bBehind; ++Side)
 		{
 			if (Count[Side] - Before[Side] > Most[Side])
 			{
@@ -357,7 +390,7 @@ void UDHBodywork::Shine(const FLinearColor& Burn)
 		{
 			if (UMaterialInstanceDynamic* Skin = Cast<UMaterialInstanceDynamic>(Part.Whole->GetMaterial(Slot)))
 			{
-				Skin->SetVectorParameterValue(TEXT("Burn"), bGone ? FLinearColor::Black : Burn);
+				Skin->SetVectorParameterValue(TEXT("Burn"), bGone ? FLinearColor::Transparent : Burn);
 			}
 		}
 	}

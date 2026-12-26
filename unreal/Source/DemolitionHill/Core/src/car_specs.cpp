@@ -14,6 +14,11 @@ constexpr double kStandardMass = 1900.0;
 // tail as lively as it was.
 constexpr double kSpring = 0.8, kDamper = 0.9, kFrontRoll = 0.7, kRearRoll = 1.6;
 
+// The front wheels can turn as far as this at any speed, and quickly: that's
+// what it takes to catch a slide. How much of it the wheel uses is up to
+// DrivingAids.
+constexpr double kFullLock = 0.75, kLockRate = 3.0;  // rad, fractions of it per second
+
 struct Spec {
     const char* name;
     double mass, power, grip, nose, height;
@@ -87,6 +92,7 @@ CarSetup car_setup(BodyStyle style) {
     p.suspension.rebound_damping *= kDamper;
     p.front_anti_roll *= kFrontRoll;
     p.rear_anti_roll *= kRearRoll;
+    p.steering = {kFullLock, kLockRate, kLockRate, 1e6, p.steering.ackermann};
     p.gearbox.manual_ratios = {2.78, 1.93, 1.36, 1.0};
     p.gearbox.manual_final_drive = kManualAxle;
     return car;

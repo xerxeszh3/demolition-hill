@@ -36,12 +36,26 @@ constexpr double kMostPull = 60.0;   // m/s²; nobody's neck gives more
 constexpr double kMostNod = 0.55, kMostTilt = 0.45, kMostYaw = 0.6;  // rad
 constexpr double kDamping = 0.45;
 
+constexpr double kArmLean = 0.21;                   // rad
+constexpr double kArmTakes = 0.28, kArmBack = 0.4;  // s
+constexpr double kArmHolds = 1.1;                   // s at least, however short the honk
+
 }  // namespace
 
 const Person& person(int index) { return kCast[std::clamp(index, 0, kPeople - 1)]; }
 
 Seat seat_of(BodyStyle style) { return kSeats[static_cast<std::size_t>(style)]; }
 Seat truck_seat() { return kTruckSeat; }
+Vec3 arm_goes_out(const Seat& seat) { return seat.hips + Vec3{-0.42, 0.72, -0.20} * seat.size; }
+
+void Salute::step(double delta, bool on) {
+    holds_ = on ? kArmHolds : std::max(holds_ - delta, 0.0);
+    out_ = std::clamp(out_ + (holds_ > 0.0 ? delta / kArmTakes : -delta / kArmBack), 0.0, 1.0);
+}
+
+double Salute::lean() const { return kArmLean * out_ * out_ * (3.0 - 2.0 * out_); }
+
+int Salute::arm() const { return static_cast<int>(std::lround(out_ * (kArms - 1))); }
 
 int truck_driver(const std::vector<int>& players) {
     return std::find(players.begin(), players.end(), kTrucker) == players.end() ? kTrucker : kStandIn;

@@ -99,6 +99,9 @@ public:
     Wear worn() const;
     // How much harder than usual every knock is on it.
     void set_frailty(double times) { frailty_ = times; }
+    // Knocked back into something that drives, and looks as it did: engine,
+    // radiator and wheels are at least half as good as new.
+    void patch();
     // The engine dies, whatever state it's in.
     void stop();
 

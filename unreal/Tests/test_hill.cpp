@@ -182,7 +182,7 @@ void test_parked() {
     const double held = drive(0.0, 1.0, 2.0);
     drive(0.0, 0.0, 0.3);
     const double back = drive(0.0, 1.0, 1.5);
-    drive(1.0, 0.0, 0.8);
+    drive(1.0, 0.0, 1.0);
     const double ahead = drive(0.6, 0.0, 0.6);
     const double stopped = drive(0.0, 1.0, 1.5);
     std::printf("a player on the deck: %.2f m while braking, %.2f m back, %.2f m ahead, %.2f m to stop\n", held, back, -ahead, -stopped);
@@ -190,6 +190,121 @@ void test_parked() {
     check(back > 0.8, "a player can't back up on the deck");
     check(ahead < -0.8, "a player can't drive forward again");
     check(std::abs(stopped) < 3.0 && car.chassis.sim().telemetry().gear > 0 && std::abs(car.chassis.ground_speed()) < 0.1, "braking from a roll backs it up");
+}
+
+// Two cars up against each other on the deck, both on the brake, all the way
+// round and round. Leaning on somebody isn't pushing them, whatever the truck
+// and the weather do.
+void test_rides(vehicle::Paving paving, const char* name, bool raining) {
+    double aside = 0.0, corner = 0.0;
+    for (int seed = 1; seed <= 4; ++seed) {
+        OvalTrack track;
+        track.paving = paving;
+        track.raining = raining;
+        TestRig rig(&track, kTruckStart);
+        TruckDriver driver(track, static_cast<std::uint32_t>(seed * 7717));
+        std::vector<TestCar> cars;
+        std::vector<SeenCar> seen(2);
+        for (std::size_t i = 0; i < 2; ++i) {
+            TestCar& car = cars.emplace_back(seed % 2 ? BodyStyle::Muscle : static_cast<BodyStyle>(i), 1);
+            car.on_track(track);
+            Pose at = rig.trailer.body.pose;
+            at.origin += at.up * 0.85 + at.back * (i * 5.43 - 2.7);
+            car.place(at);
+            seen[i] = {at, {}, static_cast<int>(i), true, true};
+        }
+        for (int step = 0; step < 120 * 45; ++step) {
+            for (std::size_t i = 0; i < 2; ++i) {
+                TestCar& car = cars[i];
+                car.chassis.left_alone_for = jostles(car.body.pose, car.body.linear_velocity, seen[1 - i]) ? 0.0 : car.chassis.left_alone_for + kStep;
+                stand(car, rig);
+                vehicle::DriverInput brake;
+                brake.brake = 1.0;
+                car.control(brake, kStep);
+                seen[i].pose = car.body.pose;
+                seen[i].velocity = car.body.linear_velocity;
+                aside = std::max(aside, std::abs(rig.trailer.body.pose.to_local(car.body.pose.origin).x));
+            }
+            rig.tick(driver.update(track, rig.truck.chassis, rig.state(), kStep));
+            corner = std::max(corner, std::abs(rig.trailer.body.angular_velocity.y) * rig.trailer.body.linear_velocity.length() / kGravity);
+        }
+    }
+    std::printf("%-8s two riders, bumper to bumper: %.2f m to the side at most, in turns of up to %.2f g\n", name, aside, corner);
+    check(aside < 0.3, std::string("riding on ") + name + ": they slide off the deck in the turns");
+}
+
+// Somebody breaks down: back in just ahead of the truck, with all the way round
+// to go, and the round never ends for want of a car that runs.
+void test_breakdowns() {
+    const OvalTrack track;
+    RigState rig;
+    const double lap = track.lap_length();
+    const auto drive = [&](double along) {
+        const RigPoses at = rig_poses(track, along, 0.0, 0.0);
+        rig.truck.pose = at.truck;
+        rig.trailer.body.pose = at.trailer;
+    };
+    std::vector<SeenCar> cars(2);
+    for (int i = 0; i < 2; ++i) {
+        cars[static_cast<std::size_t>(i)] = {track.pose_at(10.0 + 8.0 * i, 0.0), {}, i};
+    }
+    drive(kTruckStart);
+    HillRound round;
+    round.start(track, rig, cars);
+    double truck = kTruckStart;
+    for (int i = 0; i < 700; ++i) {  // a lap and some, one car keeping up
+        drive(truck += 1.0);
+        cars[1].pose = track.pose_at(truck - 30.0, 0.0);
+        round.update(track, rig, cars);
+    }
+    check(round.lapped(0) && !round.lapped(1), "a parked car isn't lapped, or one that keeps up is");
+    for (SeenCar& car : cars) {
+        car.alive = false;
+    }
+    round.update(track, rig, cars);
+    check(!round.finished(), "the round ends when everybody's broken down for a moment");
+    const TrackCoords back = back_in_slot(track, rig, {cars[1]});
+    const double nose = track.coords(rig.truck.pose.to_world(kTruckNose)).along;
+    const double ahead = std::fmod(back.along - nose + lap, lap);
+    std::printf("a car that broke down is back %.0f m ahead of the truck\n", ahead);
+    check(ahead > 20.0 && ahead < 60.0, "it isn't back just ahead of the truck");
+    // Everybody at once, one after the other.
+    std::vector<SeenCar> all;
+    for (int i = 0; i < 8; ++i) {
+        const TrackCoords slot = back_in_slot(track, rig, all);
+        SeenCar next;
+        next.pose = track.pose_at(slot.along, slot.lateral);
+        const double on = std::fmod(slot.along - nose + lap, lap);
+        check(on > 20.0 && on < 70.0 && std::abs(slot.lateral) < 7.0, "one of many isn't back just ahead of the truck");
+        for (const SeenCar& other : all) {
+            check((other.pose.origin - next.pose.origin).length() > 4.9, "two that broke down are back in the same place");
+        }
+        all.push_back(next);
+    }
+    cars[0].pose = track.pose_at(back.along, back.lateral);
+    cars[0].alive = true;
+    round.back_in(track, 0, back.along);
+    round.update(track, rig, cars);
+    check(!round.lapped(0), "a car that's back in starts a lap down");
+    // Lets the truck past: that's a lap down, so waiting for the ramp is no good.
+    HillRound waits = round;
+    double on = truck;
+    for (int i = 0; i < 80; ++i) {
+        drive(on += 1.0);
+        waits.update(track, rig, cars);
+    }
+    check(waits.lapped(0), "waiting for the trailer to come by counts");
+    // Goes all the way round instead, and rides.
+    double here = back.along;
+    for (int i = 0; i < 3000 && !round.finished(); ++i) {
+        drive(truck += 0.5);
+        const double gap = std::fmod(std::fmod(truck - 10.0 - here, lap) + lap, lap);
+        cars[0].aboard = cars[0].aboard || gap < 2.0;
+        here = cars[0].aboard ? truck - 10.0 : here + 1.0;
+        cars[0].pose = track.pose_at(here, 0.0);
+        round.update(track, rig, cars);
+    }
+    check(round.finished() && round.winner() == 0, "a car that's back in can't win any more");
 }
 
 void test_tows(vehicle::Paving paving, const char* name, bool raining = false) {
@@ -293,7 +408,7 @@ Mishaps test_round(vehicle::Paving paving, const char* name, double rough, std::
             const bool aboard = carries(state.trailer.body.pose, car.body.pose.origin, on);
             boardings += aboard && !seen[n].aboard ? 1 : 0;
             boarded = aboard && boarded == 0.0 ? time : boarded;
-            seen[n] = {car.body.pose, car.body.linear_velocity, i, true, aboard};
+            seen[n] = {car.body.pose, car.body.linear_velocity, i, true, aboard, aboard ? shove_of(car.chassis, car.setup.mass) : 0.0, aboard && car.chassis.foot_down()};
             others = seen;
             others.erase(others.begin() + i);
             const int threat = round.threat_to(i);
@@ -357,6 +472,10 @@ void test_rounds(vehicle::Paving paving, const char* name, double rough = 0.0, b
 int main(int argc, char**) {
     talk = argc > 1;  // any argument: how the rounds go, every 5 s
     test_parked();
+    test_breakdowns();
+    test_rides(vehicle::Paving::Clay, "clay", false);
+    test_rides(vehicle::Paving::Clay, "wet clay", true);
+    test_rides(vehicle::Paving::Asphalt, "wet asph", true);
     test_tows(vehicle::Paving::Clay, "clay");
     test_tows(vehicle::Paving::Asphalt, "asphalt");
     test_tows(vehicle::Paving::Snow, "snow");

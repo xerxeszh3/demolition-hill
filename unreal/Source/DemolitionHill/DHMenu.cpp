@@ -22,6 +22,8 @@ namespace
 	const FLinearColor Bright(0.92f, 0.92f, 0.9f);
 	const FLinearColor Dim(0.42f, 0.42f, 0.41f);
 	constexpr float Wide = 640.0f;
+	constexpr float ToTheLeft = 48.0f, ToTheRight = 40.0f;
+	constexpr float LeastNote = 66.0f;  // three lines
 	constexpr double SliderStep = 0.05;
 	constexpr double Patience = 8.0;  // s for a key
 
@@ -190,7 +192,11 @@ public:
 	}
 	virtual FReply OnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event) override
 	{
-		Menu->Select(Index);
+		// Nor when it's the page that moved.
+		if (!Event.GetCursorDelta().IsNearlyZero())
+		{
+			Menu->Select(Index);
+		}
 		if (HasMouseCapture())
 		{
 			Slide(Event);
@@ -263,7 +269,7 @@ void SDHMenu::Construct(const FArguments& Args)
 		[
 			SNew(SBox).WidthOverride(Wide)
 			[
-				SNew(SBorder).BorderImage(White()).BorderBackgroundColor(FLinearColor(0.006f, 0.006f, 0.008f, 0.82f)).Padding(FMargin(48.0f, 56.0f, 40.0f, 36.0f))
+				SNew(SBorder).BorderImage(White()).BorderBackgroundColor(FLinearColor(0.006f, 0.006f, 0.008f, 0.82f)).Padding(FMargin(ToTheLeft, 56.0f, ToTheRight, 36.0f))
 				[
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight()
@@ -292,9 +298,9 @@ void SDHMenu::Construct(const FArguments& Args)
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(2.0f, 18.0f, 0.0f, 0.0f)
 					[
-						SNew(SBox).MinDesiredHeight(66.0f).VAlign(VAlign_Bottom)
+						SAssignNew(NoteRoom, SBox).HeightOverride(LeastNote).VAlign(VAlign_Bottom)
 						[
-							SAssignNew(Note, STextBlock).Font(Font(TEXT("Regular"), 13.0f)).ColorAndOpacity(FSlateColor(Dim)).AutoWrapText(true)
+							SAssignNew(Note, STextBlock).Font(Font(TEXT("Regular"), 13.0f)).ColorAndOpacity(FSlateColor(Dim)).WrapTextAt(Wide - ToTheLeft - ToTheRight - 4.0f)
 						]
 					]
 				]
@@ -308,7 +314,21 @@ void SDHMenu::Show(const FDHMenuPage& NewPage, int32 Row)
 	Lines->ClearChildren();  // they look at the page
 	bSpelling &= NewPage.Title == Page.Title && NewPage.Rows.IsValidIndex(Row) && NewPage.Rows[Row].Name == RowName();
 	ListensTill = 0.0;
+	if (NewPage.Title != Page.Title)
+	{
+		NoteHigh = LeastNote;
+	}
 	Page = NewPage;
+	for (const FDHMenuRow& Each : Page.Rows)
+	{
+		Note->SetText(FText::FromString(Each.Note));
+		for (const float Scale : {0.5f, 2.0f / 3.0f, 0.8f, 1.0f, 4.0f / 3.0f, 2.0f})  // lines break elsewhere in a smaller window
+		{
+			Note->SlatePrepass(Scale);
+			NoteHigh = FMath::Max(NoteHigh, FMath::CeilToFloat(Note->GetDesiredSize().Y) + 2.0f);
+		}
+	}
+	NoteRoom->SetHeightOverride(NoteHigh);
 	Heading->SetText(FText::FromString(Page.Title));
 	Under->SetText(FText::FromString(Page.Under));
 	Reading->ClearChildren();
@@ -340,7 +360,7 @@ FVector2D SDHMenu::Spot(int32 Row, double Share) const
 
 float SDHMenu::RowHeight() const
 {
-	float Reads = Page.Text.IsEmpty() ? 0.0f : 6.0f;
+	float Reads = (Page.Text.IsEmpty() ? 0.0f : 6.0f) + NoteHigh - LeastNote;
 	for (const FString& Each : Page.Text)
 	{
 		Reads += Each.StartsWith(TEXT("#")) ? 42.0f : 22.0f * Small();

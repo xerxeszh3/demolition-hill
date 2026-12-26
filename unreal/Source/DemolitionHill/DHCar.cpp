@@ -72,6 +72,9 @@ namespace
 	constexpr double BeamDip = -4.0;    // and this
 	constexpr double BeamOut = 2.5;
 	constexpr double LensGlow = 9.0;
+	constexpr double TailGlow = 4.0, BrakeGlow = 45.0;
+	constexpr float TailCandelas = 1.2f, BrakeCandelas = 14.0f, RedReach = 450.0f;
+	constexpr float BrakesLinger = 0.12f;  // s
 
 	constexpr double RideHeight = 0.72;  // m from the ground to the body's origin
 
@@ -351,11 +354,27 @@ void ADHCar::PutBack()
 	}
 	if (!Body->State().alive())
 	{
-		if (Field && (Field->Trailer || Field->bDerby || Field->bKeeps))
+		if (Field && Field->Trailer)
+		{
+			FScopeLock Hold(&Field->Lock);
+			if (Field->Round.finished())
+			{
+				return;
+			}
+			bTowed = true;
+		}
+		else if (Field && (Field->bDerby || Field->bKeeps))
 		{
 			return;  // out until the next round, or for good
 		}
-		Body->Repair();
+		if (Field && Field->bKeeps)
+		{
+			Body->Patch();
+		}
+		else
+		{
+			Body->Repair();
+		}
 	}
 	bWantsReset = true;
 }
@@ -455,7 +474,8 @@ void ADHCar::Wear(float DeltaSeconds, const dh::port::SprayCar& Now, dh::port::S
 	dh::port::Headlamps Lamps = dh::port::headlamps_left(State.health(dh::damage::kFront), State.alive());
 	Lamps.left *= Body->Wired(0);
 	Lamps.right *= Body->Wired(1);
-	Shine(Lamps);
+	BrakesFor = bBrakes ? BrakesLinger : FMath::Max(BrakesFor - DeltaSeconds, 0.0f);
+	Shine(Lamps, dh::port::tail_lamps_left(State.health(dh::damage::kRear), State.alive()), BrakesFor > 0.0f);
 	FScopeLock Hold(&Lock);
 	Handling = State.handling();
 	bAlive = State.alive();
@@ -487,6 +507,10 @@ void ADHCar::BeginPlay()
 		Body->Paint(Color_);
 	}
 	AddHeadlights();
+	if (FParse::Param(FCommandLine::Get(), TEXT("smashed")))
+	{
+		Body->Smash();
+	}
 	{
 		FScopeLock Hold(&Lock);
 		Repairs = Body->Repairs();
@@ -557,25 +581,54 @@ void ADHCar::AddHeadlights()
 		Beam->RegisterComponent();
 		Beams.Add(Beam);
 	}
-	LampsLeft = {-1.0, -1.0};  // so that the next is news
-	Shine({1.0, 1.0});
+	const TArray<FVector> Tails = Body->TailLamps();
+	if (bHeadlights && Tails.Num() == 2 && !UDHUserSettings::OnDeck())
+	{
+		RedLight = NewObject<USpotLightComponent>(this);
+		RedLight->SetMobility(EComponentMobility::Movable);
+		RedLight->SetupAttachment(Body);
+		RedLight->SetRelativeLocation((Tails[0] + Tails[1]) * 0.5 - FVector(12.0, 0.0, 0.0));
+		RedLight->SetLightColor(FLinearColor(1.0f, 0.03f, 0.01f));
+		RedLight->SetIntensityUnits(ELightUnits::Candelas);
+		RedLight->SetIntensity(0.0f);
+		RedLight->SetAttenuationRadius(RedReach);
+		RedLight->SetSourceRadius(15.0f);
+		RedLight->SetRelativeRotation(FRotator(-25.0, 180.0, 0.0));
+		RedLight->SetInnerConeAngle(35.0f);
+		RedLight->SetOuterConeAngle(78.0f);
+		RedLight->SetCastShadows(false);
+		RedLight->SetAffectGlobalIllumination(false);
+		RedLight->SetIndirectLightingIntensity(0.0f);
+		RedLight->SetVolumetricScatteringIntensity(0.2f);
+		RedLight->SetMaxDrawDistance(9000.0f);
+		RedLight->SetMaxDistanceFadeRange(2000.0f);
+		RedLight->RegisterComponent();
+	}
+	Shine({1.0, 1.0}, {1.0, 1.0}, false);
 }
 
-void ADHCar::Shine(const dh::port::Headlamps& Left)
+void ADHCar::Shine(const dh::port::Headlamps& Ahead, const dh::port::Headlamps& Behind, bool bBraking)
 {
-	if (Left == LampsLeft)
+	// Off, they're only glass.
+	const double Head = bHeadlights ? LensGlow : 0.06, Tail = bBraking ? BrakeGlow : bHeadlights ? TailGlow : 0.15;
+	const FLinearColor Now(float(Ahead.left * Head), float(Ahead.right * Head), float(Behind.left * Tail), float(Behind.right * Tail));
+	if (Now == Glows)
 	{
 		return;
 	}
-	LampsLeft = Left;
-	const double Share[] = {Left.left, Left.right};
+	Glows = Now;
+	const double Share[] = {Ahead.left, Ahead.right};
 	for (int32 i = 0; i < Beams.Num(); ++i)
 	{
 		Beams[i]->SetVisibility(Share[i] > 0.0);
 	}
-	// Off, they're only glass.
-	const double Head = bHeadlights ? LensGlow : 0.06, Tail = bHeadlights ? 1.2 : 0.25;
-	Body->Shine(FLinearColor(float(Left.left * Head), float(Left.right * Head), float(Left.left + Left.right > 0.0 ? Tail : 0.0)));
+	if (RedLight)
+	{
+		const float Bright = float((Behind.left + Behind.right) * 0.5) * (bBraking ? BrakeCandelas : TailCandelas);
+		RedLight->SetVisibility(Bright > 0.0f);
+		RedLight->SetIntensity(Bright);
+	}
+	Body->Shine(Now);
 }
 
 dh::port::BodyState ADHCar::Read()
@@ -586,6 +639,15 @@ dh::port::BodyState ADHCar::Read()
 void ADHCar::Place(const dh::port::Pose& To, bool bNewRound)
 {
 	DHBody::Place(Handle, To);
+	if (Field && FieldIndex != INDEX_NONE && Field->Actors.IsValidIndex(FieldIndex) && Field->Actors[FieldIndex] == this)
+	{
+		// Whoever else is put back in this very step mustn't go there as well.
+		FScopeLock Hold(&Field->Lock);
+		if (size_t(FieldIndex) < Field->Cars.size())
+		{
+			Field->Cars[FieldIndex].pose = To;
+		}
+	}
 	if (Crashes)
 	{
 		Crashes->Body(CrashIndex).shaken = {};
@@ -774,7 +836,7 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		Others.erase(Others.begin() + FieldIndex);
 	}
 	Chassis.left_alone_for += DeltaTime;
-	if (std::any_of(Others.begin(), Others.end(), [&State](const dh::port::SeenCar& Other) { return dh::port::touching(State.pose, Other.pose); }))
+	if (std::any_of(Others.begin(), Others.end(), [&State](const dh::port::SeenCar& Other) { return dh::port::jostles(State.pose, State.linear_velocity, Other); }))
 	{
 		Chassis.left_alone_for = 0.0;
 	}
@@ -799,7 +861,18 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		{
 			At.along = Clock.along();  // back on its own road
 		}
-		if (Field && Field->bDerby)
+		if (bTowed.exchange(false))
+		{
+			dh::port::RigState Rig;
+			Rig.truck = Field->Truck->Read();
+			const dh::port::TrackCoords Back = dh::port::back_in_slot(Oval, Rig, Others);
+			dh::port::Pose Pose = Oval.pose_at(Back.along, Back.lateral);
+			Pose.origin += Pose.up * RideHeight;
+			Place(Pose);
+			FScopeLock Hold(&Field->Lock);
+			Field->Round.back_in(Oval, FieldIndex, Back.along);
+		}
+		else if (Field && Field->bDerby)
 		{
 			Place(dh::port::tipped_back(Oval, State.pose, Others));  // where it is, on its wheels
 		}
@@ -857,7 +930,7 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	if (bInField)
 	{
 		FScopeLock Hold(&Field->Lock);
-		Field->Cars[FieldIndex] = {State.pose, State.linear_velocity, FieldIndex, bRuns, bAboard, Shove};
+		Field->Cars[FieldIndex] = {State.pose, State.linear_velocity, FieldIndex, bRuns, bAboard, Shove, bAboard && Chassis.foot_down()};
 	}
 
 	const bool bHeld = Field && Field->Held();
@@ -994,6 +1067,7 @@ void ADHCar::Apply(const dh::vehicle::DriverInput& Input)
 {
 	Chassis.set_input(Input);
 	Applied = Input;
+	bBrakes = dh::port::braking(Input, Chassis.sim().telemetry().gear);
 	FScopeLock Hold(&Lock);
 	// Nobody keeps their foot down while they shift, though nobody has to lift it.
 	const bool bLifts = Input.gear != dh::vehicle::kAutomatic && Chassis.sim().telemetry().shifting;
@@ -1106,6 +1180,9 @@ void ADHCar::Sway(float DeltaSeconds)
 	const Vec3 Pull = More.length() > Teleported ? Vec3{} : Now.pose.to_local_direction(More * (1.0 / DeltaSeconds));
 	// The front right wheel's axle points back when it's steered to the right.
 	const double Steer = -Wheels[1]->GetRelativeRotation().RotateVector(FVector::ForwardVector).X / WheelsRound;
+	// To say what the horn can't, if there's no glass in the way.
+	const dh::port::Seat Place = Spec.indestructible ? dh::port::truck_seat() : dh::port::seat_of(static_cast<dh::port::BodyStyle>(Style_));
+	Occupant->Wave(bHorn && Body->Open(dh::port::arm_goes_out(Place)));
 	Occupant->Step(DeltaSeconds, Pull, Steer, DHConvert::Position(Now.velocity));
 }
 

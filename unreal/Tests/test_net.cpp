@@ -851,6 +851,25 @@ void test_people() {
     check((-after({}, 1.0, 2.0, 0.01).pose().back).x > 0.3, "it looks into the bend");
     const HeadSway hit = after({0.0, 0.0, 400.0}, 1.0, 0.1, 0.008), slow = after({300.0, 50.0, 400.0}, -1.0, 5.0, 0.25);
     check(std::abs(hit.nod()) > 0.25 && std::abs(slow.nod()) <= 0.56 && std::abs(slow.tilt()) <= 0.46 && std::abs(slow.yaw()) <= 0.61, "no neck breaks");
+
+    Salute arm;
+    check(arm.arm() == 0, "no hands on the wheel to begin with");
+    int before = 0;
+    for (double t = 0.0; t < 0.5; t += 0.01) {
+        arm.step(0.01, t < 0.05);  // a short honk
+        check(arm.arm() >= before && arm.arm() <= before + 1, "the arm jumps");
+        before = arm.arm();
+    }
+    check(arm.lean() > 0.15 && arm.lean() < 0.3, "nobody leans out of the window");
+    check(arm.arm() == Salute::kArms - 1, "a short honk is over before anybody sees the arm");
+    for (double t = 0.0; t < 2.0; t += 0.01) {
+        arm.step(0.01, false);
+    }
+    check(arm.arm() == 0 && arm.lean() == 0.0, "the arm stays out");
+    for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
+        const Seat seat = seat_of(static_cast<BodyStyle>(style));
+        check(arm_goes_out(seat).x < seat.hips.x - 0.3 && arm_goes_out(seat).y > seat.hips.y + 0.5, "the arm goes out through the door");
+    }
 }
 
 }  // namespace

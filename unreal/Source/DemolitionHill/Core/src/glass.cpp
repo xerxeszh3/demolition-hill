@@ -124,6 +124,19 @@ std::vector<int> Glazing::hit(const Impact& impact) {
     return changed;
 }
 
+int Glazing::nearest(const Vec3& point) const {
+    int found = -1;
+    double away = std::numeric_limits<double>::infinity();
+    for (std::size_t k = 0; k < panes_.size(); ++k) {
+        const double here = (panes_[k].middle - point).length();
+        if (!panes_[k].screen && here < away) {
+            away = here;
+            found = static_cast<int>(k);
+        }
+    }
+    return found;
+}
+
 std::vector<int> Glazing::smash() {
     std::vector<int> changed;
     for (std::size_t k = 0; k < panes_.size(); ++k) {

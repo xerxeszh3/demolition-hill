@@ -88,6 +88,17 @@ void ADHTrailer::Setup(const ADHTrack* Track, const TSharedRef<FDHField>& Race, 
 	Chassis.axle_offset = Spec.axle_offset;
 	Bed->SetStaticMesh(DHBody::Mesh(TEXT("Trailer")));
 	Ramp->SetStaticMesh(DHBody::Mesh(TEXT("Trailer_Ramp")));
+	for (UStaticMeshComponent* Part : {Bed.Get(), Ramp.Get()})
+	{
+		const TArray<FName> Slots = Part->GetMaterialSlotNames();
+		for (int32 i = 0; i < Slots.Num(); ++i)
+		{
+			if (Slots[i].ToString().StartsWith(TEXT("TrailerLamp")))
+			{
+				Lamps.Add(Part->CreateDynamicMaterialInstance(i));
+			}
+		}
+	}
 	// The headboard: planks on steel posts.
 	const Vec3 Foot{0.0, trailer::kDeckTop, trailer::kHeadboardBox.center.z};
 	const Vec3 Size = trailer::kHeadboardBox.size;
@@ -261,6 +272,15 @@ void ADHTrailer::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 void ADHTrailer::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	// Its lamps are on the truck's wires.
+	if (const float Now = Truck ? Truck->Behind() : 0.0f; Now != Glow)
+	{
+		Glow = Now;
+		for (UMaterialInstanceDynamic* Lamp : Lamps)
+		{
+			Lamp->SetVectorParameterValue(TEXT("Burn"), FLinearColor(Now, Now, Now, Now));
+		}
+	}
 	FScopeLock Hold(&Lock);
 	for (int32 i = 0; i < Wheels.Num(); ++i)
 	{

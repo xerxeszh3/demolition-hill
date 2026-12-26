@@ -78,6 +78,9 @@ struct Shoved {
 };
 Shoved shoved(const Pose& me, const SeenCar& by);
 
+// Whether `by` knocks or pushes `me`, and takes its footing on the deck away.
+bool jostles(const Pose& me, const Vec3& velocity, const SeenCar& by);
+
 // Whether two cars are up against each other, going by their outlines.
 bool touching(const Pose& a, const Pose& b);
 

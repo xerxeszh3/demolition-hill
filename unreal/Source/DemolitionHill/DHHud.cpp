@@ -179,7 +179,11 @@ void ADHHud::DrawHill(const ADHCar& Car, const ADHGameMode& Mode)
 	}
 	if (Mine.Engine <= 0.0)
 	{
-		Announce(Mode.Online() ? TEXT("Engine's dead: you're out until the next round") : Mode.InCareer() ? TEXT("Engine's dead: Enter for the garage, or see how it ends") : TEXT("Engine's dead: Enter for another round"), Alarm, 0.3f, 2.5f);
+		Announce(TEXT("Engine's dead: ") + DHControls::Hint(EDHAction::Reset) + (Mode.InCareer() ? TEXT(" gets it going, just ahead of the truck") : TEXT(" for a repaired car, just ahead of the truck")), Alarm, 0.3f, 2.5f);
+		if (!Mode.Online())
+		{
+			Announce(Mode.InCareer() ? TEXT("Enter for the garage") : TEXT("Enter for another round"), FLinearColor::White, 0.37f, 1.7f);
+		}
 	}
 	else if (Mode.RestartArmed() > 0.0f)
 	{

@@ -18,9 +18,13 @@ constexpr double kRaiseSpeed = 0.6;     // rad/s
 constexpr double kSnowChains = 1.35;
 constexpr double kBaseSpeed = 9.5;                         // m/s
 constexpr double kPavingSpeed[] = {1.0, 1.0, 0.75};        // at full speed nobody would catch it in the snow
-// Shoving on the deck: a car that's hit or leaned on loses its footing for a
+constexpr double kPlateGrip = 0.62;                        // the deck is tread plate, wet or dry
+constexpr double kRainSpeed = 0.93, kRainGrip = 0.8;       // of the next two and of kBaseSpeed: it has passengers
+// Shoving on the deck: a car that's hit or pushed loses its footing for a
 // moment, unless its driver has their foot down, and then it bites. Between
-// cars of one weight on plain steel nobody would ever get anybody off.
+// cars of one weight on plain steel nobody would ever get anybody off. Only
+// standing up against somebody is no push: they'd both slide off in a turn.
+constexpr double kKnock = 0.6;       // m/s
 constexpr double kJostledFor = 0.6;  // s
 constexpr double kJostledGrip = 0.14;
 constexpr double kDrivenGrip = 0.8;
@@ -194,6 +198,8 @@ WheelHit land_on_trailer(const Chassis& car, int wheel, const Pose& pose, const 
         hit.ground.grip.sliding = kDrivenSliding;
     } else if (car.left_alone_for < kJostledFor) {
         hit.ground.grip.mu = kJostledGrip;
+    } else if (!on_ramp) {
+        hit.ground.grip.mu = kPlateGrip;
     }
     hit.ground_velocity = on.body.velocity_at(hit.point);
     hit.blocks_reverse = true;
@@ -210,6 +216,13 @@ Shoved shoved(const Pose& me, const SeenCar& by) {
         return {{}, nose};
     }
     return {by.pose.right * by.shove, nose};
+}
+
+bool jostles(const Pose& me, const Vec3& velocity, const SeenCar& by) {
+    // How fast they're closing in, and not just how differently they move: the
+    // deck turns under both.
+    const double closing = (by.velocity - velocity).dot((me.origin - by.pose.origin).normalized());
+    return touching(me, by.pose) && (by.pushes || by.shove != 0.0 || closing > kKnock);
 }
 
 bool touching(const Pose& a, const Pose& b) {
@@ -304,7 +317,7 @@ TruckDriver::TruckDriver(const OvalTrack& track, std::uint32_t seed) {
     Dice dice{seed | 1u};
     dice.roll();
     const auto who = static_cast<TruckBehavior::Personality>(std::min(static_cast<int>(dice.roll(0.0, 3.0)), 2));
-    behavior_ = TruckBehavior(seed, who, kBaseSpeed * kPavingSpeed[static_cast<int>(track.paving)], track.track_width * 0.5 - 4.0);
+    behavior_ = TruckBehavior(seed, who, kBaseSpeed * kPavingSpeed[static_cast<int>(track.paving)] * (track.raining ? kRainSpeed : 1.0), track.track_width * 0.5 - 4.0);
 }
 
 vehicle::DriverInput TruckDriver::update(const OvalTrack& track, const Chassis& truck, const RigState& rig, double dt) {
@@ -316,7 +329,7 @@ vehicle::DriverInput TruckDriver::update(const OvalTrack& track, const Chassis& 
     const double here = track.coords(rig.truck.pose.origin).along;
     vehicle::DriverInput out;
     out.steer = steer_toward(rig.truck, track.point_at(here + 9.0 + std::abs(speed) * 0.5, behavior_.lateral_offset), 1.8);
-    const double corner = track.corner_speed_limit(here, behavior_.lateral_offset, kTruckGrip, kTruckBraking);
+    const double corner = track.corner_speed_limit(here, behavior_.lateral_offset, kTruckGrip * (track.raining ? kRainGrip : 1.0), kTruckBraking);
     const double error = std::min(behavior_.target_speed, corner) - speed;
     speed_integral_ = std::clamp(speed_integral_ + error * dt * 0.1, -0.3, 0.5);
     if (error < -1.2) {

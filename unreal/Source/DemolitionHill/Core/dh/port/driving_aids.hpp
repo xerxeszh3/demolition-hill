@@ -19,6 +19,9 @@ private:
     double throttle_limit_ = 1.0;
     double brake_limit_ = 1.0;
     double help_ = 1.0;
+    double drift_ = 0.0;  // 1: sliding on purpose
+    double wanted_ = 0.0;    // degrees the tail is to hang out
+    double countered_ = 0.0;  // s of countersteering hard
     double wheel_ = 0.0;
     double last_slide_ = 0.0;
     double slide_rate_ = 0.0;

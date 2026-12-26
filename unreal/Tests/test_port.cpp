@@ -609,7 +609,7 @@ void test_race_rules() {
 // Eight cars of all kinds and paces race together, the quickest from the
 // back. Nothing here stops them driving through each other, so it counts how
 // often they would have bumped.
-// Returns how often. `rough`: how they drive.
+// Returns how often they bump and mean to. `rough`: how they drive.
 int test_race(vehicle::Paving paving, const char* name, Shape shape = Shape::Oval, double rough = 0.0, bool raining = false) {
     constexpr double kStep = 1.0 / 120.0;
     constexpr int kCars = 8;
@@ -727,7 +727,7 @@ void test_rain() {
               headlights_on(Daytime::Afternoon, Weather::Rain) && headlights_on(Daytime::Morning, Weather::Fog) && lamplight(Daytime::Sunset, Weather::Clear) < 1.0,
           "the lights are on at the wrong time");
     check(headlamps_left(100.0, true) == Headlamps{1.0, 1.0} && headlamps_left(30.0, true) == Headlamps{0.0, 1.0} && headlamps_left(5.0, true) == Headlamps{0.0, 0.0} &&
-              headlamps_left(100.0, false) == Headlamps{0.0, 0.0},
+              headlamps_left(100.0, false) == Headlamps{0.0, 0.0} && tail_lamps_left(30.0, true) == Headlamps{0.0, 1.0},
           "headlamps don't break in turn");
 
     for (const vehicle::Paving paving : {vehicle::Paving::Clay, vehicle::Paving::Asphalt}) {
@@ -794,13 +794,19 @@ void test_turns_round() {
 // The rougher they are, the more they touch and mean to; how the menu's three choices do
 // is what the game has them do.
 void test_rough() {
+    // One race says little: whoever's shoved out of the way at the start meets
+    // nobody for the rest of it.
+    int all_rough = 0, all_mean = 0;
     for (const Shape shape : {Shape::Oval, Shape::Eight, Shape::Road}) {
         const char* where = shape == Shape::Eight ? "8" : name_of(shape);
         const int polite = test_race(vehicle::Paving::Clay, (std::string("polite ") + where).c_str(), shape);
         const int rough = test_race(vehicle::Paving::Clay, (std::string("rough ") + where).c_str(), shape, 0.7);
         const int mean = test_race(vehicle::Paving::Clay, (std::string("mean ") + where).c_str(), shape, 1.0);
-        check(rough > polite && mean > rough, std::string("being rough makes no difference on the ") + where);
+        check(rough > polite * 3 && mean > polite * 3, std::string("being rough makes no difference on the ") + where);
+        all_rough += rough;
+        all_mean += mean;
     }
+    check(all_mean > all_rough, "mean ones are no rougher than rough ones");
     test_race(vehicle::Paving::Asphalt, "mean asphalt 8", Shape::Eight, 1.0);
     test_race(vehicle::Paving::Snow, "mean snow 8", Shape::Eight, 1.0);
     test_race(vehicle::Paving::Asphalt, "mean wet asph 8", Shape::Eight, 1.0, true);
@@ -846,6 +852,7 @@ void test_glass() {
         }
         return out;
     };
+    check(glass.nearest({-0.8, 0.5, 0.0}) == 1 && glass.nearest({0.0, 0.5, -0.9}) != 0 && Glazing().nearest({}) == -1, "the wrong window is the driver's");
     const Vec3 door{1.0, 0.0, 0.0}, nose{0.0, 0.0, -2.7};
     check(glass.hit({door, {-1.0, 0.0, 0.0}, 2000.0, 0.0}).empty() && glass.hit({door, {-1.0, 0.0, 0.0}, 4000.0, 2.0}).empty() && states() == "wwww", "a nudge breaks glass");
     check(glass.hit({door, {-1.0, 0.0, 0.0}, 20000.0, 40.0}).size() >= 1 && glass.panes()[2].state == State::Gone && glass.panes()[1].state == State::Whole,
@@ -1006,6 +1013,10 @@ void test_wreck() {
         run(0.2, 0.0);
     }
     check(!wreck.alive() && wreck.handling().engine_power == 0.0, "the engine survives anything");
+    Wreck tow = wreck;
+    tow.patch();
+    check(tow.alive() && tow.health(damage::kEngine) >= 49.0, "a car that's patched up doesn't run");
+    check(tow.health(damage::kFront) == wreck.health(damage::kFront) && tow.pieces()[0].state == wreck.pieces()[0].state, "patching it up mends the bodywork");
     wreck.repair();
     run(0.1, 0.0);
     check(wreck.alive() && state("FrontBumper") == State::Attached, "repairing doesn't");
@@ -1071,7 +1082,22 @@ void test_wreck() {
 
 }  // namespace
 
+void test_brake_lights() {
+    vehicle::DriverInput pedals;
+    check(!braking(pedals, 1), "brake lights with no foot on the brake");
+    pedals.throttle = 1.0;
+    check(!braking(pedals, 2) && braking(pedals, -1), "an automatic in reverse stops with the throttle");
+    pedals.gear = -1;
+    check(!braking(pedals, -1), "with the manual the pedals are what they are");
+    pedals = {};
+    pedals.brake = 0.4;
+    check(braking(pedals, 3) && !braking(pedals, -1), "no brake lights for a braking car, or for one that backs up");
+    pedals.gear = -1;
+    check(braking(pedals, -1), "no brake lights for a manual that brakes in reverse");
+}
+
 int main() {
+    test_brake_lights();
     test_gears();
     test_track();
     test_cars();
