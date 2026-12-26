@@ -13,7 +13,7 @@ class UMaterialInterface;
 class UProceduralMeshComponent;
 class UTextureRenderTarget2D;
 
-/** The banked oval, the figure eight or the derby's arena, built from the maths the cars drive on. */
+/** The banked oval, the figure eight, the road course or the derby's arena, built from the maths the cars drive on. */
 UCLASS()
 class ADHTrack : public AActor
 {

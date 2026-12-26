@@ -153,8 +153,8 @@ void ADHGameMode::AddPlanRows(FDHMenuPage& Page, TFunction<FDHMenuPage()> Again)
 		It.Weather = Around(It.Weather, By, int32(dh::port::Weather::Count));
 		Reload();
 	}));
-	Page.Rows.Add(Choice(TEXT("Game"), TEXT("King of the hill: catch the trailer, drive up its ramp and stay there for a lap. Race: be the first to have gone round often enough. Figure 8: the same, on a track that crosses itself: look both ways. Demo derby: run into everybody, and be the last one running. A minute without a hit and you're out."), [&It] {
-		const TCHAR* Names[] = {TEXT("King of the hill"), TEXT("Race"), TEXT("Figure 8"), TEXT("Demo derby")};
+	Page.Rows.Add(Choice(TEXT("Game"), TEXT("King of the hill: catch the trailer, drive up its ramp and stay there for a lap. Race: be the first to have gone round often enough. Figure 8: the same, on a track that crosses itself: look both ways. Demo derby: run into everybody, and be the last one running. A minute without a hit and you're out. Road course: a race with seven bends, left and right. Brake before them, and take them wide, close and wide again."), [&It] {
+		const TCHAR* Names[] = {TEXT("King of the hill"), TEXT("Race"), TEXT("Figure 8"), TEXT("Demo derby"), TEXT("Road course")};
 		return FString(Names[It.Game]);
 	}, [this, &It, Again](int32 By) {
 		It.Game = Around(It.Game, By, int32(EDHGame::Count));
@@ -291,7 +291,7 @@ FDHMenuPage ADHGameMode::LobbyPage()
 		const dh::port::Plan& Plan = Guest->plan();
 		const TCHAR* Pavings[] = {TEXT("clay"), TEXT("asphalt"), TEXT("snow")};
 		Page.Text.Add(TEXT("#Next round"));
-		Page.Text.Add(FString::Printf(TEXT("%s on %s, %s, %s, %d bots"), Plan.hill ? TEXT("King of the hill") : Plan.derby ? TEXT("Demo derby") : *FString::Printf(TEXT("%s over %d %s"), Plan.eight ? TEXT("Figure 8") : TEXT("Race"), Plan.laps, Plan.laps == 1 ? TEXT("lap") : TEXT("laps")), Pavings[Plan.paving], *FString(TimeNames[Plan.time]).ToLower(), *FString(WeatherName(Plan.weather, Plan.paving)).ToLower(), Plan.bots));
+		Page.Text.Add(FString::Printf(TEXT("%s on %s, %s, %s, %d bots"), Plan.hill ? TEXT("King of the hill") : Plan.derby ? TEXT("Demo derby") : *FString::Printf(TEXT("%s over %d %s"), Plan.eight ? TEXT("Figure 8") : Plan.road ? TEXT("Road course") : TEXT("Race"), Plan.laps, Plan.laps == 1 ? TEXT("lap") : TEXT("laps")), Pavings[Plan.paving], *FString(TimeNames[Plan.time]).ToLower(), *FString(WeatherName(Plan.weather, Plan.paving)).ToLower(), Plan.bots));
 	}
 	AddCarRows(Page);
 	if (Host)

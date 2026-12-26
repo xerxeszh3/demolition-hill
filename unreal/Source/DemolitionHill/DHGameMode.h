@@ -40,7 +40,7 @@ struct FPostProcessSettings;
  * Command line, over what the player chose last time: -play (skips the menu),
  * -paint=0..10, -paving=0..2 (clay, asphalt, snow), -car=0..5, -bots=0..15
  * (7 without it), -race (no trailer, just a race), -eight (on the figure
- * eight), -derby (the last one running wins), -frail=N (every knock costs so
+ * eight), -road (on the road course), -derby (the last one running wins), -frail=N (every knock costs so
  * much more, for quick tests), -laps=1..50 (of the race), -day (the fair is at night otherwise), -drive (your car
  * drives itself), -test=N (drives itself for N laps, writes down how it went
  * and the frame rate, takes pictures and quits; alone unless -bots says so.

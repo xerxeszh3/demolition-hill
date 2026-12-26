@@ -22,7 +22,6 @@ using dh::port::Vec3;
 
 namespace
 {
-	constexpr int32 AlongSteps = 401;  // about a metre each
 	constexpr int32 AcrossSteps = 12;
 	constexpr double ArenaPacked = 0.7;  // of the way from the middle to the wall
 	constexpr double WallFoot = 0.3;
@@ -88,6 +87,44 @@ namespace
 		}
 		return Material;
 	}
+
+	/** The slope behind the inner wall, and grass from its foot to the infield's middle. */
+	void BuildInnerBank(const dh::port::OvalTrack& Oval, FMeshBuffers& Mesh, int32 Middle)
+	{
+		const Vec3 Up{0.0, 1.0, 0.0};
+		const Vec3 Right{1.0, 0.0, 0.0};
+		const dh::port::Outline Edge = dh::port::outlines(Oval, -Oval.track_width * 0.5)[0];
+		const dh::port::Outline Crest = dh::port::outlines(Oval, -Oval.crest())[0];
+		const std::vector<double> Stops = Edge.stops();
+		constexpr int32 Count = 4;
+		for (int32 Row = 0; Row < int32(Stops.size()); ++Row)
+		{
+			const dh::port::Pose Top = Crest.at(Stops[Row]);
+			const Vec3 Away = Vec3{-Top.right.x, 0.0, -Top.right.z}.normalized();
+			Vec3 Points[Count] = {Edge.at(Stops[Row]).origin, Top.origin, Top.origin + Away * FMath::Max(Top.origin.y * EmbankmentRun, 0.05)};
+			Points[2].y = 0.0;
+			for (Vec3& Point : Points)
+			{
+				Point.y = FMath::Max(Point.y, 0.02);
+			}
+			Points[3] = Points[2];
+			const Vec3 Down = (Points[2] - Points[1]).normalized();
+			const Vec3 Slope = Top.origin.y > 0.05 ? (Up - Down * Up.dot(Down)).normalized() : Up;
+			const Vec3 Normals[Count] = {Up, (Up + Slope).normalized(), (Up + Slope).normalized(), Up};
+			for (int32 i = 0; i < Count; ++i)
+			{
+				const int32 Index = Mesh.Add(Points[i], Normals[i], Right, FVector2D(Points[i].x, Points[i].z));
+				if (Row > 0 && (i == 1 || i == 2))
+				{
+					Mesh.Quad(Index - Count - 1, Index - Count, Index - 1, Index);
+				}
+				if (Row > 0 && i == 3)
+				{
+					Mesh.Triangle(Middle, Index - Count, Index);
+				}
+			}
+		}
+	}
 }
 
 ADHTrack::ADHTrack()
@@ -147,10 +184,10 @@ void ADHTrack::BuildSurface()
 	// The eight's first road runs on over the crossing, and its second stops at its edges.
 	const double Second = Oval.eight ? (Oval.straight_length + Oval.lap_length()) * 0.5 + Half : 0.0;
 	const double Length = Oval.lap_length() - (Oval.eight ? Oval.track_width : 0.0);
+	const int32 AlongSteps = FMath::Max(FMath::RoundToInt32(Oval.lap_length()), 401);  // about a metre each
 	for (int32 Row = 0; Row <= AlongSteps; ++Row)
 	{
 		const double Along = Second + Length * Row / AlongSteps;
-		const double Swing = Oval.swing(Along);
 		const double Paint = FMath::Clamp((FMath::Abs(Oval.past_crossing(Along)) - Half - 5.0) / 2.0, 0.0, 1.0);
 		for (int32 Column = 0; Column <= AcrossSteps; ++Column)
 		{
@@ -170,7 +207,7 @@ void ADHTrack::BuildSurface()
 			{
 				Index = Mesh.Add(At.origin, At.up, At.right, FVector2D(Lateral + Half, Along));
 				// The same, from the inside of the turn, where the groove is; and where there are painted lines.
-				Mesh.Grooves.Add(FVector2D(Lateral * Swing + Half, Paint));
+				Mesh.Grooves.Add(FVector2D(FMath::Clamp(Oval.lane_of({Along, Lateral}), -Half, Half) + Half, Paint));
 			}
 			if (Row > 0 && Column > 0)
 			{
@@ -376,6 +413,12 @@ void ADHTrack::BuildGround()
 	{
 		const Vec3 Centre = Line.middle + Up * 0.02;
 		const int32 Middle = Infield.Add(Centre, Up, Right, FVector2D(Centre.x, Centre.z));
+		if (Oval.road)
+		{
+			// Some of its bends lean over this side: down the slope behind the wall first.
+			BuildInnerBank(Oval, Infield, Middle);
+			continue;
+		}
 		for (const double Stop : Line.stops())
 		{
 			Vec3 Point = Line.at(Stop).origin;

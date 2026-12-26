@@ -77,6 +77,10 @@ another round; in the middle of one, press it twice.
 In a race whoever has done the laps first wins, and the others are home when they next cross the line. The figure 8 is a
 race too, on a track of the same length that crosses itself on the level: go straight on there, and look both ways. Turning
 off onto the other road gains nothing, as laps stop counting until you're back where you left yours; R takes you there.
+The road course is a race as well: 469 m with five bends to the left and two to the right, each leaning its own way. The
+packed clay swings from side to side with the quickest line, which is also the grippiest: be wide before a bend, close to the
+inside in the middle of it and wide again after, and do your braking before you turn in. The layout is that of Jim Smith's
+road course in [Demolition Hill](https://github.com/benzmac16v/demolition-hill) (GPL-3.0-or-later), a little wider; the line is worked out from it in `Core/src/road.cpp`.
 In the demo derby the last car running wins, in a walled arena of its own. Go for the others' engines and look after yours:
 reversing into them is a good way. A hit only counts against a car that still runs, and after a minute without one you're out;
 the screen warns you in time. Late in a derby you get less than a minute. A car on its roof is tipped back, but nothing is mended until the next one.
@@ -92,6 +96,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-bots=0..15` | How many others there are (7 without it) |
 | `-race` | A plain race, without the truck |
 | `-eight` | A race on the figure 8 |
+| `-road` | A race on the road course |
 | `-derby` | A demo derby: the last one running wins |
 | `-frail=N` | Every knock costs N times as much, for a quick derby |
 | `-rough=0..2` | How the others drive: politely, rough (without it) or mean |
@@ -104,7 +109,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-crash` | With `-test`: your car drives into the wall, is hit until it falls apart, and is repaired |
 | `-deck` | With `-test -bots=1`: your car is put on the trailer, drives to and fro there and shoves the other one off |
 | `-drive` | Your car drives itself |
-| `-test=2` | It drives itself for two rounds, two derbies with `-derby`, or a `-race` or `-eight` over two laps (alone unless `-bots` says so), leaves a report and pictures in `Saved/Test` and quits |
+| `-test=2` | It drives itself for two rounds, two derbies with `-derby`, or a `-race`, `-eight` or `-road` over two laps (alone unless `-bots` says so), leaves a report and pictures in `Saved/Test` and quits |
 | `-name=X` | With `-test`: leaves them in `Saved/Test/X` |
 | `-seed=N` | With `-test`: other bots |
 | `-record=N` | With `-test`: also leaves the first N seconds of sound there |
@@ -127,7 +132,7 @@ cmake -S unreal/Tests -B build/port-tests -DCMAKE_BUILD_TYPE=Release
 cmake --build build/port-tests && ctest --test-dir build/port-tests --output-on-failure
 ```
 
-It also sends eight cars round together on every surface, on the oval and the figure 8, politely and roughly, dry and in the rain, and checks that they pass, keep off the walls and get
+It also sends eight cars round together on every surface, on the oval, the figure 8 and the road course, politely and roughly, dry and in the rain, and checks that they pass, keep off the walls and get
 home, that the right one wins, and that wheels throw up mud that lands and dirties the car behind, and that glass cracks and breaks where it's hit. `Tests/test_hill.cpp` parks and tows the
 trailer and has bots play whole rounds on every surface. `Tests/test_derby.cpp` has them fight
 whole derbies on every surface, and checks that each has a winner, that nobody leaves the arena and that few get stuck

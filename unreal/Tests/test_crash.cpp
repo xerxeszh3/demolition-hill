@@ -172,9 +172,9 @@ void test_cars() {
 
 // Whatever wall there is, a car driven at it is stopped by it, and only there.
 void test_all_walls() {
-    for (const int which : {0, 1, 2}) {
-        const OvalTrack track = which == 0 ? OvalTrack() : which == 1 ? OvalTrack::figure_eight() : OvalTrack::derby_arena();
-        const char* name = which == 0 ? "oval" : which == 1 ? "eight" : "arena";
+    for (const int which : {0, 1, 2, 3}) {
+        const OvalTrack track = which == 0 ? OvalTrack() : which == 1 ? OvalTrack::figure_eight() : which == 2 ? OvalTrack::derby_arena() : OvalTrack::road_course();
+        const char* name = which == 0 ? "oval" : which == 1 ? "eight" : which == 2 ? "arena" : "road";
         const double half = track.track_width * 0.5;
         int tried = 0, through = 0, early = 0, late = 0;
         for (const double lateral : {half, -half}) {

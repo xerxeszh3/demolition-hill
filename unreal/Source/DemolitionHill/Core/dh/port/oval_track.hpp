@@ -24,13 +24,18 @@ struct TrackGround;
 //
 // An `arena` is a small level oval with nothing in the middle: it's as wide as
 // its turns, so their inner edge is a line the two halves share.
+//
+// A `road` bends both ways (see road.hpp), and its packed groove follows the
+// racing line from one side to the other.
 class OvalTrack {
 public:
     static OvalTrack figure_eight(vehicle::Paving paving = vehicle::Paving::Clay);
     static OvalTrack derby_arena(vehicle::Paving paving = vehicle::Paving::Clay);
+    static OvalTrack road_course(vehicle::Paving paving = vehicle::Paving::Clay);
 
     bool eight = false;
     bool arena = false;
+    bool road = false;
     vehicle::Paving paving = vehicle::Paving::Clay;
     bool raining = false;  // not on snow
     double straight_length = 100.0;
@@ -41,7 +46,7 @@ public:
     double wall_thickness = 0.7;
 
     double turn_length() const { return (eight ? 1.5 : 1.0) * kPi * turn_radius; }
-    double lap_length() const { return 2.0 * straight_length + 2.0 * turn_length(); }
+    double lap_length() const { return lap_ > 0.0 ? lap_ : 2.0 * straight_length + 2.0 * turn_length(); }
     double banking() const;                 // degrees on this surface
     double bank_slope(double along) const;  // metres up per metre outward
     double crest() const { return track_width * 0.5 + wall_thickness + 0.2; }
@@ -54,6 +59,26 @@ public:
     // one nearest to `near_along`, or the one that leads the way `ahead` points.
     TrackCoords coords(const Vec3& point, double near_along) const;
     TrackCoords coords_facing(const Vec3& point, const Vec3& ahead) const;
+
+    // Where a lane of the oval's (m off the centreline, its groove is at
+    // kGrooveLane) runs on this track, and the lane something's in.
+    static constexpr double kGrooveLane = -2.16;
+    double lane_at(double along, double lane) const;
+    double lane_of(const TrackCoords& at) const;
+    // How far out of the groove that is, as if it were towards the oval's outside.
+    double loose_at(double along, double lateral) const;
+
+    struct Turn {
+        double from, length, radius, side;  // m along, m, m, +1 = outside is on the right
+    };
+    std::vector<Turn> turns() const;
+    // Where there's a grandstand: the middle of the road in front of it, its
+    // right pointing at the seats.
+    struct Stand {
+        Pose at;
+        double length;
+    };
+    std::vector<Stand> stands() const;
 
     // The rest is for the eight; on the oval outside is always to the right.
     // Which way is outside of the turn this piece belongs to (+1 = right), and
@@ -68,6 +93,7 @@ public:
     TrackCoords on_straight(const Vec3& point, int which) const;
     bool by_crossing(const Vec3& point) const;
     bool walled(double along) const;  // not on the crossing
+    // On the road course, side() is the bank's and swing() isn't of any use.
     // The pieces of the lap that keep `edge` metres away from the crossing's
     // middle: the whole lap, or the eight's two loops.
     struct Loop {
@@ -86,6 +112,7 @@ public:
 
 private:
     Vec3 flat_point_at(double along, double lateral) const;
+    double lap_ = 0.0;  // when it's no two straights and two turns
     std::vector<TrackCoords> pieces_under(const Vec3& point) const;
 };
 
@@ -131,7 +158,7 @@ private:
 // two) that far inside. An arena has no inside.
 std::vector<Outline> outlines(const OvalTrack& track, double lateral);
 
-// native/core only knows the oval, so the eight asks it about the spot that
+// native/core only knows the oval, so the others ask it about the spot that
 // lies at the same place in the lap there.
 // Nor does it know wet asphalt.
 struct TrackGround : vehicle::OvalGround {
@@ -139,6 +166,8 @@ struct TrackGround : vehicle::OvalGround {
     vehicle::GroundSample sample(double x, double z) const;
     // Of the rain that stands on the ground there: 0 none .. 1 a deep puddle.
     double water(double x, double z) const;
+    // The same place on the oval.
+    TrackCoords on_oval(const TrackCoords& here) const;
 };
 
 }  // namespace dh::port

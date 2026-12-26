@@ -238,6 +238,11 @@ void test_session() {
     net.host.set_plan(plan);
     net.run(2.0);
     check(a.plan() == plan && c.plan().derby, "a derby next");
+    plan.derby = false;
+    plan.road = true;
+    net.host.set_plan(plan);
+    net.run(2.0);
+    check(a.plan() == plan && c.plan().road, "or the road course");
 
     const RoundConfig round = net.host.start(round_for(net.host, 3, true));
     net.run(2.0);

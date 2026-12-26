@@ -138,7 +138,7 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	Choices.Time = FParse::Param(Line, TEXT("day")) ? int32(dh::port::Daytime::Afternoon) : Choices.Time;
 	FParse::Value(Line, TEXT("-time="), Choices.Time);
 	FParse::Value(Line, TEXT("-weather="), Choices.Weather);
-	Choices.Game = int32(FParse::Param(Line, TEXT("derby")) ? EDHGame::Derby : FParse::Param(Line, TEXT("eight")) ? EDHGame::Eight : FParse::Param(Line, TEXT("race")) ? EDHGame::Race : EDHGame(Choices.Game));
+	Choices.Game = int32(FParse::Param(Line, TEXT("derby")) ? EDHGame::Derby : FParse::Param(Line, TEXT("eight")) ? EDHGame::Eight : FParse::Param(Line, TEXT("road")) ? EDHGame::Road : FParse::Param(Line, TEXT("race")) ? EDHGame::Race : EDHGame(Choices.Game));
 	int32 Laps = 0;
 	const bool bAlone = Choices.Racing() || FParse::Param(Line, TEXT("slide")) || FParse::Param(Line, TEXT("crash"));
 	if (FParse::Value(Line, TEXT("-test="), Laps) && bAlone)
@@ -151,7 +151,7 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	FParse::Value(Line, TEXT("-rough="), Choices.Rough);
 	FParse::Value(Line, TEXT("-player="), Choices.Name);
 	Choices.Clamp();
-	for (const TCHAR* Straight : {TEXT("play"), TEXT("drive"), TEXT("race"), TEXT("eight"), TEXT("derby"), TEXT("slide"), TEXT("crash")})
+	for (const TCHAR* Straight : {TEXT("play"), TEXT("drive"), TEXT("race"), TEXT("eight"), TEXT("road"), TEXT("derby"), TEXT("slide"), TEXT("crash")})
 	{
 		bInMenu &= !FParse::Param(Line, Straight);
 	}

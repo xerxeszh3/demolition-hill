@@ -34,7 +34,9 @@ public:
     void look(const OvalTrack& track, const BodyState& me, double speed, const std::vector<SeenCar>& others, double dt);
 
     // The line (metres off the centreline) with the most room, near
-    // `preferred`. `keep_off` is a line to stay well clear of, or nan.
+    // `preferred`. `keep_off` is a line to stay well clear of, or nan. On the
+    // road course these are lanes that swing along with the racing line, see
+    // OvalTrack::lane_at.
     double pick_lane(double preferred, double keep_off = std::nan(""));
     // `desired` speed, held down so we follow the car in front.
     double limit_speed(double desired) const;
@@ -59,6 +61,7 @@ private:
     };
     std::vector<Near> near_;
     double my_lateral_ = 0.0;
+    double shift_ = 0.0;  // m between a lane and its place on the road
     double my_speed_ = 0.0;
     double braking_ = 3.0;  // m/s^2 that's comfortable on this surface
     double scan_left_ = 0.0;
@@ -102,6 +105,7 @@ private:
     const SeenCar* pick_on(const OvalTrack& track, const BodyState& body, const TrackCoords& here, double speed,
                            const std::vector<SeenCar>& others, double dt);
     double dice();
+    void hold_lane(const OvalTrack& track, const TrackCoords& here);
 
     Traffic traffic_;
     int victim_ = -1;
@@ -109,7 +113,8 @@ private:
     double rest_ = 0.0;         // s before it goes after anybody again
     std::uint32_t dice_ = 0;
     vehicle::DriverInput last_;
-    double line_ = 0.0;  // the lane, reached at a pace the tyres can follow
+    double line_ = 0.0;  // the lane, reached at a pace the tyres can follow; m off the centreline
+    double lane_ = 0.0;  // the same as OvalTrack::lane_at has it, for the road course
     bool started_ = false;
     double stuck_for_ = 0.0;
     double no_progress_for_ = 0.0;
@@ -127,7 +132,7 @@ constexpr double kCoolDownSpeed = 9.0;  // m/s, for a RaceDriver that has finish
 // Where car `slot` of `count` lines up (0 is in front): two by two on the
 // front straight.
 TrackCoords grid_slot(int slot, int count);
-// The same on any track. On the eight they stand behind the line, round the
+// The same on any track. On the eight and the road course they stand behind the line, round the
 // bend, and not on the crossing.
 TrackCoords grid_slot(const OvalTrack& track, int slot, int count);
 

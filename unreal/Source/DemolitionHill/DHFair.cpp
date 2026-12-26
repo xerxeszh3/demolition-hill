@@ -26,7 +26,6 @@ namespace
 	constexpr int32 LookFloats = 6;
 	constexpr int32 TowerCount = 8;
 	constexpr double ArenaTowers[] = {0.12, 0.5, 0.88};  // of the way round each of its turns: the stands fill its sides
-	constexpr double ArenaStand = 36.0;  // m
 	constexpr double TowerHeight = 18.2;
 	constexpr float TowerCandelas = 3500.0f;  // each; any more and nobody needs headlights
 	constexpr double FenceHeight = 2.8;
@@ -290,12 +289,10 @@ void ADHFair::BuildStringLights()
 
 void ADHFair::BuildGrandstand()
 {
-	// Along the back straight, outside the wall; on the eight, looking into the
-	// crossing. The arena has one on either side.
-	BuildGrandstand(Facing({-Oval.turn_radius, 0.0, 0.0}, Back), Oval.arena ? ArenaStand : Oval.straight_length * 0.7, 99);
-	if (Oval.arena)
+	int32 Seed = 99;
+	for (const dh::port::OvalTrack::Stand& Stand : Oval.stands())
 	{
-		BuildGrandstand(Facing({Oval.turn_radius, 0.0, 0.0}, -Back), ArenaStand, 98);
+		BuildGrandstand(Stand.at, Stand.length, Seed--);
 	}
 }
 
@@ -390,10 +387,12 @@ void ADHFair::BuildBooths()
 	constexpr int32 Count = 5;
 	constexpr int32 Stripes = 9;
 	const FLinearColor Signs[Count] = {{1.0f, 0.1f, 0.05f}, {1.0f, 0.65f, 0.05f}, {0.1f, 0.55f, 1.0f}, {0.8f, 0.12f, 1.0f}, {0.15f, 1.0f, 0.15f}};
-	const double TurnStart = Oval.lap_length() - (Oval.turn_length() + UE_DOUBLE_PI * Oval.turn_radius) * 0.5;  // its middle half circle
+	const dh::port::OvalTrack::Turn Last = Oval.turns().back();
+	const double Around = FMath::Min(Last.length, UE_DOUBLE_PI * Last.radius);  // its middle half circle, if it's more
+	const double TurnStart = Last.from + (Last.length - Around) * 0.5;
 	for (int32 i = 0; i < Count; ++i)
 	{
-		const double Along = TurnStart + UE_DOUBLE_PI * Oval.turn_radius * (i + 0.5) / Count;
+		const double Along = TurnStart + Around * (i + 0.5) / Count;
 		const Vec3 At = Oval.point_at(Along, Oval.track_width * 0.5 + (Oval.arena ? 14.0 : 9.0));  // behind the arena's light towers
 		const Pose Booth = Facing(At, Oval.point_at(Along) - At);
 		Planks.Add(Place(In(Booth, {0.0, 1.3, 0.0}), {4.0, 2.6, 3.0}), FLinearColor::White);
@@ -426,7 +425,8 @@ void ADHFair::BuildBooths()
 
 void ADHFair::BuildFerrisWheel()
 {
-	const Pose Stand = Facing({0.0, 0.0, -Oval.reach_ahead() - 45.0}, -Back);
+	// On the road course it stands in the crook of the track.
+	const Pose Stand = Facing(Oval.road ? Vec3{-34.0, 0.0, -66.0} : Vec3{0.0, 0.0, -Oval.reach_ahead() - 45.0}, -Back);
 	const Vec3 Hub{0.0, WheelRadius + 2.0, 0.0};
 	const FLinearColor Frame(0.4f, 0.4f, 0.45f);
 	for (const double Side : {-1.0, 1.0})
@@ -510,7 +510,8 @@ void ADHFair::BuildParking()
 	TArray<FTransform> Bodies[UE_ARRAY_COUNT(Styles)][PaintCount];
 	TArray<FTransform> Wheels;
 	FRandomStream Dice(2024);
-	const double Out = Oval.turn_radius + Oval.track_width * 0.5 + (Oval.arena ? 22.0 : 14.0);  // the arena has a stand on this side too
+	// The arena and the road course have a stand on this side.
+	const double Out = (Oval.road ? Oval.point_at(0.0).x : Oval.turn_radius) + Oval.track_width * 0.5 + (Oval.arena || Oval.road ? 22.0 : 14.0);
 	for (int32 Row = 0; Row < 4; ++Row)
 	{
 		for (int32 i = 0; i < 22; ++i)
@@ -608,17 +609,17 @@ void ADHFair::BuildTyresAndBales()
 	Pile->RegisterComponent();
 	Pile->AddInstances(Tyres, false);
 
-	// Hay bales behind the inner wall through both turns, some stacked.
-	for (int32 Turn = 0; Turn < 2; ++Turn)
+	// Hay bales behind the wall on the inside of every turn, some stacked.
+	for (const dh::port::OvalTrack::Turn& Turn : Oval.turns())
 	{
-		const double Start = Oval.straight_length + Turn * Oval.lap_length() * 0.5;
-		for (double Along = 4.0; Along < Oval.turn_length() - 4.0; Along += 1.35 * Oval.turn_radius / (Oval.turn_radius + Inside - 0.9))
+		const double Start = Turn.from;
+		for (double Along = 4.0; Along < Turn.length - 4.0; Along += 1.35 * Turn.radius / (Turn.radius + Inside - 0.9))
 		{
 			if (Dice.FRand() > 0.72f)
 			{
 				continue;
 			}
-			const Pose At = Oval.pose_at(Start + Along, (Inside - 0.9) * Oval.side(Start + Along));
+			const Pose At = Oval.pose_at(Start + Along, (Inside - 0.9) * Turn.side);
 			const auto Straw = [&Dice] { return FLinearColor(0.42f, 0.29f, 0.11f) * Dice.FRandRange(0.7f, 1.15f); };
 			Boxes.Add(Place(In(At, {0.0, 0.24, 0.0}, Up, Dice.FRandRange(-0.12f, 0.12f)), {0.5, 0.48, 1.05}), Straw(), 1.0f);
 			if (Dice.FRand() < 0.3f)

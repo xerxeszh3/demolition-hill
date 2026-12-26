@@ -79,7 +79,7 @@ void ADHGameMode::StartPlay()
 		Chosen.Paving = Round.plan.paving;
 		Chosen.Time = Round.plan.time;
 		Chosen.Weather = Round.plan.weather;
-		Chosen.Game = int32(Round.plan.hill ? EDHGame::Hill : Round.plan.eight ? EDHGame::Eight : Round.plan.derby ? EDHGame::Derby : EDHGame::Race);
+		Chosen.Game = int32(Round.plan.hill ? EDHGame::Hill : Round.plan.eight ? EDHGame::Eight : Round.plan.derby ? EDHGame::Derby : Round.plan.road ? EDHGame::Road : EDHGame::Race);
 		Chosen.Laps = Round.plan.laps;
 		Chosen.Bots = int32(Round.cars.size()) - 1;
 	}
@@ -114,7 +114,7 @@ void ADHGameMode::StartPlay()
 	const bool bHill = bShow || (!bShowOff && !bRunAmok && Chosen.Hill());
 	const bool bDerby = !bShow && !bShowOff && !bRunAmok && Chosen.Derby();
 	const auto On = static_cast<dh::vehicle::Paving>(FMath::Clamp(Paving, 0, 2));
-	dh::port::OvalTrack Shape = bDerby ? dh::port::OvalTrack::derby_arena(On) : Chosen.Eight() && !bShow ? dh::port::OvalTrack::figure_eight(On) : dh::port::OvalTrack();
+	dh::port::OvalTrack Shape = bDerby ? dh::port::OvalTrack::derby_arena(On) : Chosen.Eight() && !bShow ? dh::port::OvalTrack::figure_eight(On) : Chosen.Road() && !bShow ? dh::port::OvalTrack::road_course(On) : dh::port::OvalTrack();
 	Shape.paving = On;
 	Shape.raining = dh::port::rains(Weather, On);
 	UKismetMaterialLibrary::SetScalarParameterValue(World, LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/Art/Materials/Weather.Weather")), TEXT("Wet"), Shape.raining ? 1.0f : 0.0f);
@@ -793,6 +793,10 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 				{
 					Look(FVector(-2000.0, -11500.0, 9500.0), FVector(0.0, 600.0, 0.0));
 				}
+				else if (Session->Choices.Road())
+				{
+					Look(FVector(-15500.0, 3000.0, 9500.0), FVector(-500.0, 400.0, 0.0));
+				}
 				else
 				{
 					Look(FVector(-9500.0, 3000.0, 1500.0), FVector(3000.0, 0.0, 0.0));
@@ -803,6 +807,10 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 				if (Session->Choices.Eight())
 				{
 					Look(FVector(600.0, -4300.0, 520.0), FVector(0.0, 0.0, 0.0));  // the crossing, from the stand
+				}
+				else if (Session->Choices.Road())
+				{
+					Look(FVector(-1200.0, 3800.0, 420.0), FVector(3800.0, -200.0, 300.0));  // over the infield at the bends before the straight's end
 				}
 				else
 				{

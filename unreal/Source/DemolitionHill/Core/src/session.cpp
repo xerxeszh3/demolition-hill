@@ -62,7 +62,7 @@ bool read(Reader& in, Look& look) {
 }
 
 void write(Writer& w, const Plan& plan) {
-    w.u8(static_cast<std::uint8_t>((plan.hill ? 1 : 0) | (plan.eight ? 2 : 0) | (plan.derby ? 4 : 0)));
+    w.u8(static_cast<std::uint8_t>((plan.hill ? 1 : 0) | (plan.eight ? 2 : 0) | (plan.derby ? 4 : 0) | (plan.road ? 8 : 0)));
     w.u8(static_cast<std::uint8_t>(plan.time));
     w.u8(static_cast<std::uint8_t>(plan.weather));
     w.u8(static_cast<std::uint8_t>(plan.paving));
@@ -71,11 +71,11 @@ void write(Writer& w, const Plan& plan) {
 }
 bool read(Reader& in, Plan& plan) {
     std::uint8_t bits = 0, time = 0, weather = 0, paving = 0, laps = 0, bots = 0;
-    if (!in.u8(bits) || !in.u8(time) || !in.u8(weather) || !in.u8(paving) || !in.u8(laps) || !in.u8(bots) || bits > 7 || std::popcount(static_cast<unsigned>(bits)) > 1 ||
+    if (!in.u8(bits) || !in.u8(time) || !in.u8(weather) || !in.u8(paving) || !in.u8(laps) || !in.u8(bots) || bits > 15 || std::popcount(static_cast<unsigned>(bits)) > 1 ||
         time >= static_cast<int>(Daytime::Count) || weather >= static_cast<int>(Weather::Count) || paving > 2 || laps < 1 || bots >= kMostCars) {
         return false;
     }
-    plan = {(bits & 1) != 0, time, paving, laps, bots, (bits & 2) != 0, (bits & 4) != 0, weather};
+    plan = {(bits & 1) != 0, time, paving, laps, bots, (bits & 2) != 0, (bits & 4) != 0, weather, (bits & 8) != 0};
     return true;
 }
 

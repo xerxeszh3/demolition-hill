@@ -28,6 +28,7 @@ constexpr double kCoastBand = 0.5;
 constexpr double kLaneChange = 2.2;  // m/s sideways when changing lanes
 constexpr double kWideSlack = 0.8;   // m outside its line before a car lifts off
 constexpr double kWideLift = 1.5;    // m/s slower per metre beyond that
+constexpr double kWideRoll = 5.0;    // m/s it keeps, to get back there at all
 constexpr double kChordCut = 0.9;    // m inside its aim a car settles in a bend, aiming along the chord
 constexpr double kWallRoom = 2.6;    // m from the car's middle to a wall before it steers off
 constexpr double kWallSteer = 0.35;  // wheel per metre closer than that
@@ -50,6 +51,7 @@ constexpr double kReachBeside = 4.0;    // m
 constexpr double kShoveSteer = 0.4;     // wheel, beyond what the bend takes
 constexpr double kShoveFrom = 7.0;      // m/s; crawling about is no time for it
 constexpr double kShoveClear = 3.4;     // m from a wall, heading for it, where it lets go
+constexpr double kShoveClearRoad = 4.8;  // the same where the walls come at it from both sides
 
 double sign(double v) { return v > 0.0 ? 1.0 : (v < 0.0 ? -1.0 : 0.0); }
 
@@ -78,7 +80,8 @@ void Traffic::look(const OvalTrack& track, const BodyState& me, double speed, co
     scan_left_ += kScanSeconds;
     near_.clear();
     const TrackCoords here = track.coords_facing(me.pose.origin, -me.pose.back);
-    my_lateral_ = here.lateral;
+    shift_ = track.road ? here.lateral - track.lane_of(here) : 0.0;
+    my_lateral_ = here.lateral - shift_;
     my_speed_ = speed;
     braking_ = track.paving == vehicle::Paving::Snow ? 1.8 : 3.0;
     for (const SeenCar& other : others) {
@@ -93,7 +96,7 @@ void Traffic::look(const OvalTrack& track, const BodyState& me, double speed, co
         seen.speed = -other.velocity.dot(me.pose.back);
         seen.drift = (other.velocity - me.linear_velocity).dot(me.pose.right);
         seen.gap = std::remainder(there.along - here.along, track.lap_length());
-        seen.lateral = there.lateral;
+        seen.lateral = track.road ? track.lane_of(there) : there.lateral;
         near_.push_back(seen);
     }
 }
@@ -135,7 +138,7 @@ double Traffic::pick_lane(double preferred, double keep_off) {
     };
     consider(preferred);
     for (const double lane : kLanes) {
-        consider(lane);
+        consider(lane - shift_);
     }
     return lane_;
 }
@@ -228,8 +231,8 @@ const SeenCar* RaceDriver::pick_on(const OvalTrack& track, const BodyState& body
     const SeenCar* found = nullptr;
     // Not into the wall along with them: where it'll be in half a second counts.
     const Pose road = track.pose_at(here.along);
-    const double soon = here.lateral + 0.5 * body.linear_velocity.dot(road.right);
-    const bool clear = std::max(std::abs(here.lateral), std::abs(soon)) < track.track_width * 0.5 - kShoveClear;
+    const double soon = here.lateral + (!track.road ? 0.5 : track.paving == vehicle::Paving::Snow ? 1.2 : 0.7) * body.linear_velocity.dot(road.right);
+    const bool clear = std::max(std::abs(here.lateral), std::abs(soon)) < track.track_width * 0.5 - (track.road ? kShoveClearRoad : kShoveClear);
     if (rough > 0.0 && clear && speed > kShoveFrom && std::isnan(keep_off) && std::isinf(top_speed) && (victim_ >= 0 ? shoving_for_ > 0.0 : rest_ <= 0.0)) {
         double nearest = std::numeric_limits<double>::infinity();
         for (const SeenCar& other : others) {
@@ -260,6 +263,11 @@ const SeenCar* RaceDriver::pick_on(const OvalTrack& track, const BodyState& body
     return found;
 }
 
+void RaceDriver::hold_lane(const OvalTrack& track, const TrackCoords& here) {
+    line_ = here.lateral;
+    lane_ = track.lane_of(here);
+}
+
 void RaceDriver::was_reset() {
     victim_ = -1;
     stuck_for_ = 0.0;
@@ -279,7 +287,7 @@ vehicle::DriverInput RaceDriver::update(const OvalTrack& track, const Chassis& c
     const double speed = car.ground_speed();
     if (!started_) {
         started_ = true;
-        line_ = here.lateral;
+        hold_lane(track, here);
         progress_at_ = here.along;
     }
     stuck_for_ = body.linear_velocity.length() > 0.7 ? 0.0 : stuck_for_ + dt;
@@ -299,17 +307,25 @@ vehicle::DriverInput RaceDriver::update(const OvalTrack& track, const Chassis& c
     if (!unstick(track, body, here, speed, dt, out)) {
         const double ahead = std::max(speed, 0.0);
         const double look = here.along + kLookNear + kLookPerSpeed * ahead;
-        const double lane = traffic_.pick_lane(favourite_lane * track.swing(look), keep_off);
-        line_ += std::clamp(lane - line_, -kLaneChange * dt, kLaneChange * dt);
+        double lane = traffic_.pick_lane(track.road ? favourite_lane : track.lane_at(look, favourite_lane), keep_off);
+        double aim = 0.0;  // where it means to be by then
+        if (track.road) {
+            lane_ += std::clamp(lane - lane_, -kLaneChange * dt, kLaneChange * dt);
+            line_ = track.lane_at(here.along, lane_);
+            aim = track.lane_at(look, lane_);
+            lane = track.lane_at(here.along, lane);
+        } else {
+            line_ += std::clamp(lane - line_, -kLaneChange * dt, kLaneChange * dt);
+            aim = line_;
+        }
         const double turn = track.turn_side(here.along);
-        const double outward = track.side(here.along);
         const bool bends = track.distance_to_turn(here.along) <= 0.0;
         // What it'll have taken to the inside by the time it gets to the turn.
         const double inside = std::min(here.lateral * turn, line_ * turn);
-        const double grip = kGrooveGrip + (kLooseGrip - kGrooveGrip) * smoothstep(1.0, 4.5, std::max({here.lateral * outward, line_ * outward, lane * outward}));
+        const double grip = kGrooveGrip + (kLooseGrip - kGrooveGrip) * smoothstep(1.0, 4.5, std::max({track.loose_at(here.along, here.lateral), track.loose_at(here.along, line_), track.loose_at(here.along, lane)}));
         double desired = track.corner_speed_limit(here.along, (track.eight && !bends ? std::min(inside, favourite_lane) : inside) * turn, grip) * pace;
         if (bends) {
-            desired -= std::max((here.lateral - line_) * turn - kWideSlack, 0.0) * kWideLift;
+            desired = std::max(desired - std::max((here.lateral - line_) * turn - kWideSlack, 0.0) * kWideLift, std::min(desired, kWideRoll));
         }
         desired = Traffic::mind_crossing(track, here, ahead, others, std::max(nerve, rough), desired);
         desired = std::min(desired, top_speed);
@@ -317,14 +333,15 @@ vehicle::DriverInput RaceDriver::update(const OvalTrack& track, const Chassis& c
         desired = victim ? std::min(desired, -victim->velocity.dot(body.pose.back) + 3.0 + 4.0 * rough) : traffic_.limit_speed(desired);
         const double spare = desired - ahead;
         const double wide = bends ? kChordCut * turn : 0.0;
-        const double hold = std::clamp(bearing(body.pose, track.point_at(look, here.lateral + wide)) * kSteerGain, -1.0, 1.0);
-        double steer = traffic_.guard_steer(bearing(body.pose, track.point_at(look, line_)) * kSteerGain, hold);
+        const double follow = track.road ? track.lane_at(look, track.lane_of(here)) : here.lateral;
+        const double hold = std::clamp(bearing(body.pose, track.point_at(look, follow + wide)) * kSteerGain, -1.0, 1.0);
+        double steer = traffic_.guard_steer(bearing(body.pose, track.point_at(look, aim)) * kSteerGain, hold);
         if (victim) {
             // At their tail, where a push turns them round.
             const Vec3 at = victim->pose.origin + victim->pose.back * 1.6 + (victim->velocity - body.linear_velocity) * 0.25;
             const double most = kShoveSteer * (0.5 + 0.5 * rough);
             steer = std::clamp(bearing(body.pose, at) * kSteerGain, hold - most, hold + most);
-            line_ = here.lateral;
+            hold_lane(track, here);
         }
         // A wall gives less than a neighbour does.
         const double close = std::abs(here.lateral) - (track.track_width * 0.5 - kWallRoom);
@@ -375,7 +392,7 @@ bool RaceDriver::unstick(const OvalTrack& track, const BodyState& body, const Tr
     if (turn_side_ != 0.0) {
         if (std::abs(off) < 60.0) {
             turn_side_ = 0.0;
-            line_ = here.lateral;
+            hold_lane(track, here);
         } else {
             out.throttle = 0.5;
             out.steer = turn_side_;
@@ -395,7 +412,7 @@ TrackCoords grid_slot(int slot, int count) {
 }
 
 TrackCoords grid_slot(const OvalTrack& track, int slot, int count) {
-    if (!track.eight) {
+    if (!track.eight && !track.road) {
         return grid_slot(slot, count);
     }
     constexpr double kFront = 7.0, kRow = 8.0, kStagger = 4.0;  // m

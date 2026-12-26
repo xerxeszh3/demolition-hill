@@ -26,7 +26,7 @@ vehicle::DriverInput LineDriver::update(const OvalTrack& track, const Chassis& c
     along_ = here.along;
     const double speed = std::max(car.ground_speed(), 0.0);
     const double look = here.along + kLookNear + kLookPerSpeed * speed;
-    const Vec3 aim = track.point_at(look, lateral * track.swing(look)) - body.pose.origin;
+    const Vec3 aim = track.point_at(look, track.lane_at(look, lateral)) - body.pose.origin;
     const Vec3 local = body.pose.to_local_direction(aim);
     vehicle::DriverInput input;
     input.steer = std::clamp(std::atan2(local.x, -local.z) * kSteerGain, -1.0, 1.0);
