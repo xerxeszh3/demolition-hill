@@ -50,6 +50,11 @@ Vec3 CarSetup::turned_by(const Pose& pose, const Vec3& torque) const {
     return pose.turn({t.x / inertia_xx, (inertia_zz * t.y - inertia_yz * t.z) / det, (inertia_yy * t.z - inertia_yz * t.y) / det});
 }
 
+// With the automatic's gears first would do for the whole track. On this axle
+// it's good for 50 km/h, second for 72 and third for 102, and a lap shifted
+// well takes about as long as one with the automatic.
+constexpr double kManualAxle = 4.6;
+
 CarSetup godot_setup(BodyStyle style) {
     const int index = static_cast<int>(style);
     const Spec& spec = kSpecs[index >= 0 && index < static_cast<int>(BodyStyle::Count) ? index : 0];
@@ -82,6 +87,8 @@ CarSetup car_setup(BodyStyle style) {
     p.suspension.rebound_damping *= kDamper;
     p.front_anti_roll *= kFrontRoll;
     p.rear_anti_roll *= kRearRoll;
+    p.gearbox.manual_ratios = {2.78, 1.93, 1.36, 1.0};
+    p.gearbox.manual_final_drive = kManualAxle;
     return car;
 }
 

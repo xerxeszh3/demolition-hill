@@ -17,6 +17,7 @@
 #include "DHBodywork.h"
 #include "DHConvert.h"
 #include "DHCrashes.h"
+#include "DHSettings.h"
 #include "DHTrack.h"
 #include "DHTrailer.h"
 
@@ -521,6 +522,8 @@ void ADHCar::Place(const dh::port::Pose& To, bool bNewRound)
 	}
 	++Placed;
 	Chassis.reset();
+	Lever.reset();
+	Shifter.reset();
 	Aids = {};
 	Foot = {};
 	Racer.was_reset();
@@ -542,6 +545,8 @@ void ADHCar::Correct(const dh::port::GuestView::Fix& Fix)
 	if (Fix.jump)
 	{
 		Chassis.reset();
+		Lever.reset();
+		Shifter.reset();
 		Aids = {};
 		Foot = {};
 		Racer.was_reset();
@@ -688,6 +693,7 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		State.angular_velocity = Deck.angular_velocity;
 		DHBody::Put(Handle, State);
 		Chassis.reset();
+		Lever.reset();
 		Foot = {};
 		Aids = {};
 	}
@@ -804,6 +810,8 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		Shared.Speed = Chassis.ground_speed();
 		Shared.Rpm = Chassis.sim().telemetry().engine_rpm;
 		Shared.Gear = Chassis.sim().telemetry().gear;
+		Shared.bManual = Applied.gear != dh::vehicle::kAutomatic;
+		Shared.bShiftUp = Shared.bManual && dh::port::shift_light(Chassis);
 		Shared.Laps = Clock.laps();
 		Shared.LastLap = Clock.last_lap();
 		Shared.CurrentLap = Clock.current();
@@ -855,6 +863,7 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		Raw = {};  // rolls to a stop
 		Raw.brake = Chassis.ground_speed() > 0.5 ? 0.15 : 0.0;
 	}
+	Shift(Raw, DeltaTime);
 	{
 		FScopeLock Hold(&Lock);
 		Asked = Raw;
@@ -874,12 +883,50 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	Apply(Aids.update(Chassis, State, Raw, DeltaTime));
 }
 
+void ADHCar::Shift(dh::vehicle::DriverInput& Raw, double DeltaTime)
+{
+	const int32 Steps = Shifts.exchange(0);
+	if (bStickShift)
+	{
+		Raw = Shifter.update(Raw, Chassis, DeltaTime);
+		return;
+	}
+	if (Who != EDHDriver::Player)
+	{
+		return;  // somebody else's comes with their pedals
+	}
+	const bool bNow = bManual;
+	if (bNow && !bWasManual)
+	{
+		Lever.take_over(Chassis);
+	}
+	bWasManual = bNow;
+	if (!bNow)
+	{
+		return;
+	}
+	for (int32 i = 0; i < FMath::Abs(Steps); ++i)
+	{
+		const int32 To = Lever.gear() + FMath::Sign(Steps);
+		if (!Lever.move(FMath::Sign(Steps), Chassis))
+		{
+			FScopeLock Hold(&Lock);
+			Shared.Refused += To >= -1 && To <= dh::port::manual_gears(Chassis) ? 1 : 0;
+			Shared.RefusedGear = To;
+			break;
+		}
+	}
+	Raw.gear = Lever.gear();
+}
+
 void ADHCar::Apply(const dh::vehicle::DriverInput& Input)
 {
 	Chassis.set_input(Input);
 	Applied = Input;
 	FScopeLock Hold(&Lock);
-	Shared.Throttle = Input.throttle;
+	// Nobody keeps their foot down while they shift, though nobody has to lift it.
+	const bool bLifts = Input.gear != dh::vehicle::kAutomatic && Chassis.sim().telemetry().shifting;
+	Shared.Throttle = bLifts ? 0.0 : Input.throttle;
 }
 
 dh::port::CarNoise ADHCar::TakeNoise()
@@ -936,19 +983,31 @@ void ADHCar::ReadControls()
 	{
 		return;
 	}
-	const auto Key = [Player](const FKey& A, const FKey& B) { return Player->IsInputKeyDown(A) || Player->IsInputKeyDown(B) ? 1.0 : 0.0; };
-	const double Stick = Player->GetInputAnalogKeyState(EKeys::Gamepad_LeftX);
+	const auto Pull = [Player](EDHAction What) { return DHControls::Pull(*Player, What); };
+	// Once for every press, and for one that came and went within a frame.
+	const auto Pressed = [this, Player, &Pull](EDHAction What) {
+		const bool bNow = Pull(What) > 0.5;
+		const bool bNew = !bDown[int32(What)] && (bNow || DHControls::Tapped(*Player, What));
+		bDown[int32(What)] = bNow;
+		return bNew;
+	};
 	dh::vehicle::DriverInput Now;
-	Now.throttle = FMath::Max(Key(EKeys::W, EKeys::Up), double(Player->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis)));
-	Now.brake = FMath::Max(Key(EKeys::S, EKeys::Down), double(Player->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis)));
-	Now.steer = FMath::Clamp(Key(EKeys::D, EKeys::Right) - Key(EKeys::A, EKeys::Left) + (FMath::Abs(Stick) > 0.15 ? Stick : 0.0), -1.0, 1.0);
-	Now.handbrake = Key(EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom) > 0.5;
-	const bool bResetKey = Key(EKeys::R, EKeys::Gamepad_FaceButton_Top) > 0.5;
-	if (bResetKey && !bResetKeyDown)
+	Now.throttle = Pull(EDHAction::Throttle);
+	Now.brake = Pull(EDHAction::Brake);
+	Now.steer = Pull(EDHAction::Right) - Pull(EDHAction::Left);
+	Now.handbrake = Pull(EDHAction::Handbrake) > 0.5;
+	if (Pressed(EDHAction::Reset))
 	{
 		PutBack();
 	}
-	bResetKeyDown = bResetKey;
+	UDHUserSettings* Settings = UDHUserSettings::Get();
+	if (Pressed(EDHAction::Gearbox))
+	{
+		Settings->bManual = !Settings->bManual;
+		Settings->SaveSettings();
+	}
+	bManual = Settings->bManual;
+	Shifts += (Pressed(EDHAction::ShiftUp) ? 1 : 0) - (Pressed(EDHAction::ShiftDown) ? 1 : 0);
 	FScopeLock Hold(&Lock);
 	Controls = Now;
 }

@@ -43,23 +43,74 @@ DriverInput sanitize(const DriverInput& input) {
     out.brake = clamp_finite(input.brake, 0.0, 1.0);
     out.steer = clamp_finite(input.steer, -1.0, 1.0);
     out.handbrake = input.handbrake;
+    out.gear = input.gear;
     return out;
 }
 
 Gearbox::Gearbox(const GearboxParams& params) : params_(params) {}
 
-double Gearbox::overall_ratio() const {
-    if (gear_ < 0) {
+int Gearbox::top(bool manual) const {
+    const bool own = manual && !params_.manual_ratios.empty();
+    return static_cast<int>(own ? params_.manual_ratios.size() : params_.forward_ratios.size());
+}
+
+double Gearbox::ratio_of(int gear, bool manual) const {
+    if (gear < 0) {
         return -params_.reverse_ratio * params_.final_drive;
     }
-    const auto index = static_cast<std::size_t>(gear_ - 1);
+    if (gear == 0) {
+        return 0.0;
+    }
+    const auto index = static_cast<std::size_t>(gear - 1);
+    if (manual && !params_.manual_ratios.empty()) {
+        return params_.manual_ratios[index] * params_.manual_final_drive;
+    }
     return params_.forward_ratios[index] * params_.final_drive;
+}
+
+void Gearbox::swap(bool manual) {
+    manual_ = manual;
+    gear_ = std::min(gear_, top(manual));
+}
+
+bool Gearbox::can_engage(int gear, double forward_speed, double wheel_rpm, double redline_rpm) const {
+    if (gear < -1 || gear > top(true)) {
+        return false;
+    }
+    if (gear == 0) {
+        return true;
+    }
+    if (forward_speed * gear < 0.0 && std::fabs(forward_speed) > params_.manual_direction_speed) {
+        return false;  // still rolling the other way
+    }
+    return std::fabs(wheel_rpm * ratio_of(gear, true)) < redline_rpm;
+}
+
+PedalCommand Gearbox::update_manual(double dt, const DriverInput& raw, double forward_speed, double wheel_rpm,
+                                    double redline_rpm) {
+    const DriverInput input = sanitize(raw);
+    if (!manual_) {
+        swap(true);
+    }
+    shift_timer_ = std::max(0.0, shift_timer_ - dt);
+    reverse_timer_ = 0.0;
+    if (input.gear != gear_ && !shifting() && can_engage(input.gear, forward_speed, wheel_rpm, redline_rpm)) {
+        gear_ = input.gear;
+        shift_timer_ = params_.manual_shift_time;
+    }
+    return {input.throttle, input.brake};
 }
 
 PedalCommand Gearbox::update(double dt, const DriverInput& raw, double forward_speed, double road_rpm,
                              bool allow_direction_change) {
     const DriverInput input = sanitize(raw);
     shift_timer_ = std::max(0.0, shift_timer_ - dt);
+    if (manual_) {
+        swap(false);
+    }
+    if (gear_ == 0) {
+        gear_ = 1;  // a manual driver left it in neutral
+    }
     const bool stopped = allow_direction_change && std::fabs(forward_speed) < params_.reverse_engage_speed;
 
     // Direction changes happen only near a standstill.
@@ -81,12 +132,11 @@ PedalCommand Gearbox::update(double dt, const DriverInput& raw, double forward_s
     }
 
     // Automatic shifting in forward gears.
-    const int top = static_cast<int>(params_.forward_ratios.size());
     if (!shifting()) {
         const double upshift_at = params_.light_throttle_upshift_rpm +
                                   (params_.upshift_rpm - params_.light_throttle_upshift_rpm) * input.throttle;
         const double rpm = std::fabs(road_rpm);
-        if (gear_ < top && rpm > upshift_at) {
+        if (gear_ < top(false) && rpm > upshift_at) {
             ++gear_;
             shift_timer_ = params_.shift_time;
         } else if (gear_ > 1 && rpm < params_.downshift_rpm) {

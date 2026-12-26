@@ -15,6 +15,7 @@
 #include "UnrealClient.h"
 
 #include "DHCar.h"
+#include "DHControls.h"
 #include "DHMenu.h"
 #include "DHNet.h"
 #include "DHSettings.h"
@@ -28,29 +29,29 @@ namespace
 	// until: like is, once it is so; mark: remembers where the truck is, for moved.
 	const TCHAR* const Script[] = {
 		TEXT("wait 7"), TEXT("is page DEMO HILL"), TEXT("is row 0"), TEXT("is menu 1"), TEXT("shot 01-main"),
-		TEXT("click 2 0.96"), TEXT("is row 2"), TEXT("is car 1"), TEXT("click 2 0.5"), TEXT("is car 0"), TEXT("click 10 0.1"), TEXT("is page SETTINGS"),
-		TEXT("click 4 0.656"), TEXT("is row 4"), TEXT("is crowd 50"), TEXT("click 4 0.05"), TEXT("is crowd 50"), TEXT("click 10 0.1"), TEXT("is page DEMO HILL"), TEXT("is row 10"),
+		TEXT("click 2 0.96"), TEXT("is row 2"), TEXT("is car 1"), TEXT("click 2 0.5"), TEXT("is car 0"), TEXT("click 11 0.1"), TEXT("is page SETTINGS"),
+		TEXT("click 4 0.656"), TEXT("is row 4"), TEXT("is crowd 50"), TEXT("click 4 0.05"), TEXT("is crowd 50"), TEXT("click 11 0.1"), TEXT("is page DEMO HILL"), TEXT("is row 11"),
 		TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 0"),
-		TEXT("key Up"), TEXT("is row 12"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 1"), TEXT("key Down"), TEXT("is row 2"),
+		TEXT("key Up"), TEXT("is row 13"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 1"), TEXT("key Down"), TEXT("is row 2"),
 		TEXT("key Right"), TEXT("key Right"), TEXT("is car 2"), TEXT("wait 1.5"), TEXT("shot 02-wagon"),
 		TEXT("key Down"), TEXT("key Left"), TEXT("is paint 10"), TEXT("key Right"), TEXT("key Right"), TEXT("key Right"), TEXT("is paint 2"), TEXT("wait 1"), TEXT("shot 03-paint"),
-		TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is paving 1"), TEXT("is row 4"), TEXT("is car 2"), TEXT("shot 04-asphalt"),
-		TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is time 1"), TEXT("is row 5"), TEXT("shot 05-day"),
+		TEXT("key Down"), TEXT("is row 4"), TEXT("is manual 0"), TEXT("key Right"), TEXT("is manual 1"), TEXT("wait 0.3"), TEXT("shot 03-manual"), TEXT("key Left"), TEXT("is manual 0"), TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is paving 1"), TEXT("is row 5"), TEXT("is car 2"), TEXT("shot 04-asphalt"),
+		TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is time 1"), TEXT("is row 6"), TEXT("shot 05-day"),
 		TEXT("key Up"), TEXT("key Right"), TEXT("wait 0.2"), TEXT("key Down"), TEXT("key Left"), TEXT("wait 8"), TEXT("is paving 2"), TEXT("is time 0"), TEXT("shot 06-snow"),
-		TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is weather 1"), TEXT("is row 6"), TEXT("shot 06-heavy"), TEXT("key Right"), TEXT("is weather 2"), TEXT("key Right"), TEXT("wait 8"), TEXT("is weather 0"),
-		TEXT("key Down"), TEXT("key Right"), TEXT("is game 1"), TEXT("is row 7"), TEXT("wait 0.3"),
-		TEXT("key Down"), TEXT("is row 8"), TEXT("key Right"), TEXT("is laps 10"), TEXT("key Left"), TEXT("key Left"), TEXT("is laps 3"), TEXT("shot 06-laps"), TEXT("click 8 0.96"), TEXT("is laps 5"),
-		TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Escape"), TEXT("is row 11"), TEXT("click 7 0.96"), TEXT("is game 2"), TEXT("is row 7"), TEXT("shot 06-eight"), TEXT("click 7 0.96"), TEXT("is game 3"), TEXT("is row 7"), TEXT("wait 0.3"), TEXT("shot 06-derby"), TEXT("click 7 0.96"), TEXT("is game 4"), TEXT("is row 7"), TEXT("wait 0.3"), TEXT("shot 06-road"), TEXT("click 7 0.96"), TEXT("is game 0"), TEXT("is row 7"),
+		TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is weather 1"), TEXT("is row 7"), TEXT("shot 06-heavy"), TEXT("key Right"), TEXT("is weather 2"), TEXT("key Right"), TEXT("wait 8"), TEXT("is weather 0"),
+		TEXT("key Down"), TEXT("key Right"), TEXT("is game 1"), TEXT("is row 8"), TEXT("wait 0.3"),
+		TEXT("key Down"), TEXT("is row 9"), TEXT("key Right"), TEXT("is laps 10"), TEXT("key Left"), TEXT("key Left"), TEXT("is laps 3"), TEXT("shot 06-laps"), TEXT("click 9 0.96"), TEXT("is laps 5"),
+		TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Escape"), TEXT("is row 12"), TEXT("click 8 0.96"), TEXT("is game 2"), TEXT("is row 8"), TEXT("shot 06-eight"), TEXT("click 8 0.96"), TEXT("is game 3"), TEXT("is row 8"), TEXT("wait 0.3"), TEXT("shot 06-derby"), TEXT("click 8 0.96"), TEXT("is game 4"), TEXT("is row 8"), TEXT("wait 0.3"), TEXT("shot 06-road"), TEXT("click 8 0.96"), TEXT("is game 0"), TEXT("is row 8"),
 		TEXT("key Down"), TEXT("key Left"), TEXT("is bots 6"),
-		TEXT("key Down"), TEXT("is rough 1"), TEXT("key Right"), TEXT("is rough 2"), TEXT("wait 0.3"), TEXT("shot 06-mean"), TEXT("key Right"), TEXT("is rough 0"), TEXT("key Right"), TEXT("is rough 1"), TEXT("is row 9"),
+		TEXT("key Down"), TEXT("is rough 1"), TEXT("key Right"), TEXT("is rough 2"), TEXT("wait 0.3"), TEXT("shot 06-mean"), TEXT("key Right"), TEXT("is rough 0"), TEXT("key Right"), TEXT("is rough 1"), TEXT("is row 10"),
 		TEXT("key Down"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Left"), TEXT("is volume 75"), TEXT("wait 0.5"), TEXT("shot 07-settings"),
-		TEXT("key Up"), TEXT("is row 10"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 5"), TEXT("is quality 3"),
+		TEXT("key Up"), TEXT("is row 11"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 5"), TEXT("is quality 3"),
 		TEXT("key Left"), TEXT("key Left"), TEXT("key Left"), TEXT("key Left"), TEXT("is quality 0"), TEXT("wait 4"), TEXT("shot 08-low"),
 		TEXT("key Right"), TEXT("wait 3"), TEXT("shot 09-medium"), TEXT("key Right"), TEXT("wait 3"), TEXT("shot 10-high"), TEXT("key Right"), TEXT("is quality 3"),
 		TEXT("key Down"), TEXT("key Right"), TEXT("is resolution 50"), TEXT("key Left"), TEXT("is resolution 0"),
-		TEXT("key Escape"), TEXT("is page DEMO HILL"), TEXT("is row 10"),
+		TEXT("key Escape"), TEXT("is page DEMO HILL"), TEXT("is row 11"),
 		TEXT("key Down"), TEXT("key Enter"), TEXT("is page CREDITS"), TEXT("wait 1"), TEXT("shot 11-credits"), TEXT("key PageDown"), TEXT("key PageDown"), TEXT("wait 0.5"), TEXT("shot 12-credits"),
-		TEXT("key Gamepad_FaceButton_Right"), TEXT("is page DEMO HILL"), TEXT("is row 11"),
+		TEXT("key Gamepad_FaceButton_Right"), TEXT("is page DEMO HILL"), TEXT("is row 12"),
 		TEXT("key Gamepad_DPad_Down"), TEXT("key Gamepad_DPad_Down"), TEXT("is row 0"), TEXT("key Gamepad_FaceButton_Bottom"),
 		TEXT("wait 10"), TEXT("is menu 0"), TEXT("is paused 0"), TEXT("is page -"), TEXT("is cars 7"), TEXT("shot 13-playing"),
 		TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page PAUSED"), TEXT("is paused 1"), TEXT("mark"), TEXT("wait 3"), TEXT("is moved 0"), TEXT("shot 14-paused"),
@@ -59,7 +60,7 @@ namespace
 		TEXT("wait 4"), TEXT("is held 0"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Escape"), TEXT("is page PAUSED"), TEXT("is row 2"),
 		TEXT("key Down"), TEXT("key Enter"), TEXT("wait 8"), TEXT("is menu 1"), TEXT("is page DEMO HILL"), TEXT("is car 2"), TEXT("is volume 75"), TEXT("is paused 0"), TEXT("shot 15-back"),
 		// a race on the figure eight: started, started over by two presses of Enter, and left
-		TEXT("is row 0"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 7"), TEXT("key Right"), TEXT("key Right"), TEXT("is game 2"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("is row 0"), TEXT("key Enter"),
+		TEXT("is row 0"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 8"), TEXT("key Right"), TEXT("key Right"), TEXT("is game 2"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("is row 0"), TEXT("key Enter"),
 		TEXT("wait 10"), TEXT("is menu 0"), TEXT("is held 0"), TEXT("is cars 7"), TEXT("is places 7"), TEXT("shot 16-race"),
 		TEXT("key Enter"), TEXT("wait 0.4"), TEXT("is held 0"), TEXT("shot 17-again"), TEXT("key Enter"), TEXT("wait 0.5"), TEXT("is held 1"),
 		TEXT("wait 4"), TEXT("is held 0"), TEXT("key Gamepad_Special_Left"), TEXT("wait 0.3"), TEXT("is page PAUSED"), TEXT("shot 18-paused"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"),
@@ -69,17 +70,26 @@ namespace
 		TEXT("type Wes D"), TEXT("is name Wes D"), TEXT("is row 0"), TEXT("key Down"), TEXT("key Down"), TEXT("type 12.34x"), TEXT("is address 12.34"), TEXT("shot 19-together"),
 		TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is online 0"), TEXT("wait 0.3"), TEXT("shot 20-no-address"), TEXT("type .1.1"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("is online 1"), TEXT("wait 0.3"), TEXT("shot 21-joining"),
 		TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is online 0"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("wait 0.5"), TEXT("is people 1"), TEXT("shot 22-lobby"),
-		TEXT("key Down"), TEXT("key Right"), TEXT("is car 3"), TEXT("key Down"), TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is page LOBBY"), TEXT("is people 1"), TEXT("is paving 0"), TEXT("is row 3"),
-		TEXT("key Escape"), TEXT("is page LOBBY"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Enter"),
+		TEXT("key Down"), TEXT("key Right"), TEXT("is car 3"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is page LOBBY"), TEXT("is people 1"), TEXT("is paving 0"), TEXT("is row 4"),
+		TEXT("key Escape"), TEXT("is page LOBBY"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Enter"),
 		TEXT("wait 12"), TEXT("is menu 0"), TEXT("is cars 7"), TEXT("is held 0"), TEXT("shot 23-hosting"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page MENU"), TEXT("is paused 0"), TEXT("shot 24-menu"),
 		TEXT("key Escape"), TEXT("is page -"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 0.5"), TEXT("is page -"), TEXT("is held 1"), TEXT("wait 4"), TEXT("is held 0"),
 		TEXT("key Escape"), TEXT("wait 0.3"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 8"), TEXT("is menu 1"), TEXT("is page LOBBY"), TEXT("is people 1"), TEXT("is row 0"),
 		TEXT("key Up"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is online 0"), TEXT("key Escape"), TEXT("is page DEMO HILL"), TEXT("is row 1"),
 		// a derby: started, started over and left
-		TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 7"), TEXT("key Right"), TEXT("is game 3"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("is row 0"), TEXT("key Enter"),
+		TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 8"), TEXT("key Right"), TEXT("is game 3"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("is row 0"), TEXT("key Enter"),
 		TEXT("wait 8"), TEXT("until held 0"), TEXT("wait 1"), TEXT("is menu 0"), TEXT("is cars 7"), TEXT("is running 7"), TEXT("is timed 1"), TEXT("wait 3"), TEXT("shot 25-derby"),
 		TEXT("key Enter"), TEXT("wait 0.4"), TEXT("is held 0"), TEXT("key Enter"), TEXT("wait 0.5"), TEXT("is held 1"), TEXT("is timed 0"), TEXT("wait 4"), TEXT("is held 0"), TEXT("is timed 1"),
 		TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page PAUSED"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 8"), TEXT("is menu 1"), TEXT("is game 3"),
+		// keys of the player's own, and the manual driven with them
+		TEXT("until page DEMO HILL"), TEXT("is row 0"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("is row 11"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Up"), TEXT("key Up"), TEXT("is row 10"), TEXT("key Enter"), TEXT("is page CONTROLS"), TEXT("is row 0"), TEXT("wait 0.3"), TEXT("shot 26-controls"),
+		TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 6"), TEXT("is up E"), TEXT("key Enter"), TEXT("is listening 1"), TEXT("wait 0.3"), TEXT("shot 27-listening"), TEXT("key P"), TEXT("is listening 0"), TEXT("is row 6"), TEXT("is up P"), TEXT("is down Q"),
+		TEXT("key Enter"), TEXT("key Escape"), TEXT("is listening 0"), TEXT("is page CONTROLS"), TEXT("is up P"), TEXT("key Enter"), TEXT("key Enter"), TEXT("is listening 0"), TEXT("is up P"), TEXT("wait 0.3"), TEXT("shot 28-taken"), TEXT("key Enter"), TEXT("key Q"), TEXT("is up Q"), TEXT("is down P"),
+		TEXT("key Enter"), TEXT("key W"), TEXT("is up W"), TEXT("is throttle Up"), TEXT("key Enter"), TEXT("key Gamepad_FaceButton_Left"), TEXT("is uppad X"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("is listening 1"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("is uppad A"), TEXT("is handpad X"), TEXT("wait 0.3"), TEXT("shot 29-swapped"),
+		TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 10"), TEXT("key Enter"), TEXT("is up E"), TEXT("is down Q"), TEXT("is throttle W or Up"), TEXT("is uppad RB"), TEXT("is handpad A"), TEXT("click 6 0.9"), TEXT("is listening 1"), TEXT("key P"), TEXT("is up P"), TEXT("click 0 0.96"), TEXT("is manual 1"), TEXT("reload"), TEXT("is up P"), TEXT("is down Q"), TEXT("is throttle W or Up"), TEXT("is uppad RB"), TEXT("is manual 1"),
+		TEXT("key Escape"), TEXT("is page SETTINGS"), TEXT("is row 10"), TEXT("key Escape"), TEXT("is page DEMO HILL"), TEXT("is row 11"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 0"), TEXT("key Enter"),
+		TEXT("wait 8"), TEXT("until held 0"), TEXT("is menu 0"), TEXT("wait 0.5"), TEXT("is gear 1"), TEXT("shot 30-manual"), TEXT("key P"), TEXT("wait 0.3"), TEXT("is gear 2"), TEXT("key E"), TEXT("wait 0.3"), TEXT("is gear 2"), TEXT("key Q"), TEXT("wait 0.3"), TEXT("is gear 1"), TEXT("key Q"), TEXT("wait 0.3"), TEXT("is gear 0"), TEXT("key Q"), TEXT("wait 0.3"), TEXT("is gear -1"), TEXT("key Q"), TEXT("wait 0.3"), TEXT("is gear -1"), TEXT("shot 31-reverse"),
+		TEXT("key Gamepad_RightShoulder"), TEXT("wait 0.3"), TEXT("is gear 0"), TEXT("key Gamepad_RightShoulder"), TEXT("wait 0.3"), TEXT("is gear 1"), TEXT("key G"), TEXT("wait 0.3"), TEXT("is manual 0"), TEXT("shot 32-automatic"), TEXT("key Gamepad_DPad_Up"), TEXT("wait 0.3"), TEXT("is manual 1"), TEXT("shot 33-gamepad"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page PAUSED"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 8"), TEXT("is menu 1"), TEXT("is manual 1"), TEXT("is up P"),
 	};
 	const TCHAR* const HostScript[] = {
 		TEXT("wait 7"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("until people 2"), TEXT("wait 1"), TEXT("is row 0"), TEXT("shot 1-lobby"), TEXT("key Enter"),
@@ -130,6 +140,19 @@ FString ADHGameMode::TestValue(const FString& Of) const
 	{
 		return It.Address;
 	}
+	const struct
+	{
+		const TCHAR* Name;
+		EDHAction What;
+		bool bPad;
+	} Keys[] = {{TEXT("up"), EDHAction::ShiftUp, false}, {TEXT("down"), EDHAction::ShiftDown, false}, {TEXT("throttle"), EDHAction::Throttle, false}, {TEXT("uppad"), EDHAction::ShiftUp, true}, {TEXT("handpad"), EDHAction::Handbrake, true}};
+	for (const auto& Each : Keys)
+	{
+		if (Of == Each.Name)
+		{
+			return DHControls::Keys(Each.What, Each.bPad);
+		}
+	}
 	const int32 Value = Of == TEXT("row") ? (Menu ? Menu->Row() : -1)
 		: Of == TEXT("menu") ? Session->bInMenu
 		: Of == TEXT("online") ? Net().Online()
@@ -157,6 +180,9 @@ FString ADHGameMode::TestValue(const FString& Of) const
 		: Of == TEXT("paused") ? GetWorld()->IsPaused()
 		: Of == TEXT("moved") ? Away > 100.0
 		: Of == TEXT("jumped") ? Away > 300.0
+		: Of == TEXT("manual") ? Settings->bManual
+		: Of == TEXT("gear") ? Cars[0]->Status().Gear
+		: Of == TEXT("listening") ? Menu && Menu->Listening()
 		: Of == TEXT("held") ? Cars[0]->Status().HeldFor > 0.0
 		: -99;
 	return FString::FromInt(Value);
@@ -228,6 +254,17 @@ void ADHGameMode::RunMenuTest()
 	{
 		PictureFrame = GFrameCounter;
 		FScreenshotRequest::RequestScreenshot(TestFolder / (Rest + TEXT(".png")), true, false);
+	}
+	else if (What == TEXT("reload"))
+	{
+		// Out to a file of the test's own and back, as if the game had been started again.
+		UDHUserSettings* Settings = UDHUserSettings::Get();
+		const FString File = FPaths::ConvertRelativePathToFull(TestFolder / TEXT("settings.ini"));
+		Settings->SaveConfig(CPF_Config, *File, GConfig, false);
+		GConfig->Flush(true, File);
+		Settings->ToDefaults();
+		Settings->LoadConfig(nullptr, *File);
+		DHControls::Clean(Settings->Bindings);
 	}
 	else if (What == TEXT("mark"))
 	{

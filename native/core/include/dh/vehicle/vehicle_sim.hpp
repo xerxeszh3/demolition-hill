@@ -102,6 +102,9 @@ public:
     void set_modifiers(const HandlingModifiers& modifiers) { modifiers_ = modifiers; }
     const HandlingModifiers& modifiers() const { return modifiers_; }
 
+    // Whether a manual driver could put it in `gear` at this speed.
+    bool can_engage(int gear, double forward_speed) const;
+
     // Aerodynamic drag magnitude at `speed`, N.
     double drag_force(double speed) const;
 

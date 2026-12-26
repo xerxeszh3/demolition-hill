@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "InputCoreTypes.h"
 #include "Widgets/SCompoundWidget.h"
 
 class SScrollBox;
@@ -18,6 +19,7 @@ struct FDHMenuRow
 	TFunction<double()> Level;    // 0..1, for a slider...
 	TFunction<void(double)> SetLevel;
 	TFunction<void(const FString&)> Type;  // or a row to type in; Value says what's there
+	TFunction<bool(const FKey&)> Catch;  // or a row that waits for a key once it's chosen; false if that one won't do
 	TFunction<void()> Go;
 };
 
@@ -45,6 +47,8 @@ public:
 	/** Only this, until the next page. */
 	void Wait(const FString& Message);
 	int32 Row() const { return Selected; }
+	/** Waiting for the key a row is to have. */
+	bool Listening() const { return ListensTill > 0.0; }
 	const FString& Title() const { return Page.Title; }
 	/** Somewhere on a row, on the desktop: 0 is its left end, 1 its right. For tests. */
 	FVector2D Spot(int32 Row, double Share) const;
@@ -65,6 +69,7 @@ private:
 
 	FDHMenuPage Page;
 	int32 Selected = 0;
+	double ListensTill = 0.0;  // s
 	TSharedPtr<SVerticalBox> Lines;
 	TSharedPtr<SScrollBox> Reading;
 	TSharedPtr<STextBlock> Heading;

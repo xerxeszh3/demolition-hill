@@ -14,6 +14,7 @@
 #include "dh/port/conditions.hpp"
 #include "dh/port/crash.hpp"
 #include "dh/port/driving_aids.hpp"
+#include "dh/port/gear_lever.hpp"
 #include "dh/port/hill.hpp"
 #include "dh/port/line_driver.hpp"
 #include "dh/port/race.hpp"
@@ -22,6 +23,8 @@
 #include "dh/port/derby.hpp"
 #include "dh/port/sound.hpp"
 #include "dh/port/spray.hpp"
+
+#include "DHControls.h"
 
 #include "DHCar.generated.h"
 
@@ -41,7 +44,11 @@ struct FDHCarStatus
 	double Speed = 0.0;  // m/s over the ground
 	double Rpm = 0.0;
 	double Throttle = 0.0;
-	int32 Gear = 1;
+	int32 Gear = 1;  // -1 reverse, 0 neutral
+	bool bManual = false;
+	bool bShiftUp = false;  // time to
+	int32 Refused = 0;      // shifts that were too much for the engine, so far...
+	int32 RefusedGear = 0;  // ... and what the last one was to
 	int32 Laps = 0;
 	double LastLap = 0.0;
 	double CurrentLap = 0.0;
@@ -238,6 +245,8 @@ public:
 	void Board(double Ahead, double Rolling = 0.0) { BoardAt = Ahead; BoardSpeed = Rolling; bBoard = true; }
 	/** Only Steer drives it, not the keys. For tests. */
 	bool bScripted = false;
+	/** Whoever drives it, does so with the manual. For tests. */
+	bool bStickShift = false;
 	// Before BeginPlay: with its headlights on; and the player's own, which light the road properly.
 	bool bHeadlights = false;
 	bool bOwnView = false;
@@ -269,6 +278,8 @@ private:
 	void Apply(const dh::vehicle::DriverInput& Input);
 	/** False once the pedals are for the driving aids to sort out. */
 	bool Drive(const dh::port::BodyState& State, bool bAboard, double DeltaTime, dh::vehicle::DriverInput& Raw);
+	/** Sees to the gears: the automatic's, or the player's. */
+	void Shift(dh::vehicle::DriverInput& Raw, double DeltaTime);
 	void PutBackOnTrack(const dh::port::TrackCoords& At);
 	/** Game thread: tells the derby of hits between cars that still run. */
 	void CountHits();
@@ -312,7 +323,7 @@ private:
 
 	FBodyInstanceAsyncPhysicsTickHandle Handle;
 	FVector Heading = FVector::ForwardVector;
-	bool bResetKeyDown = false;
+	bool bDown[int32(EDHAction::Count)] = {};
 	EDHDriver Who = EDHDriver::Player;
 	TSharedPtr<FDHField> Field;
 	TSharedPtr<FDHCrashes> Crashes;
@@ -327,6 +338,9 @@ private:
 	dh::port::Chassis Chassis;
 	dh::port::DrivingAids Aids;
 	dh::port::KeyboardThrottle Foot;
+	dh::port::GearLever Lever;
+	dh::port::RevShifter Shifter;
+	bool bWasManual = false;
 	dh::port::LineDriver Driver;
 	dh::port::RaceDriver Racer;
 	dh::port::HillDriver Hunter;
@@ -341,6 +355,8 @@ private:
 
 	// Handed between the threads.
 	std::atomic<bool> bWantsReset{false};
+	std::atomic<bool> bManual{false};
+	std::atomic<int32> Shifts{0};  // up, less down
 	std::atomic<double> HardestPull{0.0};
 	std::atomic<double> MostShaken{0.0};
 	std::atomic<bool> bBoard{false};

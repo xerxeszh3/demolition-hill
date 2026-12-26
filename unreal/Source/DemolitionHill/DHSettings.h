@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameUserSettings.h"
+#include "InputCoreTypes.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 
 #include "DHSettings.generated.h"
@@ -66,6 +67,22 @@ struct FDHChoices
 	static TConstArrayView<FPaint> Paints();
 };
 
+/** The keys for one EDHAction. */
+USTRUCT()
+struct FDHBinding
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Action;
+	UPROPERTY()
+	FKey Key;
+	UPROPERTY()
+	FKey Other;  // or none
+	UPROPERTY()
+	FKey Pad;
+};
+
 /** Everything the player sets, kept in GameUserSettings.ini with Unreal's own. */
 UCLASS(config = GameUserSettings, configdonotcheckdefaults)
 class UDHUserSettings : public UGameUserSettings
@@ -100,10 +117,16 @@ public:
 	UPROPERTY(config)
 	float Crowd;
 
+	/** The player shifts, instead of the automatic. */
+	UPROPERTY(config)
+	bool bManual;
+	UPROPERTY(config)
+	TArray<FDHBinding> Bindings;  // one for every EDHAction, in order
+
 	UPROPERTY(config)
 	FDHChoices Choices;
 
-private:
+	/** Ours only, not what Unreal keeps of its own. */
 	void ToDefaults();
 };
 

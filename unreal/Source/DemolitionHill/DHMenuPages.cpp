@@ -10,6 +10,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "UnrealEngine.h"
 
+#include "DHControls.h"
 #include "DHMenu.h"
 #include "DHNet.h"
 #include "DHSettings.h"
@@ -19,7 +20,7 @@
 namespace
 {
 	constexpr double ReloadAfter = 0.7;  // s, so going past a track doesn't load it
-	const TCHAR* Controls = TEXT("WASD or arrow keys to drive, Space for the handbrake, R to get back on the track, Esc for a break. On a gamepad: triggers and left stick, A for the handbrake, Y to get back, Back for a break.");
+	constexpr const TCHAR* AboutSettings = TEXT("Sound, picture and controls.");
 
 	const TCHAR* const TimeNames[] = {TEXT("Night"), TEXT("Late afternoon"), TEXT("Sunset"), TEXT("Early morning")};
 
@@ -89,6 +90,17 @@ namespace
 		TEXT("#Unreal Engine"),
 		TEXT("Demolition Hill uses Unreal\u00AE Engine. Unreal\u00AE is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere. Unreal\u00AE Engine, Copyright 1998 - 2026, Epic Games, Inc. All rights reserved."),
 	};
+
+	FDHMenuRow GearboxRow()
+	{
+		return Choice(TEXT("Gearbox"), TEXT("Automatic: it shifts for you, and the brake is reverse too. Manual: you do, through four gears that pull harder and run out sooner. Shift down in time for a bend, and don't try to pull away in fourth."), [] {
+			return FString(UDHUserSettings::Get()->bManual ? TEXT("Manual") : TEXT("Automatic"));
+		}, [](int32) {
+			UDHUserSettings* Settings = UDHUserSettings::Get();
+			Settings->bManual = !Settings->bManual;
+			Settings->SaveSettings();
+		});
+	}
 }
 
 FDHMenuPage ADHGameMode::MainPage()
@@ -96,7 +108,7 @@ FDHMenuPage ADHGameMode::MainPage()
 	FDHMenuPage Page;
 	Page.Title = TEXT("DEMO HILL");
 	Page.Under = TEXT("King of the hill demolition derby");
-	Page.Rows.Add(Action(TEXT("Start"), Controls, [this] {
+	Page.Rows.Add(Action(TEXT("Start"), DHControls::Summary(), [this] {
 		Session->bInMenu = false;
 		Session->MenuRow = 0;
 		LoadAgain(TEXT("Loading..."));
@@ -104,7 +116,7 @@ FDHMenuPage ADHGameMode::MainPage()
 	Page.Rows.Add(Action(TEXT("Play together"), TEXT("With friends, each at their own PC: on the same network, or on the same VPN."), [this] { Menu->Show(TogetherPage()); }));
 	AddCarRows(Page);
 	AddPlanRows(Page, [this] { return MainPage(); });
-	Page.Rows.Add(Action(TEXT("Settings"), TEXT("Sound and picture."), [this, Row = Page.Rows.Num()] { Menu->Show(SettingsPage([this, Row] { Menu->Show(MainPage(), Row); })); }));
+	Page.Rows.Add(Action(TEXT("Settings"), AboutSettings, [this, Row = Page.Rows.Num()] { Menu->Show(SettingsPage([this, Row] { Menu->Show(MainPage(), Row); })); }));
 	Page.Rows.Add(Action(TEXT("Credits"), TEXT("Whose cars, trailer and noises these are."), [this] { Menu->Show(CreditsPage()); }));
 	Page.Rows.Add(Action(TEXT("Quit"), FString(), [] { FPlatformMisc::RequestExit(false); }));
 	return Page;
@@ -129,6 +141,7 @@ void ADHGameMode::AddCarRows(FDHMenuPage& Page)
 		It.Paint = Around(It.Paint, By, FDHChoices::Paints().Num());
 		Changed();
 	}));
+	Page.Rows.Add(GearboxRow());
 }
 
 void ADHGameMode::AddPlanRows(FDHMenuPage& Page, TFunction<FDHMenuPage()> Again)
@@ -284,7 +297,7 @@ FDHMenuPage ADHGameMode::LobbyPage()
 		Page.Text.Add(TEXT("#Your friends join at"));
 		const TArray<FString> Addresses = Net().Addresses();
 		Page.Text.Add(Addresses.IsEmpty() ? FString(TEXT("This PC isn't on a network")) : FString::Join(Addresses, TEXT("   or   ")));
-		Page.Rows.Add(Action(TEXT("Start"), Controls, [this] { StartTogether(); }));
+		Page.Rows.Add(Action(TEXT("Start"), DHControls::Summary(), [this] { StartTogether(); }));
 	}
 	else
 	{
@@ -298,7 +311,7 @@ FDHMenuPage ADHGameMode::LobbyPage()
 	{
 		AddPlanRows(Page, [this] { return LobbyPage(); });
 	}
-	Page.Rows.Add(Action(TEXT("Settings"), TEXT("Sound and picture."), [this, Row = Page.Rows.Num()] { Menu->Show(SettingsPage([this, Row] { Menu->Show(LobbyPage(), Row); })); }));
+	Page.Rows.Add(Action(TEXT("Settings"), AboutSettings, [this, Row = Page.Rows.Num()] { Menu->Show(SettingsPage([this, Row] { Menu->Show(LobbyPage(), Row); })); }));
 	Page.Rows.Add(Action(TEXT("Leave"), Host ? TEXT("Ends the game for everybody.") : TEXT(""), Page.Back));
 	// Not by accident, with others about.
 	Page.Back = nullptr;
@@ -427,6 +440,56 @@ FDHMenuPage ADHGameMode::SettingsPage(TFunction<void()> Back)
 		Settings->SetFrameRateLimit(float(Steps[Around(At, By, UE_ARRAY_COUNT(Steps))]));
 		Apply();
 	}));
+	Page.Rows.Add(Action(TEXT("Controls"), TEXT("Which key does what."), [this, Back, Row = Page.Rows.Num()] {
+		Menu->Show(ControlsPage([this, Back, Row] { Menu->Show(SettingsPage(Back), Row); }));
+	}));
+	Page.Rows.Add(Action(TEXT("Back"), FString(), Back));
+	Page.Back = MoveTemp(Back);
+	return Page;
+}
+
+FDHMenuPage ADHGameMode::ControlsPage(TFunction<void()> Back, const FString& Said)
+{
+	FDHMenuPage Page;
+	Page.Title = TEXT("CONTROLS");
+	Page.Under = Said.IsEmpty() ? FString(TEXT("Choose one, then press the key or button you want for it")) : Said;
+	Page.Rows.Add(GearboxRow());
+	for (int32 i = 0; i < int32(EDHAction::Count); ++i)
+	{
+		const EDHAction What = EDHAction(i);
+		FDHMenuRow Row;
+		Row.Name = DHControls::Title(What);
+		Row.Note = DHControls::Note(What);
+		Row.Value = [What] { return DHControls::Keys(What, false) + TEXT("   |   ") + DHControls::Keys(What, true); };
+		Row.Catch = [this, What, Back](const FKey& Key) {
+			UDHUserSettings* Settings = UDHUserSettings::Get();
+			FString Now;
+			const bool bGood = DHControls::Allowed(Key);
+			if (bGood)
+			{
+				const EDHAction From = DHControls::Bind(Settings->Bindings, What, Key);
+				Settings->SaveSettings();
+				Now = FString::Printf(TEXT("%s: %s"), DHControls::Title(What), *DHControls::Name(Key));
+				if (From != EDHAction::Count)
+				{
+					Now += FString::Printf(TEXT(". %s is now %s"), DHControls::Title(From), *DHControls::Keys(From, Key.IsGamepadKey()));
+				}
+			}
+			else
+			{
+				Now = DHControls::Name(Key) + TEXT(" is taken: the menu needs it");
+			}
+			Menu->Show(ControlsPage(Back, Now), Menu->Row());
+			return true;
+		};
+		Page.Rows.Add(Row);
+	}
+	Page.Rows.Add(Action(TEXT("As they were"), TEXT("All keys and buttons back to what they were at first."), [this, Back] {
+		UDHUserSettings* Settings = UDHUserSettings::Get();
+		Settings->Bindings = DHControls::Defaults();
+		Settings->SaveSettings();
+		Menu->Show(ControlsPage(Back, TEXT("All keys are as they were")), Menu->Row());
+	}));
 	Page.Rows.Add(Action(TEXT("Back"), FString(), Back));
 	Page.Back = MoveTemp(Back);
 	return Page;
@@ -452,7 +515,7 @@ FDHMenuPage ADHGameMode::PausePage()
 	Page.Title = Online() ? TEXT("MENU") : TEXT("PAUSED");
 	Page.Under = OnTheHill() ? FString(TEXT("Catch the trailer, drive up the ramp, stay on for a lap")) : Laps() == 1 ? FString(TEXT("A race over one lap")) : FString::Printf(TEXT("A race over %d laps"), Laps());
 	Page.Back = [this] { Resume(); };
-	Page.Rows.Add(Action(TEXT("Carry on"), Controls, Page.Back));
+	Page.Rows.Add(Action(TEXT("Carry on"), DHControls::Summary(), Page.Back));
 	if (Online())
 	{
 		Page.Under = TEXT("The others don't stop for this");
@@ -464,7 +527,7 @@ FDHMenuPage ADHGameMode::PausePage()
 			}));
 			Page.Rows.Add(Action(TEXT("Back to the lobby"), TEXT("Takes everybody along."), [this] { BackToLobby(); }));
 		}
-		Page.Rows.Add(Action(TEXT("Settings"), TEXT("Sound and picture."), [this, Row = Page.Rows.Num()] { Menu->Show(SettingsPage([this, Row] { Menu->Show(PausePage(), Row); })); }));
+		Page.Rows.Add(Action(TEXT("Settings"), AboutSettings, [this, Row = Page.Rows.Num()] { Menu->Show(SettingsPage([this, Row] { Menu->Show(PausePage(), Row); })); }));
 		Page.Rows.Add(Action(TEXT("Leave"), IsGuest() ? TEXT("The others play on without you.") : TEXT("Ends the game for everybody."), [this] { LeaveTogether(); }));
 		return Page;
 	}
@@ -479,7 +542,7 @@ FDHMenuPage ADHGameMode::PausePage()
 			LoadAgain(TEXT("Loading..."));
 		}
 	}));
-	Page.Rows.Add(Action(TEXT("Settings"), TEXT("Sound and picture."), [this] { Menu->Show(SettingsPage([this] { Menu->Show(PausePage(), 2); })); }));
+	Page.Rows.Add(Action(TEXT("Settings"), AboutSettings, [this] { Menu->Show(SettingsPage([this] { Menu->Show(PausePage(), 2); })); }));
 	Page.Rows.Add(Action(TEXT("Main menu"), TEXT("Another car, another track."), [this] {
 		Session->bInMenu = true;
 		LoadAgain(TEXT("Loading..."));

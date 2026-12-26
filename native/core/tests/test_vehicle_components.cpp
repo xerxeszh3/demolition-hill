@@ -241,6 +241,64 @@ TEST_SUITE("gearbox") {
         CHECK(cmd.drive == doctest::Approx(1.0));
     }
 
+    DriverInput in_gear(int gear, double throttle = 1.0) {
+        DriverInput in = pedals(throttle, 0.0);
+        in.gear = gear;
+        return in;
+    }
+
+    TEST_CASE("a manual stays in the gear asked for, whatever the revs") {
+        Gearbox box;
+
+        for (int i = 0; i < 240; ++i) box.update_manual(kDt, in_gear(1), 20.0, 700.0, 5000.0);
+        CHECK(box.gear() == 1);
+
+        box.update_manual(kDt, in_gear(2), 20.0, 700.0, 5000.0);
+        CHECK(box.gear() == 2);
+        CHECK(box.shifting());
+        CHECK_FALSE(box.clutch());
+    }
+
+    TEST_CASE("a manual won't over-rev the engine or swap direction at speed") {
+        const Gearbox box;
+
+        CHECK_FALSE(box.can_engage(1, 30.0, 800.0, 5000.0));
+        CHECK(box.can_engage(2, 30.0, 800.0, 5000.0));
+        CHECK_FALSE(box.can_engage(-1, 5.0, 130.0, 5000.0));
+        CHECK(box.can_engage(-1, 1.0, 26.0, 5000.0));
+        CHECK(box.can_engage(0, 30.0, 800.0, 5000.0));
+        CHECK_FALSE(box.can_engage(4, 1.0, 26.0, 5000.0));
+        CHECK_FALSE(box.can_engage(-2, 1.0, 26.0, 5000.0));
+    }
+
+    TEST_CASE("a manual with gears of its own, and back to the automatic") {
+        GearboxParams params;
+        params.manual_ratios = {3.0, 2.0, 1.5, 1.0};
+        params.manual_final_drive = 4.0;
+        Gearbox box(params);
+
+        for (int i = 0; i < 60; ++i) box.update_manual(kDt, in_gear(4), 10.0, 265.0, 5000.0);
+        CHECK(box.gear() == 4);
+        CHECK(box.clutch());
+        CHECK(box.overall_ratio() == doctest::Approx(4.0));
+
+        box.update(kDt, pedals(0.5, 0.0), 10.0, 2000.0);
+        CHECK(box.gear() == 3);
+        CHECK_FALSE(box.clutch());
+        CHECK(box.overall_ratio() == doctest::Approx(2.73));
+    }
+
+    TEST_CASE("neutral pulls nothing, and the automatic gets out of it") {
+        Gearbox box;
+
+        box.update_manual(kDt, in_gear(0), 0.0, 0.0, 5000.0);
+        CHECK(box.gear() == 0);
+        CHECK(box.overall_ratio() == 0.0);
+
+        box.update(kDt, pedals(0.0, 0.0), 0.0, 700.0);
+        CHECK(box.gear() == 1);
+    }
+
     TEST_CASE("sanitize clamps controls and zeroes non-finite input") {
         DriverInput in;
         in.throttle = 3.0;

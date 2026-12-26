@@ -70,6 +70,14 @@ UE\Engine\Binaries\Win64\UnrealEditor.exe C:\full\path\unreal\DemolitionHill.upr
 ```
 
 It starts in the menu: arrow keys, mouse or gamepad. W, S, A, D or the arrow keys drive, space is the handbrake and R puts you back on the track; a gamepad works too.
+*Settings*, *Controls* gives any of them another key or button; whoever had it gets the old one in return.
+The gearbox is an automatic or a manual: choose in the menu, or press G (up on the D-pad) while you drive. With the manual
+E shifts up and Q down (RB and LB); below first are neutral and reverse, and the brake only brakes. The gear in the middle
+of the rev counter turns red when it's time for the next. A gear that would over-rev the engine is refused, so brake first and
+then shift down. The manual has four gears of its own on a shorter axle, and a clutch instead of a torque converter: first is good for
+50 km/h, second for 72 and third for 102. Shifted well it's about as quick round a lap as the automatic; left in first it's
+seconds slower. The way it shifts, the keys and the rev counter follow Jim Smith's
+[Demolition Hill](https://github.com/benzmac16v/demolition-hill) (GPL-3.0-or-later).
 Get up the ramp onto the trailer and stay there for one lap of the truck to win. Up there the brake holds you; press it again
 once you've stopped and you back up. To get somebody else off, put your nose against their tail with your foot down and turn the
 wheel: that sweeps them aside, the heavier your car the harder. With your own foot down you're harder to shift. Enter (Start on a gamepad) begins
@@ -104,6 +112,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-time=0..3` | Night, late afternoon (`-day` does the same), sunset, early morning |
 | `-weather=0..2` | Clear, rain, fog; on the snow light snow, heavy snow, fog |
 | `-paint=0..10` | The colour of your car |
+| `-manual` | A manual gearbox. With `-test` or `-drive` it's shifted for you |
 | `-play` | Straight to the track, past the menu |
 | `-slide` | Your car pulls the handbrake every three seconds, to look at skid marks and smoke |
 | `-crash` | With `-test`: your car drives into the wall, is hit until it falls apart, and is repaired |
@@ -132,7 +141,8 @@ cmake -S unreal/Tests -B build/port-tests -DCMAKE_BUILD_TYPE=Release
 cmake --build build/port-tests && ctest --test-dir build/port-tests --output-on-failure
 ```
 
-It also sends eight cars round together on every surface, on the oval, the figure 8 and the road course, politely and roughly, dry and in the rain, and checks that they pass, keep off the walls and get
+It also compares laps with the manual to laps with the automatic and to laps in first alone.
+It sends eight cars round together on every surface, on the oval, the figure 8 and the road course, politely and roughly, dry and in the rain, and checks that they pass, keep off the walls and get
 home, that the right one wins, and that wheels throw up mud that lands and dirties the car behind, and that glass cracks and breaks where it's hit. `Tests/test_hill.cpp` parks and tows the
 trailer and has bots play whole rounds on every surface. `Tests/test_derby.cpp` has them fight
 whole derbies on every surface, and checks that each has a winner, that nobody leaves the arena and that few get stuck

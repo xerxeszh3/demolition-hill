@@ -405,6 +405,13 @@ void test_packing() {
     }
     check(worst < 1e-6, "turns survive: " + std::to_string(worst));
 
+    for (const int gear : {-1, 0, 1, 4, dh::vehicle::kAutomatic, 77, -5}) {
+        InputNews sent, got;
+        sent.input.gear = gear;
+        const int wanted = gear >= -1 && gear <= 4 ? gear : dh::vehicle::kAutomatic;
+        check(decode_input(encode_input(sent), got) && got.input.gear == wanted, "gear " + std::to_string(gear) + " arrives as " + std::to_string(got.input.gear));
+    }
+
     const CarSetup setup = car_setup(BodyStyle::Van);
     Snapshot shot;
     shot.round = 3;

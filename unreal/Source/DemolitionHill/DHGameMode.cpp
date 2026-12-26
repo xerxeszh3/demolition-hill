@@ -139,6 +139,7 @@ void ADHGameMode::StartPlay()
 	Car->bShowOff = bShowOff;
 	Car->bRunAmok = bRunAmok;
 	Car->bScripted = bDeckTest;
+	Car->bStickShift = bSelf && !bShow && UDHUserSettings::Get()->bManual;
 	TArray<TObjectPtr<ADHCar>> Dirty = Cars;
 	if (Truck)
 	{

@@ -22,6 +22,7 @@
 #include "dh/port/race.hpp"
 #include "dh/port/race_driver.hpp"
 #include "dh/port/oval_track.hpp"
+#include "dh/port/gear_lever.hpp"
 #include "dh/port/road.hpp"
 #include "dh/port/spray.hpp"
 #include "dh/port/wreck.hpp"
@@ -399,6 +400,124 @@ void test_laps(vehicle::Paving paving, const char* name, double fastest, double 
         check(strayed < track.track_width * 0.5 - 1.0, who + ": into the wall");
         check(sideways < 0.6, who + ": spun");
     }
+}
+
+TestCar standing(const OvalTrack& track, BodyStyle style) {
+    TestCar car(style, 1);
+    car.track = &track;
+    car.track_ground = track.ground();
+    car.body.pose = track.pose_at(20.0, -2.16);
+    car.body.pose.origin += car.body.pose.up * 0.72;
+    car.body.center_of_mass = car.body.pose.to_world(car.setup.center_of_mass);
+    return car;
+}
+
+// The manual: a lap shifted well is about as quick as with the automatic, one
+// in the wrong gear isn't, and it never does what it wasn't asked to.
+void test_gears() {
+    constexpr double kStep = 1.0 / 120.0;
+    const char* pavings[] = {"clay", "asphalt", "snow"};
+    for (const Shape shape : {Shape::Oval, Shape::Road}) {
+        for (int p = 0; p < 3; ++p) {
+            const OvalTrack track = shaped(shape, static_cast<vehicle::Paving>(p), false);
+            double laps[3] = {};
+            int shifts = 0;
+            for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
+                for (int how = 0; how < 3; ++how) {  // automatic, shifted, all of it in first
+                    TestCar car = standing(track, static_cast<BodyStyle>(style));
+                    LineDriver driver;
+                    RevShifter shifter;
+                    LapClock clock = {};
+                    for (int i = 0; i < 120 * 150 && clock.laps() < 2; ++i) {
+                        vehicle::DriverInput keys = driver.update(track, car.chassis, car.body);
+                        if (how == 1) {
+                            keys = shifter.update(keys, car.chassis, kStep);
+                        } else if (how == 2) {
+                            keys.gear = 1;
+                        }
+                        car.tick(keys, kStep);
+                        clock.update(track.coords(car.body.pose.origin, clock.along()).along, track.lap_length(), kStep);
+                    }
+                    check(clock.laps() == 2, text("a %.0f%.0f%.0f doesn't get round", how, p, style));
+                    laps[how] += clock.last_lap() / static_cast<int>(BodyStyle::Count);
+                    shifts += how == 1 ? shifter.shifts() : 0;
+                }
+            }
+            const double each = shifts / 2.0 / static_cast<int>(BodyStyle::Count);
+            std::printf("gears on %-7s %-4s: automatic %.2f s, shifted %.2f s with %.1f shifts a lap, all in first %.2f s\n", pavings[p], name_of(shape), laps[0], laps[1], each, laps[2]);
+            const std::string where = std::string("on ") + pavings[p] + " " + name_of(shape);
+            check(std::abs(laps[1] / laps[0] - 1.0) < 0.03, "the manual isn't a match for the automatic " + where);
+            check(p == 2 || (each >= 0.9 && each < 12.0), "it's shifted too little or too much " + where);
+            check(p == 2 || laps[2] > laps[1] * 1.03, "nobody needs more than first " + where);
+        }
+    }
+
+    const OvalTrack track;
+    const auto to_speed = [&](int gear) {  // s from a standstill to 45 km/h
+        TestCar car = standing(track, BodyStyle::Sedan);
+        vehicle::DriverInput keys;
+        keys.throttle = 1.0;
+        keys.gear = gear;
+        double t = 0.0;
+        for (; t < 20.0 && car.chassis.ground_speed() < 12.5; t += kStep) {
+            car.tick(keys, kStep);
+        }
+        return t;
+    };
+    const double automatic = to_speed(vehicle::kAutomatic), first = to_speed(1), fourth = to_speed(4);
+    std::printf("to 45 km/h: automatic %.1f s, first %.1f s, fourth %.1f s\n", automatic, first, fourth);
+    check(first < automatic * 1.1 && fourth > first * 1.25, "it doesn't matter which gear you start in");
+
+    TestCar car = standing(track, BodyStyle::Sedan);
+    GearLever lever;
+    vehicle::DriverInput keys;
+    const auto drive = [&](double seconds) {
+        for (double t = 0.0; t < seconds; t += kStep) {
+            keys.gear = lever.gear();
+            car.tick(keys, kStep);
+        }
+    };
+    drive(1.0);
+    keys.brake = 1.0;
+    drive(2.0);
+    check(std::abs(car.chassis.ground_speed()) < 0.3 && car.chassis.sim().telemetry().gear == 1, "the brake selects reverse in a manual");
+    keys.brake = 0.0;
+    keys.throttle = 1.0;
+    check(lever.move(-1, car.chassis) && lever.gear() == 0, "no neutral");
+    drive(1.0);
+    check(std::abs(car.chassis.ground_speed()) < 0.3 && car.chassis.sim().telemetry().engine_rpm > 4000.0, "in neutral it goes, or doesn't rev");
+    check(lever.move(-1, car.chassis) && !lever.move(-1, car.chassis) && lever.gear() == -1, "no reverse, or something below it");
+    drive(1.5);
+    check(car.chassis.ground_speed() < -2.0, text("reverse doesn't go backwards: %.1f m/s%.0s%.0s", car.chassis.ground_speed(), 0, 0));
+    keys.throttle = 0.0;
+    keys.brake = 1.0;
+    drive(2.0);
+    lever.reset();
+    keys.brake = 0.0;
+    car.body.linear_velocity = car.body.pose.back * -19.0;
+    lever.take_over(car.chassis);
+    drive(0.1);
+    lever.take_over(car.chassis);
+    check(lever.gear() == 2 || lever.gear() == 3, text("%.0f isn't a gear for 68 km/h%.0s%.0s", lever.gear(), 0, 0));
+    while (lever.gear() > 2) {
+        lever.move(-1, car.chassis);
+    }
+    check(!lever.move(-1, car.chassis) && lever.gear() == 2, "first goes in at 68 km/h");
+    drive(0.3);
+    check(car.chassis.sim().telemetry().engine_rpm < 5000.0 && car.chassis.sim().telemetry().gear == 2, "the engine is over-revved");
+
+    // Somebody who only knows an automatic backs up by holding the brake.
+    RevShifter shifter;
+    TestCar other = standing(track, BodyStyle::Van);
+    vehicle::DriverInput pedals;
+    double lowest = 0.0;
+    for (int i = 0; i < 120 * 8; ++i) {
+        pedals.brake = i < 120 * 4 ? 1.0 : 0.0;
+        pedals.throttle = i < 120 * 4 ? 0.0 : 1.0;
+        other.tick(shifter.update(pedals, other.chassis, kStep), kStep);
+        lowest = std::min(lowest, other.chassis.ground_speed());
+    }
+    check(lowest < -2.0 && other.chassis.ground_speed() > 3.0, "it doesn't back up and drive on");
 }
 
 // Whether two cars' outlines overlap, seen from above.
@@ -953,6 +1072,7 @@ void test_wreck() {
 }  // namespace
 
 int main() {
+    test_gears();
     test_track();
     test_cars();
     test_drive("clay", 1);

@@ -30,6 +30,11 @@ double from_share(std::uint8_t v) { return v / 255.0; }
 std::uint8_t signed_share(double v) { return static_cast<std::uint8_t>(static_cast<std::int8_t>(std::lround(std::clamp(v, -1.0, 1.0) * 127.0))); }
 double from_signed(std::uint8_t v) { return std::max(static_cast<std::int8_t>(v) / 127.0, -1.0); }
 
+// 0 for an automatic, or for what's no gear at all.
+constexpr int kMostGears = 8;
+std::uint8_t gear_byte(int gear) { return static_cast<std::uint8_t>(gear < -1 || gear > kMostGears ? 0 : gear + 2); }
+int gear_from(std::uint8_t v) { return v == 0 || v > kMostGears + 2 ? vehicle::kAutomatic : v - 2; }
+
 std::array<float, 3> pack(const Vec3& v) { return {static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z)}; }
 Vec3 unpack(const std::array<float, 3>& v) { return {v[0], v[1], v[2]}; }
 bool sound(const std::array<float, 3>& v, double most) {
@@ -149,7 +154,7 @@ Bytes encode_snapshot(const Snapshot& shot) {
         out.rotation = {static_cast<float>(turn.x), static_cast<float>(turn.y), static_cast<float>(turn.z), static_cast<float>(turn.w)};
         out.linear_velocity = pack(body.state.linear_velocity);
         out.angular_velocity = pack(body.state.angular_velocity);
-        out.extra = {share(body.input.throttle), share(body.input.brake), signed_share(body.input.steer), static_cast<std::uint8_t>(body.input.handbrake ? 1 : 0), 0, 0};
+        out.extra = {share(body.input.throttle), share(body.input.brake), signed_share(body.input.steer), static_cast<std::uint8_t>(body.input.handbrake ? 1 : 0), gear_byte(body.input.gear), 0};
         net::encode_body(out, w);
     }
     return w.bytes();
@@ -245,6 +250,7 @@ bool decode_snapshot(const Bytes& data, const std::vector<Vec3>& centers, int ca
         now.input.brake = from_share(body.extra[1]);
         now.input.steer = from_signed(body.extra[2]);
         now.input.handbrake = (body.extra[3] & 1) != 0;
+        now.input.gear = gear_from(body.extra[4]);
         shot.bodies.push_back(now);
     }
     return true;
@@ -258,15 +264,16 @@ Bytes encode_input(const InputNews& news) {
     w.u8(share(news.input.brake));
     w.u8(signed_share(news.input.steer));
     w.u8(news.input.handbrake ? 1 : 0);
+    w.u8(gear_byte(news.input.gear));
     w.u8(news.resets);
     return w.bytes();
 }
 
 bool decode_input(const Bytes& data, InputNews& news) {
     Reader in(data);
-    std::uint8_t throttle = 0, brake = 0, steer = 0;
+    std::uint8_t throttle = 0, brake = 0, steer = 0, gear = 0;
     bool handbrake = false;
-    if (!in.u8(news.round) || !in.u16(news.number) || !in.u8(throttle) || !in.u8(brake) || !in.u8(steer) || !in.flag(handbrake) || !in.u8(news.resets) || in.remaining() != 0) {
+    if (!in.u8(news.round) || !in.u16(news.number) || !in.u8(throttle) || !in.u8(brake) || !in.u8(steer) || !in.flag(handbrake) || !in.u8(gear) || !in.u8(news.resets) || in.remaining() != 0) {
         return false;
     }
     news.input = {};
@@ -274,6 +281,7 @@ bool decode_input(const Bytes& data, InputNews& news) {
     news.input.brake = from_share(brake);
     news.input.steer = from_signed(steer);
     news.input.handbrake = handbrake;
+    news.input.gear = gear_from(gear);
     return true;
 }
 

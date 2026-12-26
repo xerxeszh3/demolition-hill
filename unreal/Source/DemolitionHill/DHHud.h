@@ -12,8 +12,10 @@
 
 class ADHCar;
 class ADHGameMode;
+class UTexture2D;
+struct FDHCarStatus;
 
-/** Speed, gear and lap time in the corner; who holds the hill, or the place in a race. */
+/** Revs, gear, speed and lap time in the corner; who holds the hill, or the place in a race. */
 UCLASS()
 class ADHHud : public AHUD
 {
@@ -27,6 +29,8 @@ private:
 	float Unit() const;
 	/** Across the middle, Down of the way down the screen. */
 	void Announce(const FString& Text, const FLinearColor& Color, float Down, float Scale);
+	/** The rev counter, and beside it what there's to say about the gears. */
+	void DrawDial(const FDHCarStatus& Now);
 	void DrawHill(const ADHCar& Car, const ADHGameMode& Mode);
 	void DrawOthers(const ADHCar& Car, const ADHGameMode& Mode);
 	/** Who's still running, how long until you must have hit somebody, and in the end how everybody did. */
@@ -34,4 +38,16 @@ private:
 	void DrawRace(const ADHCar& Car, const ADHGameMode& Mode);
 	/** Who came where, with those still on their way at the bottom. */
 	void DrawResults(const std::vector<dh::port::Standing>& All, const ADHCar& Car, const ADHGameMode& Mode);
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> Face;
+	UPROPERTY()
+	TObjectPtr<UTexture2D> Needle;
+	double Swung = 0.0;  // rpm the needle has got to
+	double DrawnAt = 0.0;
+	FString Notice;
+	double NoticeTill = 0.0;
+	bool bBadNews = false;
+	bool bWasManual = false;
+	int32 RefusedBefore = 0;
 };

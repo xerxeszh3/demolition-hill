@@ -69,6 +69,11 @@ void VehicleSim::reset() {
     telemetry_ = {};
 }
 
+bool VehicleSim::can_engage(int gear, double forward_speed) const {
+    return gearbox_.can_engage(gear, forward_speed, forward_speed / params_.wheel_radius * kRadPerSecToRpm,
+                               params_.engine.redline_rpm);
+}
+
 double VehicleSim::drag_force(double speed) const {
     return 0.5 * kAirDensity * params_.drag_area * speed * speed;
 }
@@ -111,17 +116,25 @@ void VehicleSim::step(double dt, const DriverInput& raw_input, double forward_sp
     // The shift governor follows road speed (ground-relative), so wheelspin
     // doesn't cause gear hunting and a stalled climb still downshifts.
     const double road_rpm = forward_speed / params_.wheel_radius * gearbox_.overall_ratio() * kRadPerSecToRpm;
-    const PedalCommand pedals = gearbox_.update(dt, input, forward_speed, road_rpm, !on_moving_ground);
+    const PedalCommand pedals =
+        input.gear == kAutomatic
+            ? gearbox_.update(dt, input, forward_speed, road_rpm, !on_moving_ground)
+            : gearbox_.update_manual(dt, input, forward_speed, forward_speed / params_.wheel_radius * kRadPerSecToRpm,
+                                     params_.engine.redline_rpm);
     const double ratio_now = gearbox_.overall_ratio();
     const double coupled_now = rear_omega * ratio_now * kRadPerSecToRpm;
-    const double free_rpm = params_.engine.idle_rpm +
-                            pedals.drive * (params_.engine.stall_rpm - params_.engine.idle_rpm);
+    // Out of gear nothing holds the engine back; otherwise the converter does,
+    // or a clutch that slips until the car has caught up.
+    const double free_top = gearbox_.gear() == 0 ? 0.9 * params_.engine.redline_rpm
+                            : gearbox_.clutch()  ? params_.engine.clutch_rpm
+                                                 : params_.engine.stall_rpm;
+    const double free_rpm = params_.engine.idle_rpm + pedals.drive * (free_top - params_.engine.idle_rpm);
     const double engine_rpm = std::max(std::fabs(coupled_now), free_rpm);
 
     double engine_out = 0.0;
     if (!gearbox_.shifting() && engine_rpm < params_.engine.redline_rpm) {
         engine_out = engine_torque(params_.engine, engine_rpm) * pedals.drive *
-                     converter_multiplier(params_.engine, coupled_now);
+                     (gearbox_.clutch() ? 1.0 : converter_multiplier(params_.engine, coupled_now));
     }
     if (pedals.drive < 0.05) {
         // Closed throttle: engine braking opposes the wheels' direction.

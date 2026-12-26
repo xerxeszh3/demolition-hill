@@ -5,17 +5,29 @@
 
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
 
+#include "CanvasItem.h"
+
 #include "DHCar.h"
+#include "DHControls.h"
+#include "DHDial.h"
 #include "DHGameMode.h"
 
 namespace
 {
 	const FLinearColor Amber(1.0f, 0.75f, 0.2f);
 	const FLinearColor Alarm(1.0f, 0.35f, 0.15f);
+	// Of the rev counter, on a screen 1080 high.
+	constexpr float Dial = 210.0f, Margin = 34.0f, Beside = Margin + Dial + 26.0f;
+
+	FString GearName(int32 Gear)
+	{
+		return Gear < 0 ? FString(TEXT("R")) : Gear == 0 ? FString(TEXT("N")) : FString::FromInt(Gear);
+	}
 
 	/** 1:23.45 */
 	FString Clock(double Seconds)
@@ -48,6 +60,63 @@ void ADHHud::Announce(const FString& Text, const FLinearColor& Color, float Down
 	Scale *= Unit();
 	GetTextSize(Text, Wide, High, GEngine->GetLargeFont(), Scale);
 	DrawText(Text, Color, (Canvas->ClipX - Wide) * 0.5f, Canvas->ClipY * Down, GEngine->GetLargeFont(), Scale);
+}
+
+void ADHHud::DrawDial(const FDHCarStatus& Now)
+{
+	const float One = Unit();
+	const int32 Size = FMath::Max(FMath::RoundToInt32(Dial * One), 32);
+	if (!Face || Face->GetSizeX() != Size)
+	{
+		Face = DHDial::Face(Size);
+		Needle = DHDial::Needle(Size);
+	}
+	const double Time = FPlatformTime::Seconds();
+	Swung = FMath::Lerp(Swung, FMath::Clamp(Now.Rpm, 0.0, DHDial::FullScale), 1.0 - FMath::Exp(-18.0 * FMath::Min(Time - DrawnAt, 0.2)));
+	DrawnAt = Time;
+	const FVector2D At(FMath::RoundToDouble(Margin * One), FMath::RoundToDouble(Canvas->ClipY - Margin * One - Size));
+	FCanvasTileItem Plate(At, Face->GetResource(), FVector2D(Size, Size), FLinearColor::White);
+	Plate.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Plate);
+	FCanvasTileItem Hand(At, Needle->GetResource(), FVector2D(Size, Size), FLinearColor::White);
+	Hand.BlendMode = SE_BLEND_Translucent;
+	Hand.Rotation = FRotator(0.0, DHDial::Angle(Swung), 0.0);
+	Hand.PivotPoint = FVector2D(0.5, 0.5);
+	Canvas->DrawItem(Hand);
+	const FVector2D Middle = At + FVector2D(Size, Size) * 0.5;
+	const auto Write = [&](const FString& Text, const FVector2D& Where, float Scale, const FLinearColor& Color) {
+		float Wide = 0.0f, High = 0.0f;
+		GetTextSize(Text, Wide, High, GEngine->GetLargeFont(), Scale * One);
+		DrawText(Text, Color, float(Where.X) - Wide * 0.5f, float(Where.Y) - High * 0.5f, GEngine->GetLargeFont(), Scale * One);
+	};
+	const FLinearColor Ink(0.9f, 0.88f, 0.82f), Red(0.9f, 0.05f, 0.02f);
+	for (int32 i = 0; i <= int32(DHDial::FullScale / 1000.0); ++i)
+	{
+		const double Angle = FMath::DegreesToRadians(DHDial::Angle(i * 1000.0));
+		Write(FString::FromInt(i), Middle + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Size * 0.35, 1.2f, i * 1000.0 >= DHDial::Redline ? Red : Ink);
+	}
+	Write(GearName(Now.Gear), Middle, 3.0f, Now.bShiftUp ? Red : Ink);
+	Write(FString::Printf(TEXT("%.0f km/h"), FMath::Abs(Now.Speed) * 3.6), Middle + FVector2D(0.0, Size * 0.36), 1.25f, Ink);
+
+	if (Now.bManual != bWasManual)
+	{
+		bWasManual = Now.bManual;
+		Notice = !Now.bManual ? FString(TEXT("Automatic"))
+			: FString::Printf(TEXT("Manual: %s up, %s down"), *DHControls::Hint(EDHAction::ShiftUp), *DHControls::Hint(EDHAction::ShiftDown));
+		bBadNews = false;
+		NoticeTill = Time + (Now.bManual ? 10.0 : 2.0);
+	}
+	if (Now.Refused != RefusedBefore)
+	{
+		RefusedBefore = Now.Refused;
+		Notice = Now.RefusedGear < 0 ? FString(TEXT("Too fast for reverse")) : Now.Speed < 0.0 ? FString(TEXT("Still rolling backwards")) : FString::Printf(TEXT("Too fast for %s"), *Nth(Now.RefusedGear));
+		bBadNews = true;
+		NoticeTill = Time + 1.2;
+	}
+	if (Time < NoticeTill)
+	{
+		DrawText(Notice, bBadNews ? Alarm : Amber, Beside * One, Canvas->ClipY - 112.0f * One, GEngine->GetLargeFont(), 1.6f * One);
+	}
 }
 
 /** Who's on the trailer and for how long, and what to do about it. */
@@ -115,7 +184,7 @@ void ADHHud::DrawHill(const ADHCar& Car, const ADHGameMode& Mode)
 	DrawText(Task, Mine.bLapped ? Alarm : Mine.bAboard ? Amber : FLinearColor::White, 40.0f * One, 40.0f * One, GEngine->GetLargeFont(), 2.2f * One);
 	if (Mine.bAboard && !Mine.bLapped)
 	{
-		DrawText(TEXT("Brake to stay put. Stopped, press it again to back up. Foot down against somebody, wheel over: that shoves them off"), FLinearColor::White, 40.0f * One, 88.0f * One, GEngine->GetLargeFont(), 1.2f * One);
+		DrawText(FString(TEXT("Brake to stay put. ")) + (Mine.bManual ? TEXT("Reverse gear backs you up.") : TEXT("Stopped, press it again to back up.")) + TEXT(" Foot down against somebody, wheel over: that shoves them off"), FLinearColor::White, 40.0f * One, 88.0f * One, GEngine->GetLargeFont(), 1.2f * One);
 	}
 }
 
@@ -190,7 +259,7 @@ void ADHHud::DrawRace(const ADHCar& Car, const ADHGameMode& Mode)
 	}
 	if (Mine.Engine <= 0.0)
 	{
-		Announce(Mode.Online() ? TEXT("Engine's dead: R for a repaired car") : TEXT("Engine's dead: R for a repaired car, Enter for another race"), Alarm, 0.3f, 2.5f);
+		Announce(TEXT("Engine's dead: ") + DHControls::Hint(EDHAction::Reset) + (Mode.Online() ? TEXT(" for a repaired car") : TEXT(" for a repaired car, Enter for another race")), Alarm, 0.3f, 2.5f);
 	}
 	else if (Mode.RestartArmed() > 0.0f)
 	{
@@ -324,8 +393,8 @@ void ADHHud::DrawHUD()
 		return;
 	}
 	const FDHCarStatus Now = Car->Status();
-	const FString Gear = Now.Gear < 0 ? TEXT("R") : FString::FromInt(Now.Gear);
-	FString Text = FString::Printf(TEXT("%.0f km/h   %s   %.0f rpm\n"), FMath::Abs(Now.Speed) * 3.6, *Gear, Now.Rpm);
+	DrawDial(Now);
+	FString Text;
 	if (Mode->InDerby())
 	{
 		Text += FString::Printf(TEXT("Engine %.0f%%"), Now.Engine * 100.0);
@@ -350,7 +419,7 @@ void ADHHud::DrawHUD()
 	{
 		Text += FString::Printf(TEXT("   engine %.0f%%"), Now.Engine * 100.0);
 	}
-	DrawText(Text, FLinearColor::White, 40.0f * Unit(), Canvas->ClipY - 110.0f * Unit(), GEngine->GetLargeFont(), 1.6f * Unit());
+	DrawText(Text, FLinearColor::White, Beside * Unit(), Canvas->ClipY - 74.0f * Unit(), GEngine->GetLargeFont(), 1.6f * Unit());
 
 	if (Mode->Online())
 	{
@@ -370,7 +439,7 @@ void ADHHud::DrawHUD()
 	}
 	else if (Now.Engine <= 0.0)
 	{
-		Announce(TEXT("Engine's dead: R for a repaired car"), Alarm, 0.3f, 2.5f);
+		Announce(TEXT("Engine's dead: ") + DHControls::Hint(EDHAction::Reset) + TEXT(" for a repaired car"), Alarm, 0.3f, 2.5f);
 	}
 	if (Now.bWaiting)
 	{
@@ -386,6 +455,6 @@ void ADHHud::DrawHUD()
 	}
 	else if (Now.bAstray && !Mode->OnTheHill() && !Mode->InDerby())
 	{
-		Announce(TEXT("Straight on at the crossing! R puts you back"), Alarm, 0.3f, 2.5f);
+		Announce(TEXT("Straight on at the crossing! ") + DHControls::Hint(EDHAction::Reset) + TEXT(" puts you back"), Alarm, 0.3f, 2.5f);
 	}
 }

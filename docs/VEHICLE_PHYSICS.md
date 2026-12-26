@@ -49,6 +49,12 @@ How cars work in Demo Hill, and which settings to change when tuning.
   forward speed through the gearing), not engine rpm. The converter holds the
   engine near stall under load, so rpm alone never downshifted while climbing
   onto the trailer, and wheel rpm made wheelspin hunt between gears.
+- **Manual:** with a gear in `DriverInput::gear` the gearbox only goes where the
+  driver says, refuses what would over-rev the engine or swap direction at
+  speed, and the pedals keep their jobs. `GearboxParams::manual_ratios` gives it
+  gears of its own, with a clutch that slips up to `clutch_rpm` and doesn't
+  multiply torque; without them it's the automatic with a driver on the lever.
+  The Unreal version uses it; the Godot game always asks for `kAutomatic`.
 - **Wheel spin:** uses a *linearized implicit* step for tire torque, so it's
   stable at any speed. Explicit integration explodes below about 10 m/s.
   Brakes act as Coulomb friction, so they hold a wheel at exactly zero

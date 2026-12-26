@@ -9,6 +9,7 @@
 #include "dh/port/conditions.hpp"
 #include "dh/port/session.hpp"
 
+#include "DHControls.h"
 #include "DHNet.h"
 #include "DemolitionHill.h"
 
@@ -62,6 +63,8 @@ void UDHUserSettings::ToDefaults()
 {
 	Volume = 0.8f;
 	OwnEngine = OtherEngines = Effects = Crowd = 1.0f;
+	bManual = false;
+	Bindings = DHControls::Defaults();
 	Choices = FDHChoices();
 }
 
@@ -88,6 +91,7 @@ void UDHUserSettings::LoadSettings(bool bForceReload)
 	Share(OtherEngines);
 	Share(Effects);
 	Share(Crowd);
+	DHControls::Clean(Bindings);
 	Choices.Clamp();
 }
 
@@ -132,6 +136,7 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 	Choices = UDHUserSettings::Get()->Choices;
 	const TCHAR* Line = FCommandLine::Get();
+	UDHUserSettings::Get()->bManual |= FParse::Param(Line, TEXT("manual"));
 	FParse::Value(Line, TEXT("-car="), Choices.Car);
 	FParse::Value(Line, TEXT("-paint="), Choices.Paint);
 	FParse::Value(Line, TEXT("-paving="), Choices.Paving);
