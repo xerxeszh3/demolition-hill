@@ -33,3 +33,5 @@ foreach(name port hill derby crash sound net career tyre pad)
     endif()
     add_test(NAME ${name} COMMAND ${name}_tests)
 endforeach()
+# It measures how fast the engines are computed, so nothing else runs beside it.
+set_tests_properties(sound PROPERTIES RUN_SERIAL TRUE)
