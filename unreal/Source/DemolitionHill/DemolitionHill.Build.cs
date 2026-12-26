@@ -17,5 +17,12 @@ public class DemolitionHill : ModuleRules
 			Path.Combine(ModuleDirectory, "Core"),
 			Path.Combine(ModuleDirectory, "../../../native/core/include"),
 		});
+
+		// Joining by code (unreal/Link, built with cargo). The game does without it.
+		string Link = Path.GetFullPath(Path.Combine(ModuleDirectory, "../../../build/link/release/dh_link.dll"));
+		if (Target.Platform == UnrealTargetPlatform.Win64 && File.Exists(Link))
+		{
+			RuntimeDependencies.Add("$(ProjectDir)/Binaries/Win64/dh_link.dll", Link);
+		}
 	}
 }

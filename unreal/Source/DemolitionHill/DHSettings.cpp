@@ -204,7 +204,8 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		bInMenu = true;
 		const dh::port::Address To = dh::port::read_address(TCHAR_TO_UTF8(*Where));
-		if (To == 0 || !Net->Join(To, Choices.Name, Look))
+		const std::string Code = dh::port::read_code(TCHAR_TO_UTF8(*Where));
+		if (Code.empty() ? To == 0 || !Net->Join(To, Choices.Name, Look) : !Net->JoinByCode(Code.c_str(), Choices.Name, Look))
 		{
 			UE_LOG(LogDemolitionHill, Error, TEXT("Can't join %s"), *Where);
 		}

@@ -157,8 +157,7 @@ public:
 		}
 		ChildSlot
 		[
-			// A long page has lower ones, to leave room for the note.
-			SNew(SBox).HeightOverride(FMath::Min(44.0f, 750.0f / FMath::Max(Menu->Rows(), 1)))
+			SNew(SBox).HeightOverride(Menu->RowHeight())
 			[
 				SNew(SBorder).BorderImage(White()).Padding(FMargin(0.0f, 0.0f, 16.0f, 0.0f))
 				.BorderBackgroundColor_Lambda([Lit] { return FSlateColor(Lit() ? FLinearColor(1.0f, 1.0f, 1.0f, 0.07f) : FLinearColor::Transparent); })
@@ -314,6 +313,16 @@ FVector2D SDHMenu::Spot(int32 Row, double Share) const
 	return FVector2D(Where.LocalToAbsolute(Where.GetLocalSize() * FVector2f(float(Share), 0.5f)));
 }
 
+float SDHMenu::RowHeight() const
+{
+	float Reads = Page.Text.IsEmpty() ? 0.0f : 6.0f;
+	for (const FString& Each : Page.Text)
+	{
+		Reads += Each.StartsWith(TEXT("#")) ? 42.0f : 22.0f;
+	}
+	return FMath::Clamp((756.0f - Reads) / FMath::Max(Page.Rows.Num(), 1), 33.0f, 44.0f);
+}
+
 void SDHMenu::Wait(const FString& Message)
 {
 	FDHMenuPage Only;
@@ -410,7 +419,7 @@ FReply SDHMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 		{
 			FString Text;
 			FPlatformApplicationMisc::ClipboardPaste(Text);
-			It.Type(It.Value() + Text.TrimStartAndEnd());
+			It.Type((It.bPasteOver ? FString() : It.Value()) + Text.TrimStartAndEnd());
 		}
 		else if (Key == EKeys::BackSpace)
 		{

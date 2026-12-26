@@ -18,6 +18,7 @@ struct FDHMenuRow
 	TFunction<void(int32)> Step;  // one to the left (-1) or right (+1)
 	TFunction<double()> Level;    // 0..1, for a slider...
 	TFunction<void(double)> SetLevel;
+	bool bPasteOver = false;  // what's pasted takes the place of what's there
 	TFunction<void(const FString&)> Type;  // or a row to type in; Value says what's there
 	TFunction<bool(const FKey&)> Catch;  // or a row that waits for a key once it's chosen; false if that one won't do
 	TFunction<void()> Go;         // Value goes with this as well
@@ -49,7 +50,8 @@ public:
 	/** Only this, until the next page. */
 	void Wait(const FString& Message);
 	int32 Row() const { return Selected; }
-	int32 Rows() const { return Page.Rows.Num(); }
+	/** A long page has lower ones, to leave room for the note and for what's to be read. */
+	float RowHeight() const;
 	FString RowName() const { return Page.Rows.IsValidIndex(Selected) ? Page.Rows[Selected].Name : FString(); }
 	/** Waiting for the key a row is to have. */
 	bool Listening() const { return ListensTill > 0.0; }

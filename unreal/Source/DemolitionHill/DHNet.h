@@ -9,6 +9,8 @@
 
 #include "dh/port/session.hpp"
 
+#include "DHLink.h"
+
 class FSocket;
 
 /**
@@ -17,7 +19,7 @@ class FSocket;
  * somebody leaves. Game thread only.
  *
  * Command line, for tests: -netlag=, -netjitter= (ms each way), -netloss=
- * (percent), -netlocal (this PC only).
+ * (percent), -netlocal (this PC only), -code= (host with that code, not a new one).
  */
 class FDHNet
 {
@@ -28,6 +30,8 @@ public:
 	/** False if the port is taken. */
 	bool StartHosting(const FString& Name, const dh::port::Look& Look);
 	bool Join(dh::port::Address Address, const FString& Name, const dh::port::Look& Look);
+	/** Over the internet. Looks for the host first; if that fails, Trouble says why. */
+	bool JoinByCode(const FString& Code, const FString& Name, const dh::port::Look& Look);
 	/** Says goodbye. */
 	void Leave();
 	/** Every frame. */
@@ -37,7 +41,18 @@ public:
 
 	dh::port::HostSession* Hosting() const { return Host.get(); }
 	dh::port::GuestSession* Visiting() const { return Guest.get(); }
-	bool Online() const { return Host || Guest; }
+	/** Still looking for the game with that code. */
+	bool Searching() const { return Link && !Host && !Guest; }
+	bool Online() const { return Host || Guest || Searching(); }
+
+	/** Of the game we're in or looking for, as friends type it. Empty without one. */
+	const FString& Code() const { return ItsCode; }
+	/** What becomes of it, if we have one. */
+	FDHLink::EState LinkState() const { return Link ? Link->State() : FDHLink::EState::Offline; }
+	/** Our packets go through somebody else's server, a guest's only. */
+	bool Relayed() const { return Guest && Link && Link->Route() == FDHLink::ERoute::Relay; }
+	/** Why a guest's game is over. */
+	FString Why() const;
 
 	/** What's being played, for as long as it is. */
 	std::optional<dh::port::RoundConfig> Round;
@@ -67,6 +82,11 @@ private:
 	FSocket* Socket = nullptr;
 	std::unique_ptr<dh::port::HostSession> Host;
 	std::unique_ptr<dh::port::GuestSession> Guest;
+	TUniquePtr<FDHLink> Link;
+	FString ItsCode;
+	FString MyName;  // while searching
+	dh::port::Look MyLook;
+	bool bWasIn = false;
 	dh::port::BadRoad Out, In;
 	TArray<FFound> Games;
 	double Asked = 0.0;

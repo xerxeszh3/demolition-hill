@@ -120,6 +120,13 @@ void test_words() {
     for (const char* right : {"100.64.3.9", "127.0.0.1:5"}) {
         check(write_address(read_address(right)) == right, right);
     }
+    for (const char* right : {"BCDFG-23456", "bcdfg23456", " bc dfg-234 56 "}) {
+        check(read_code(right) == "BCDFG23456" && read_address(right) == 0, std::string("a code: ") + right);
+    }
+    for (const char* wrong : {"", "BCDFG-2345", "BCDFG-234567", "ABCDFG2345", "BCDFG-1234O", "192.168.1.5", "10.10.10.10", "BCDFG-2345\xc3\xa9"}) {
+        check(read_code(wrong).empty(), std::string("no code: ") + wrong);
+    }
+    check(write_code("BCDFG23456") == "BCDFG-23456" && write_code("").empty(), "a code to read out");
     check(clean_name("  Bob\n\t ") == "Bob", "a name with control characters");
     check(clean_name("") == "Driver" && clean_name(" \x01 ") == "Driver", "no name");
     check(clean_name("J\xc3\xb6rg \xe2\x98\x83") == "J\xc3\xb6rg \xe2\x98\x83", "letters of all kinds");

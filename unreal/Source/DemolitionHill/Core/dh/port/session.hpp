@@ -30,6 +30,11 @@ constexpr Address address_of(std::uint32_t ip, std::uint16_t port) { return stat
 Address read_address(const std::string& text);
 std::string write_address(Address address);  // the port only if it isn't kNetPort
 
+// The code of a game on the internet (unreal/Link): ten letters and digits,
+// with or without the dash, in capitals or not. Empty if that's no code.
+std::string read_code(const std::string& text);
+std::string write_code(const std::string& code);  // BCDFG-23456
+
 // No control characters, no broken UTF-8, not too long, never empty.
 std::string clean_name(const std::string& raw);
 
@@ -203,6 +208,8 @@ public:
     std::vector<Bytes> take_news();
 
     void leave();
+    // There's no way to the host any more.
+    void lose(const std::string& why) { end(why); }
 
 private:
     void hear(const Bytes& message);

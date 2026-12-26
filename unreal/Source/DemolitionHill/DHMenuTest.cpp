@@ -83,7 +83,7 @@ namespace
 		TEXT("wait 8"), TEXT("is menu 1"), TEXT("is game 2"),
 		// hosting, with nobody else there
 		TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is row 0"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"),
-		TEXT("type Wes D"), TEXT("is name Wes D"), TEXT("is row 0"), TEXT("key Down"), TEXT("key Down"), TEXT("type 12.34x"), TEXT("is address 12.34"), TEXT("shot 19-together"),
+		TEXT("type Wes D"), TEXT("is name Wes D"), TEXT("is row 0"), TEXT("key Down"), TEXT("key Down"), TEXT("type 12./34"), TEXT("is address 12.34"), TEXT("shot 19-together"),
 		TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is online 0"), TEXT("wait 0.3"), TEXT("shot 20-no-address"), TEXT("type .1.1"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("is online 1"), TEXT("wait 0.3"), TEXT("shot 21-joining"),
 		TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is online 0"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("wait 0.5"), TEXT("is people 1"), TEXT("shot 22-lobby"),
 		TEXT("key Down"), TEXT("key Right"), TEXT("is car 3"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 5"), TEXT("is tyres 5"), TEXT("key Left"), TEXT("is tyres 4"), TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is page LOBBY"), TEXT("is people 1"), TEXT("is paving 0"), TEXT("is row 6"),
@@ -130,6 +130,13 @@ namespace
 		TEXT("until menu 1"), TEXT("until page LOBBY"), TEXT("is in 1"), TEXT("wait 1"), TEXT("is playing 0"), TEXT("shot 6-back"),
 		TEXT("until online 0"), TEXT("wait 0.5"), TEXT("is page TOGETHER"), TEXT("shot 7-host-left"),
 	};
+	// Codes: no such thing, nobody there, given up, and one of our own. Needs the internet, and -code=.
+	const TCHAR* const CodeScript[] = {
+		TEXT("wait 7"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 2"), TEXT("type bcdfg-2345"), TEXT("is address BCDFG-2345"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is online 0"), TEXT("wait 0.3"), TEXT("shot 1-no-code"),
+		TEXT("type 7"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("is online 1"), TEXT("wait 2"), TEXT("shot 2-looking"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is online 0"), TEXT("wait 2"), TEXT("is page TOGETHER"),
+		TEXT("key Down"), TEXT("key Down"), TEXT("is row 2"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("until page TOGETHER"), TEXT("is online 0"), TEXT("is row 2"), TEXT("wait 0.3"), TEXT("shot 3-nobody"),
+		TEXT("key Up"), TEXT("is row 1"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("is people 1"), TEXT("until coded 1"), TEXT("wait 0.3"), TEXT("shot 4-lobby"), TEXT("key Down"), TEXT("is row 1"), TEXT("key Up"), TEXT("key Up"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is online 0"), TEXT("wait 0.3"), TEXT("shot 5-left"),
+	};
 	// Everybody's portrait.
 	const TCHAR* const PeopleScript[] = {
 		TEXT("wait 7"), TEXT("is page DEMO HILL"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 5"), TEXT("wait 3"),
@@ -159,7 +166,7 @@ namespace
 	{
 		FString Which;
 		FParse::Value(FCommandLine::Get(), TEXT("-menutest="), Which);
-		return Which == TEXT("host") ? TArrayView<const TCHAR* const>(HostScript) : Which == TEXT("guest") ? TArrayView<const TCHAR* const>(GuestScript) : Which == TEXT("career") ? TArrayView<const TCHAR* const>(CareerScript) : Which == TEXT("people") ? TArrayView<const TCHAR* const>(PeopleScript) : TArrayView<const TCHAR* const>(Script);
+		return Which == TEXT("host") ? TArrayView<const TCHAR* const>(HostScript) : Which == TEXT("guest") ? TArrayView<const TCHAR* const>(GuestScript) : Which == TEXT("code") ? TArrayView<const TCHAR* const>(CodeScript) : Which == TEXT("career") ? TArrayView<const TCHAR* const>(CareerScript) : Which == TEXT("people") ? TArrayView<const TCHAR* const>(PeopleScript) : TArrayView<const TCHAR* const>(Script);
 	}
 	FKey Held;
 	double Until = 0.0;
@@ -201,6 +208,7 @@ FString ADHGameMode::TestValue(const FString& Of) const
 	const int32 Value = Of == TEXT("row") ? (Menu ? Menu->Row() : -1)
 		: Of == TEXT("menu") ? Session->bInMenu
 		: Of == TEXT("online") ? Net().Online()
+		: Of == TEXT("coded") ? Net().LinkState() == FDHLink::EState::Ready
 		: Of == TEXT("people") ? (Net().Hosting() ? int32(Net().Hosting()->players().size()) : 0)
 		: Of == TEXT("found") ? Net().Found().Num()
 		: Of == TEXT("in") ? Net().Visiting() && Net().Visiting()->in()

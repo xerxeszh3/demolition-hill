@@ -232,8 +232,9 @@ FString DHControls::Summary()
 {
 	const auto All = [](bool bPad) {
 		const auto Key = [bPad](EDHAction What) { return Name(bPad ? Bound(What).Pad : Bound(What).Key); };
+		const FString Right = Key(EDHAction::Right);
 		return FString::Printf(TEXT("%s throttle, %s brake, %s and %s to steer, %s handbrake, %s and %s to shift, %s back on the track, %s for a break."),
-			*Key(EDHAction::Throttle), *Key(EDHAction::Brake), *Key(EDHAction::Left), *Key(EDHAction::Right).ToLower(), *Key(EDHAction::Handbrake),
+			*Key(EDHAction::Throttle), *Key(EDHAction::Brake), *Key(EDHAction::Left), Right.Len() > 1 ? *Right.ToLower() : *Right, *Key(EDHAction::Handbrake),
 			*Key(EDHAction::ShiftUp), *Key(EDHAction::ShiftDown), *Key(EDHAction::Reset), bPad ? TEXT("Back") : TEXT("Esc"));
 	};
 	return All(false) + TEXT("\nGamepad: ") + All(true);

@@ -95,6 +95,7 @@ FDHNet::~FDHNet()
 {
 	Leave();
 	Close();
+	FDHLink::FinishClosing();
 }
 
 bool FDHNet::Open(uint16 Port)
@@ -136,7 +137,42 @@ bool FDHNet::StartHosting(const FString& Name, const dh::port::Look& Look)
 		return false;
 	}
 	Host = std::make_unique<dh::port::HostSession>(TCHAR_TO_UTF8(*Name), Look);
+	FString Given;
+	FParse::Value(FCommandLine::Get(), TEXT("-code="), Given);
+	const std::string Known = dh::port::read_code(TCHAR_TO_UTF8(*Given));
+	if (!bLocal || !Known.empty())
+	{
+		const FString New = Known.empty() ? FDHLink::NewCode() : FString(Known.c_str());
+		Link = FDHLink::Host(New, dh::port::kNetPort);
+		ItsCode = Link ? FString(dh::port::write_code(TCHAR_TO_UTF8(*New)).c_str()) : FString();
+	}
 	return true;
+}
+
+bool FDHNet::JoinByCode(const FString& Code, const FString& Name, const dh::port::Look& Look)
+{
+	Leave();
+	Link = FDHLink::Join(Code);
+	if (!Link)
+	{
+		Trouble = TEXT("This copy of the game can't join by code. Ask the host for an address.");
+		return false;
+	}
+	ItsCode = dh::port::write_code(TCHAR_TO_UTF8(*Code)).c_str();
+	MyName = Name;
+	MyLook = Look;
+	return true;
+}
+
+FString FDHNet::Why() const
+{
+	if (!Guest)
+	{
+		return Trouble;
+	}
+	const FString Said = UTF8_TO_TCHAR(Guest->why().c_str());
+	// It would name a port on this PC.
+	return Link && Said.StartsWith(TEXT("No answer from")) ? FString::Printf(TEXT("The game with the code %s doesn't answer."), *ItsCode) : Said;
 }
 
 bool FDHNet::Join(Address To, const FString& Name, const dh::port::Look& Look)
@@ -163,6 +199,9 @@ void FDHNet::Leave()
 	Flush();
 	Host.reset();
 	Guest.reset();
+	Link.Reset();
+	ItsCode.Reset();
+	bWasIn = false;
 	Round.reset();
 	Close();
 }
@@ -260,6 +299,24 @@ void FDHNet::Tick()
 			Take(Each, Now);
 		}
 	}
+	if (Searching())
+	{
+		const FDHLink::EState State = Link->State();
+		if (State == FDHLink::EState::Ready)
+		{
+			if (Open(0))
+			{
+				Guest = std::make_unique<dh::port::GuestSession>(dh::port::address_of(Loopback, Link->Port()), TCHAR_TO_UTF8(*MyName), MyLook, Now);
+			}
+		}
+		else if (State != FDHLink::EState::Starting)
+		{
+			const FString Which = ItsCode;
+			Leave();
+			Trouble = State == FDHLink::EState::Nobody ? FString::Printf(TEXT("Nobody's hosting a game with the code %s. Every lobby has a new one: ask for the latest."), *Which)
+				: State == FDHLink::EState::Lost ? FString(TEXT("The way to the host broke off. Try again.")) : FString(TEXT("Can't reach the internet to look for that code."));
+		}
+	}
 	if (Host)
 	{
 		Host->update(Now);
@@ -267,6 +324,12 @@ void FDHNet::Tick()
 	if (Guest)
 	{
 		Guest->update(Now);
+		bWasIn |= Guest->in();
+		// What the host said last has been read by now.
+		if (Link && Link->State() == FDHLink::EState::Lost && !Guest->over())
+		{
+			Guest->lose("The connection to the host is gone.");
+		}
 	}
 	Flush();
 	Games.RemoveAll([Now](const FFound& Each) { return Now - Each.Seen > ForgetAfter; });

@@ -18,6 +18,7 @@ constexpr double kSilence = 25.0;       // s; a slow PC says nothing while it lo
 constexpr double kAnswerWithin = 6.0;   // s for the newly welcome to say something
 constexpr std::size_t kMostStrangers = 32;
 constexpr std::size_t kMostNameBytes = 40;
+constexpr std::size_t kCodeLetters = 10;
 constexpr std::size_t kMostHeldInputs = 256;
 
 enum Kind : std::uint8_t { kWho = 1, kHere, kHello, kWelcome, kRefused, kTalk, kBye };
@@ -117,6 +118,27 @@ std::string write_address(Address address) {
     const auto port = static_cast<std::uint16_t>(address);
     std::string text = std::to_string(ip >> 24) + "." + std::to_string(ip >> 16 & 255) + "." + std::to_string(ip >> 8 & 255) + "." + std::to_string(ip & 255);
     return port == kNetPort ? text : text + ":" + std::to_string(port);
+}
+
+std::string read_code(const std::string& text) {
+    // No vowels, and nothing that's easily misread.
+    static const std::string letters = "23456789BCDFGHJKMNPQRSTVWXYZ";
+    std::string code;
+    for (char each : text) {
+        if (each == ' ' || each == '-') {
+            continue;
+        }
+        each = each >= 'a' && each <= 'z' ? static_cast<char>(each - 'a' + 'A') : each;
+        if (code.size() == kCodeLetters || letters.find(each) == std::string::npos) {
+            return {};
+        }
+        code += each;
+    }
+    return code.size() == kCodeLetters ? code : std::string();
+}
+
+std::string write_code(const std::string& code) {
+    return code.size() == kCodeLetters ? code.substr(0, 5) + "-" + code.substr(5) : code;
 }
 
 std::string clean_name(const std::string& raw) {

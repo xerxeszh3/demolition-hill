@@ -58,9 +58,18 @@ fit the best set for the track and weather; in a career it's the more of them th
 
 ## Playing together
 
-*Play together* in the menu: one of you hosts, the others join, up to 16 cars with the bots. The lobby shows the
-host's addresses. Games on the same network appear by themselves; over the internet, share a VPN such as Tailscale
-or forward UDP port 27015 to the host, and type the address. Everybody needs the same version.
+*Play together* in the menu: one of you hosts, the others join, up to 16 cars with the bots. The host's
+lobby shows a code such as `BCDFG-23456`: type it, or copy and paste it, and you're in, wherever you are, without a VPN, an open
+port or an account. Games on the same network appear by themselves, and the host's addresses still work on one network or VPN.
+Everybody needs the same version.
+
+The code is the key: both sides work out the host's address and the encryption from it, so there's no list of games
+anywhere, and every lobby has a new one. Whoever has it can join. A small library (`Link/`, in Rust, on
+[iroh](https://github.com/n0-computer/iroh)) then finds a way straight through both routers, or goes by a relay if there's none;
+your ping says so. To find each other, and for the relay, it uses n0's free public servers. They see both internet
+addresses and how much is sent, not what, and nobody promises that they're always up. Hosting asks them for a code at once; without
+internet you host all the same, by address. The library and the idea are Jim Smith's
+([Demolition Hill](https://github.com/benzmac16v/demolition-hill), GPL-3.0-or-later); codes of his game don't work in this one.
 
 The round runs on the host's PC. Guests send what they do with the wheel and pedals and get everybody's place 30 times
 a second; their own car drives at once and is put right gently (`Core/src/snapshot.cpp`). Damage, holds, laps and
@@ -102,9 +111,11 @@ processor core each; the others run on the Godot game's lighter synthesiser and 
 
 ## Building and running
 
-Needs Unreal 5.9 and Visual Studio's C++ build tools. With `UE` standing for the engine's folder:
+Needs Unreal 5.9 and Visual Studio's C++ build tools, and [Rust](https://rustup.rs) 1.91 or later for joining by code, which the game does
+without if it isn't built. With `UE` standing for the engine's folder, and in `unreal\Link` for the first line:
 
 ```bat
+cargo build --release --locked --target-dir ..\..\build\link
 UE\Engine\Build\BatchFiles\Build.bat DemolitionHillEditor Win64 Development -Project=C:\full\path\unreal\DemolitionHill.uproject
 UE\Engine\Binaries\Win64\UnrealEditor-Cmd.exe C:\full\path\unreal\DemolitionHill.uproject -run=pythonscript -script=C:\full\path\unreal\Scripts\import_art.py -unattended -nosplash -AllowCommandletRendering
 UE\Engine\Binaries\Win64\UnrealEditor.exe C:\full\path\unreal\DemolitionHill.uproject -game -windowed -resx=1920 -resy=1080
@@ -172,7 +183,8 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-player=X` | Your name |
 | `-host` | Straight to the lobby of a game of your own. With `-test` it starts by itself |
 | `-seats=N` | With `-host -test`: once N are there (2 without it) |
-| `-join=ADDRESS` | Joins that game. With `-test` it drives itself and reports how well it kept up |
+| `-code=CODE` | With `-host`: this code, not a new one; in tests there's none without it |
+| `-join=ADDRESS`, `-join=CODE` | Joins that game. With `-test` it drives itself and reports how well it kept up |
 | `-netlag=MS`, `-netjitter=MS`, `-netloss=PERCENT` | A bad line, each way |
 | `-netlocal` | Nobody outside this PC can join; so it is in tests |
 | `-menutest=host`, `-menutest=guest` | Started together: find, join and leave each other through the menus |
@@ -180,6 +192,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-league=0..4` | With `-career`: in which league (the backyard without it) |
 | `-leave` | With `-career`: closes the game in the middle of the event |
 | `-menutest=career` | Only the career part of `-menutest` |
+| `-menutest=code -code=CODE` | Codes that are none, that nobody hosts, and one's own. Needs the internet |
 | `-menutest=people` | Takes a picture of every driver, and of the tallest hat in every car |
 
 ## Checking it against the Godot game

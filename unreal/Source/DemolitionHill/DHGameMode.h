@@ -128,6 +128,7 @@ private:
 	void StartTogether();
 	void BackToLobby();
 	void LeaveTogether();
+	double CopiedAt = -10.0;  // s, the code
 	void SetUpOnline();
 	void RunOnline();
 	void RunHost();

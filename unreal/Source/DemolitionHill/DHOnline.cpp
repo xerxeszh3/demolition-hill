@@ -143,11 +143,21 @@ void ADHGameMode::SetUpOnline()
 void ADHGameMode::RunOnline()
 {
 	Net().Tick();
+	if (TestLaps > 0 && Session->bInMenu && !Net().Online() && !Net().Trouble.IsEmpty())
+	{
+		Finish(TEXT("FAILED: ") + Net().Trouble + TEXT("\n"));
+		return;
+	}
 	if (dh::port::GuestSession* Guest = Net().Visiting())
 	{
+		if (Guest->in() && !Net().Code().IsEmpty() && !Session->Choices.Address.IsEmpty())
+		{
+			Session->Choices.Address.Reset();  // the next lobby has another code
+			Session->Remember();
+		}
 		if (Guest->over())
 		{
-			Net().Trouble = Guest->why().c_str();
+			Net().Trouble = Net().Why();
 			if (TestLaps > 0)
 			{
 				FinishGuestTest();
@@ -441,7 +451,7 @@ FString ADHGameMode::Line() const
 		return FString();
 	}
 	const double Silent = FPlatformTime::Seconds() - HeardAt;
-	return Silent > Quiet ? FString::Printf(TEXT("Nothing from the host for %.0f s"), Silent) : FString::Printf(TEXT("%.0f ms"), Trip.seconds() * 1000.0);
+	return Silent > Quiet ? FString::Printf(TEXT("Nothing from the host for %.0f s"), Silent) : FString::Printf(TEXT("%.0f ms%s"), Trip.seconds() * 1000.0, Net().Relayed() ? TEXT(", by relay") : TEXT(""));
 }
 
 FString ADHGameMode::Score() const
@@ -533,6 +543,10 @@ void ADHGameMode::FinishGuestTest()
 {
 	const FDHField::FAim Aim = Field->Aim();
 	FString Report = FString::Printf(TEXT("the host left after %.1f s: %s\n"), Elapsed, *Net().Trouble) + Rounds;
+	if (!Net().Code().IsEmpty())
+	{
+		Report += FString::Printf(TEXT("joined by the code %s, %s\n"), *Net().Code(), Net().Relayed() ? TEXT("by relay") : TEXT("straight to the host"));
+	}
 	Report += FString::Printf(TEXT("%d snapshots, %.0f ms there and back\n"), Shots, Trip.seconds() * 1000.0);
 	const auto When = [this](double Tick) { return (Tick - TestGo) / FDHField::StepsPerSecond; };
 	Report += FString::Printf(TEXT("own car off by %.3f m, at worst %.2f (%.1f s after the start), over %d; lifted %.2f m; jumped %d times; rode for %d frames\n"), Aim.Own.mean(), Aim.Own.worst, When(Aim.Own.worst_at), Aim.Own.count, Aim.Lifted, Aim.Jumps, RidingFrames);

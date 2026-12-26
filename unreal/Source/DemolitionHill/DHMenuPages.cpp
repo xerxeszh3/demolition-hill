@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Kismet/GameplayStatics.h"
 #include "UnrealEngine.h"
 
@@ -21,6 +22,7 @@ namespace
 {
 	constexpr double ReloadAfter = 0.7;  // s, so going past a track doesn't load it
 	constexpr const TCHAR* DriverRow = TEXT("Driver");
+	constexpr int32 CodeRow = 2;  // of the page for playing together
 	constexpr const TCHAR* AboutSettings = TEXT("Sound, picture and controls.");
 
 	int32 Around(int32 Value, int32 By, int32 Count)
@@ -75,6 +77,8 @@ namespace
 		TEXT("Its rules, prices and leagues follow the career mode of Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
 		TEXT("#Tyres"),
 		TEXT("What each set does on each kind of ground, and its tread, follow Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
+		TEXT("#Joining by code"),
+		TEXT("Follows Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill. It runs on iroh by n0, inc. (MIT or Apache 2.0) and its public servers - iroh.computer"),
 		TEXT("#Engines"),
 		TEXT("Close up they run on a gas simulation adapted from Firing Order, copyright 2026 Meenic, MIT License - github.com/Meenic/firing-order"),
 		TEXT("#Sounds"),
@@ -232,9 +236,15 @@ FDHMenuPage ADHGameMode::TogetherPage()
 		Session->Choices.Clamp();
 		Session->Remember();
 		const dh::port::Address To = dh::port::read_address(TCHAR_TO_UTF8(*Where));
-		if (To == 0)
+		const std::string Code = dh::port::read_code(TCHAR_TO_UTF8(*Where));
+		if (!Code.empty())
 		{
-			Net().Trouble = TEXT("That's not an address. It should look like 192.168.1.20");
+			const bool bLooking = Net().JoinByCode(Code.c_str(), Session->Choices.Name, MyLook());
+			Menu->Show(bLooking ? LobbyPage() : TogetherPage(), bLooking ? 0 : Menu->Row());
+		}
+		else if (To == 0)
+		{
+			Net().Trouble = TEXT("Neither a code, like BCDFG-23456, nor an address, like 192.168.1.20");
 			Menu->Show(TogetherPage(), Menu->Row());
 		}
 		else if (Net().Join(To, Session->Choices.Name, MyLook()))
@@ -243,7 +253,7 @@ FDHMenuPage ADHGameMode::TogetherPage()
 		}
 	};
 	Page.Rows.Add(Typing(TEXT("Your name"), TEXT("What the others see above your car."), [&It] { return It.Name; }, [&It](const FString& New) { It.Name = New.Left(dh::port::kMostNameLetters); }));
-	Page.Rows.Add(Action(TEXT("Host a game"), TEXT("The round runs on your PC. Windows may ask whether others may reach the game: say yes for the kind of network you're on."), [this] {
+	Page.Rows.Add(Action(TEXT("Host a game"), TEXT("The round runs on your PC. Your friends join with the code you get, from anywhere: free public servers help them find you and see both your internet addresses, but not what's sent. Windows may ask whether others may reach the game: say yes for the kind of network you're on."), [this] {
 		Net().Trouble.Reset();
 		Session->Choices.Clamp();
 		Session->Remember();
@@ -257,18 +267,19 @@ FDHMenuPage ADHGameMode::TogetherPage()
 			Menu->Show(TogetherPage(), Menu->Row());
 		}
 	}));
-	Page.Rows.Add(Typing(TEXT("Address"), TEXT("The host's, which its lobby shows. Ctrl+V pastes it."), [&It] { return It.Address; }, [&It](const FString& New) {
+	Page.Rows.Add(Typing(TEXT("Code or address"), TEXT("The host's lobby shows them. The code works from anywhere, an address on the same network or VPN. Ctrl+V pastes it."), [&It] { return It.Address; }, [&It](const FString& New) {
 		It.Address.Reset();
 		for (const TCHAR Letter : New.Left(21))
 		{
-			if (FChar::IsDigit(Letter) || Letter == TEXT('.') || Letter == TEXT(':'))
+			if (FChar::IsDigit(Letter) || (Letter < 128 && FChar::IsAlpha(Letter)) || Letter == TEXT('.') || Letter == TEXT(':') || Letter == TEXT('-'))
 			{
-				It.Address += Letter;
+				It.Address += FChar::ToUpper(Letter);
 			}
 		}
 	}));
+	Page.Rows.Last().bPasteOver = true;
 	Page.Rows.Last().Go = [this, Join] { Join(Session->Choices.Address); };
-	Page.Rows.Add(Action(TEXT("Join"), TEXT("Goes to that address."), Page.Rows.Last().Go));
+	Page.Rows.Add(Action(TEXT("Join"), TEXT("Goes to that game."), Page.Rows.Last().Go));
 	for (const FDHNet::FFound& Each : Net().Found())
 	{
 		const dh::port::Found& Game = Each.Game;
@@ -295,9 +306,15 @@ FDHMenuPage ADHGameMode::LobbyPage()
 	const dh::port::HostSession* Host = Net().Hosting();
 	const dh::port::GuestSession* Guest = Net().Visiting();
 	Page.Back = [this] { LeaveTogether(); };
+	if (Net().Searching())
+	{
+		Page.Under = FString::Printf(TEXT("Looking for %s... It can take half a minute."), *Net().Code());
+		Page.Rows.Add(Action(TEXT("Give up"), FString(), Page.Back));
+		return Page;
+	}
 	if (Guest && !Guest->in())
 	{
-		Page.Under = FString(TEXT("Joining ")) + dh::port::write_address(Guest->host()).c_str() + TEXT("...");
+		Page.Under = FString::Printf(TEXT("Joining %s..."), Net().Code().IsEmpty() ? *FString(dh::port::write_address(Guest->host()).c_str()) : *Net().Code());
 		Page.Rows.Add(Action(TEXT("Give up"), FString(), Page.Back));
 		return Page;
 	}
@@ -315,10 +332,22 @@ FDHMenuPage ADHGameMode::LobbyPage()
 	}
 	if (Host)
 	{
-		Page.Text.Add(TEXT("#Your friends join at"));
+		Page.Text.Add(Net().Code().IsEmpty() ? TEXT("#Your friends join at") : TEXT("#Friends on your network or VPN also join at"));
 		const TArray<FString> Addresses = Net().Addresses();
 		Page.Text.Add(Addresses.IsEmpty() ? FString(TEXT("This PC isn't on a network")) : FString::Join(Addresses, TEXT("   or   ")));
 		Page.Rows.Add(Action(TEXT("Start"), DHControls::Summary(), [this] { StartTogether(); }));
+		if (!Net().Code().IsEmpty())
+		{
+			FDHMenuRow Row = Action(TEXT("Code"), TEXT("Your friends type it under Play together, wherever they are. Enter copies it. It's good for this lobby only, and whoever has it can join."), [this] {
+				FPlatformApplicationMisc::ClipboardCopy(*Net().Code());
+				CopiedAt = FPlatformTime::Seconds();
+			});
+			Row.Value = [this] {
+				const FDHLink::EState State = Net().LinkState();
+				return FPlatformTime::Seconds() - CopiedAt < 1.5 ? FString(TEXT("Copied")) : State == FDHLink::EState::Ready ? Net().Code() : State == FDHLink::EState::Starting ? FString(TEXT("Getting one...")) : FString(TEXT("No internet"));
+			};
+			Page.Rows.Add(Row);
+		}
 	}
 	else
 	{
@@ -377,7 +406,8 @@ void ADHGameMode::RunLobby()
 	{
 		// Games found come and go above the last row.
 		const bool bOnLast = bTogether && Menu->Row() == RowsShown - 1;
-		const int32 Row = bOnLast ? Page.Rows.Num() - 1 : Menu->Row();
+		// A code that led nowhere is there to be put right.
+		const int32 Row = bLobby && Page.Title == TEXT("TOGETHER") ? CodeRow : bOnLast ? Page.Rows.Num() - 1 : Menu->Row();
 		LobbyShown = Now;
 		RowsShown = bTogether ? Page.Rows.Num() : 0;
 		Menu->Show(Page, Row);
@@ -540,6 +570,10 @@ FDHMenuPage ADHGameMode::PausePage()
 	if (Online())
 	{
 		Page.Under = TEXT("The others don't stop for this");
+		if (!IsGuest() && Net().LinkState() == FDHLink::EState::Ready)
+		{
+			Page.Under += TEXT(". The code: ") + Net().Code();
+		}
 		if (!IsGuest())
 		{
 			Page.Rows.Add(Action(TEXT("Start over"), TEXT("Everybody back on the grid, all cars repaired, and whoever's waiting in the lobby joins in."), [this] {
