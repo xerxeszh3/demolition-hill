@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "DHFair.h"
 
+#include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Math/RandomStream.h"
 #include "ProceduralMeshComponent.h"
@@ -13,6 +15,7 @@
 #include "dh/port/chassis.hpp"
 
 #include "DHConvert.h"
+#include "DHSettings.h"
 #include "DHTrack.h"
 #include "DemolitionHill.h"
 
@@ -27,6 +30,8 @@ namespace
 	constexpr int32 TowerCount = 8;
 	constexpr double ArenaTowers[] = {0.12, 0.5, 0.88};  // of the way round each of its turns: the stands fill its sides
 	constexpr double TowerHeight = 18.2;
+	constexpr int32 DeckShadows = 2;  // towers that cast them on a Steam Deck
+	constexpr double ShadowsAhead = 2000.0;  // cm in front of the camera, where one looks
 	constexpr float TowerCandelas = 3500.0f;  // each; any more and nobody needs headlights
 	constexpr double FenceHeight = 2.8;
 	constexpr double FencePostSpacing = 3.0;
@@ -91,6 +96,7 @@ ADHFair::ADHFair()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	RootComponent->SetMobility(EComponentMobility::Static);
 	BigWheel = CreateDefaultSubobject<USceneComponent>(TEXT("BigWheel"));
 	BigWheel->SetupAttachment(RootComponent);
 }
@@ -100,6 +106,30 @@ void ADHFair::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	// About its axle, which points along the straights (ahead).
 	BigWheel->AddLocalRotation(FQuat(FVector::ForwardVector, WheelSpin * DeltaSeconds));
+	PickIn -= DeltaSeconds;
+	if (UDHUserSettings::OnDeck() && PickIn <= 0.0)
+	{
+		PickIn = 0.25;
+		PickShadows();
+	}
+}
+
+void ADHFair::PickShadows()
+{
+	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	if (!Camera)
+	{
+		return;
+	}
+	const FVector From = Camera->GetCameraLocation() + Camera->GetCameraRotation().Vector() * ShadowsAhead;
+	// Whoever has them keeps them a little longer, or two would take turns.
+	const auto Far = [&From](const USpotLightComponent& Light) { return FVector::Dist2D(Light.GetComponentLocation(), From) - (Light.CastShadows ? 500.0 : 0.0); };
+	TArray<USpotLightComponent*> Order(ObjectPtrDecay(Towers));
+	Order.Sort([&Far](const USpotLightComponent& A, const USpotLightComponent& B) { return Far(A) < Far(B); });
+	for (int32 i = 0; i < Order.Num(); ++i)
+	{
+		Order[i]->SetCastShadows(i < DeckShadows);  // does nothing if it's so already
+	}
 }
 
 void ADHFair::Build(const ADHTrack* Track, float Lamps)
@@ -140,6 +170,8 @@ void ADHFair::Commit(FBatch& Batch, const TCHAR* Shape, const TCHAR* Material, U
 	Copies->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Copies->SetCastShadow(bShadow);
 	Copies->SetNumCustomDataFloats(LookFloats);
+	// What stays put is drawn into the shadows once.
+	Copies->SetMobility(Parent == BigWheel ? EComponentMobility::Movable : EComponentMobility::Static);
 	Copies->SetupAttachment(Parent);
 	Copies->RegisterComponent();
 	if (bSmall)
@@ -207,6 +239,7 @@ void ADHFair::BuildTowers()
 		{
 			Light->SetSourceRadius(60.0f);
 			Light->SetVolumetricScatteringIntensity(1.6f);
+			Towers.Add(Light);
 		}
 	}
 }
@@ -539,6 +572,7 @@ void ADHFair::BuildParking()
 		UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(this);
 		Component->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Art/Cars/%s.%s"), Name, Name)));
 		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component->SetMobility(EComponentMobility::Static);
 		Component->SetupAttachment(RootComponent);
 		Component->RegisterComponent();
 		Component->AddInstances(Places, false);
@@ -605,6 +639,7 @@ void ADHFair::BuildTyresAndBales()
 		Pile->SetMaterial(Slot, Art(TEXT("M_CarTyre")));
 	}
 	Pile->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Pile->SetMobility(EComponentMobility::Static);
 	Pile->SetupAttachment(RootComponent);
 	Pile->RegisterComponent();
 	Pile->AddInstances(Tyres, false);

@@ -27,6 +27,7 @@ public:
 private:
 	/** Pixels to one of a screen 1080 high. */
 	float Unit() const;
+	float RowsTo(float Top, int32 Count) const;
 	/** Across the middle, Down of the way down the screen. */
 	void Announce(const FString& Text, const FLinearColor& Color, float Down, float Scale);
 	/** The rev counter, and beside it what there's to say about the gears. */

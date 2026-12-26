@@ -56,6 +56,29 @@ fit the best set for the track and weather; in a career it's the more of them th
 `Core/src/tyres.cpp`; the figures and the treads follow Jim Smith's
 [Demolition Hill](https://github.com/benzmac16v/demolition-hill) (GPL-3.0-or-later).
 
+## On a Steam Deck, or without Unreal
+
+```bat
+unreal\Scripts\package.bat "C:\path\to\UE_5.9"
+```
+
+makes a folder of about 700 MB, `build\package\Windows`, that runs by itself on any PC with Windows and DirectX 12, and on a Steam Deck through
+Proton. The first time takes a while, later ones a few minutes. On the Deck:
+
+1. Hold the power button, *Switch to Desktop*, and copy the whole `Windows` folder over: from a USB stick or an SD card, or over the network.
+2. In Steam there: *Games*, *Add a Non-Steam Game*, *Browse*, and pick `DemolitionHill.exe` in that folder.
+3. Its *Properties*, *Compatibility*: tick *Force the use of a specific Steam Play compatibility tool* and take the latest Proton.
+4. Back to Gaming Mode; it's in the library under *Non-Steam*. The first start takes longer.
+
+Steam tells the game that it's on a Deck, and the first time it sets itself up for one: the *Low* quality, 60 frames a second at most, and a
+picture that gets a little softer rather than slower when there's much going on (*Resolution* on *Automatic*, 60 to 100% each way; any other choice
+stays put). Whatever the quality there's no ray tracing, no Lumen by hardware and no Nanite, and at night only the two nearest light towers throw shadows. Names and
+codes are typed with the buttons: A on the row brings up the letters; a finger on the screen works as well. All of it's in the settings to change. Your career and
+settings are in Proton's folder for the game, so they stay when you copy a newer version over the old one at the same place.
+
+So far this has only run on a PC that pretended to be a Deck. If you try it on one, the *Performance Overlay* (the button with the three dots) shows the
+frame rate.
+
 ## Playing together
 
 *Play together* in the menu: one of you hosts, the others join, up to 16 cars with the bots. The host's
@@ -193,6 +216,9 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-leave` | With `-career`: closes the game in the middle of the event |
 | `-menutest=career` | Only the career part of `-menutest` |
 | `-menutest=code -code=CODE` | Codes that are none, that nobody hosts, and one's own. Needs the internet |
+| `-steamdeck` | Pretends to be on a Steam Deck: its settings, its buttons' names, larger writing |
+| `-quality=0..3` | In a test: the quality, low to best |
+| `-menutest=deck -steamdeck` | The menus by gamepad alone, letters and all |
 | `-menutest=people` | Takes a picture of every driver, and of the tallest hat in every car |
 
 ## Checking it against the Godot game

@@ -18,7 +18,7 @@ struct FDHMenuRow
 	TFunction<void(int32)> Step;  // one to the left (-1) or right (+1)
 	TFunction<double()> Level;    // 0..1, for a slider...
 	TFunction<void(double)> SetLevel;
-	bool bPasteOver = false;  // what's pasted takes the place of what's there
+	bool bCode = false;  // it's all capitals, and what's pasted takes the place of what's there
 	TFunction<void(const FString&)> Type;  // or a row to type in; Value says what's there
 	TFunction<bool(const FKey&)> Catch;  // or a row that waits for a key once it's chosen; false if that one won't do
 	TFunction<void()> Go;         // Value goes with this as well
@@ -55,6 +55,8 @@ public:
 	FString RowName() const { return Page.Rows.IsValidIndex(Selected) ? Page.Rows[Selected].Name : FString(); }
 	/** Waiting for the key a row is to have. */
 	bool Listening() const { return ListensTill > 0.0; }
+	/** Letters to choose from are up, for whoever has no keys. */
+	bool Spelling() const { return bSpelling; }
 	const FString& Title() const { return Page.Title; }
 	/** Somewhere on a row, on the desktop: 0 is its left end, 1 its right. For tests. */
 	FVector2D Spot(int32 Row, double Share) const;
@@ -72,10 +74,20 @@ private:
 	void Step(int32 Row, int32 By);
 	void Activate(int32 Row);
 	void Read(float By);
+	void Spell(bool bOn);
+	/** One of the letters, or what's below them. */
+	void Press(int32 Cell);
+	bool SpellKey(const FKey& Key);
+	/** Capitals at the start of a word. */
+	void Capitals();
+	TSharedRef<SWidget> Letters();
 
 	FDHMenuPage Page;
 	int32 Selected = 0;
 	double ListensTill = 0.0;  // s
+	bool bSpelling = false;
+	bool bCapital = true;
+	int32 Cell = 0;
 	TSharedPtr<SVerticalBox> Lines;
 	TSharedPtr<SScrollBox> Reading;
 	TSharedPtr<STextBlock> Heading;

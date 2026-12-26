@@ -19,7 +19,9 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "DynamicRHI.h"
 #include "Misc/CommandLine.h"
+#include "RenderTimer.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Misc/FileHelper.h"
@@ -515,6 +517,11 @@ void ADHGameMode::Tick(float DeltaSeconds)
 		if (Elapsed > SettleTime && GFrameCounter > PictureFrame + 5)
 		{
 			FrameTimes.Add(DeltaSeconds * 1000.0f);
+			const uint32 Parts[] = {GGameThreadTime, GRenderThreadTime, GRHIThreadTime, RHIGetGPUFrameCycles()};
+			for (int32 i = 0; i < UE_ARRAY_COUNT(Parts); ++i)
+			{
+				PartTimes[i].Add(FPlatformTime::ToMilliseconds(Parts[i]));
+			}
 			if (DeltaSeconds > 0.018f)
 			{
 				SlowFrames.Emplace(DeltaSeconds * 1000.0f, Elapsed);
@@ -773,6 +780,15 @@ void ADHGameMode::Finish(FString Report)
 	FrameTimes.Sort();
 	const auto Percentile = [this](double Share) { return FrameTimes.IsEmpty() ? 0.0 : double(FrameTimes[int32((FrameTimes.Num() - 1) * Share)]); };
 	Report = FString::Printf(TEXT("frame ms median %.2f, 99th %.2f, worst %.2f over %d frames\n"), Percentile(0.5), Percentile(0.99), Percentile(1.0), FrameTimes.Num()) + Report;
+	const TCHAR* const PartNames[] = {TEXT("game"), TEXT("drawing"), TEXT("driver"), TEXT("graphics")};
+	Report += TEXT("of which, median and 99th:");
+	for (int32 i = 0; i < UE_ARRAY_COUNT(PartNames); ++i)
+	{
+		TArray<float>& Part = PartTimes[i];
+		Part.Sort();
+		Report += Part.IsEmpty() ? FString() : FString::Printf(TEXT(" %s %.2f %.2f"), PartNames[i], Part[(Part.Num() - 1) / 2], Part[(Part.Num() - 1) * 99 / 100]);
+	}
+	Report += TEXT("\n");
 	SlowFrames.Sort([](const TPair<float, double>& A, const TPair<float, double>& B) { return A.Key > B.Key; });
 	for (int32 i = 0; i < FMath::Min(SlowFrames.Num(), 6); ++i)
 	{

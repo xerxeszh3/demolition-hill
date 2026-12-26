@@ -137,6 +137,13 @@ namespace
 		TEXT("key Down"), TEXT("key Down"), TEXT("is row 2"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("until page TOGETHER"), TEXT("is online 0"), TEXT("is row 2"), TEXT("wait 0.3"), TEXT("shot 3-nobody"),
 		TEXT("key Up"), TEXT("is row 1"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("is people 1"), TEXT("until coded 1"), TEXT("wait 0.3"), TEXT("shot 4-lobby"), TEXT("key Down"), TEXT("is row 1"), TEXT("key Up"), TEXT("key Up"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is online 0"), TEXT("wait 0.3"), TEXT("shot 5-left"),
 	};
+	// Without a keyboard. With -steamdeck.
+	const TCHAR* const DeckScript[] = {
+		TEXT("wait 7"), TEXT("is quality 0"), TEXT("shot 1-main"), TEXT("key Gamepad_DPad_Down"), TEXT("key Gamepad_DPad_Down"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("is page TOGETHER"), TEXT("is row 0"), TEXT("is spelling 0"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("is spelling 1"), TEXT("wait 0.3"), TEXT("shot 2-letters"),
+		TEXT("key Gamepad_FaceButton_Left"), TEXT("key Gamepad_FaceButton_Left"), TEXT("is name Driv"), TEXT("key Gamepad_DPad_Down"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("is name Drivq"), TEXT("key Gamepad_DPad_Up"), TEXT("key Gamepad_DPad_Up"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("key Gamepad_LeftStick_Down"), TEXT("key Gamepad_DPad_Down"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("is name DrivqW"), TEXT("key Gamepad_FaceButton_Top"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("is name DrivqW W"), TEXT("key Gamepad_FaceButton_Right"), TEXT("is spelling 0"), TEXT("is row 0"), TEXT("is page TOGETHER"),
+		TEXT("key Gamepad_DPad_Down"), TEXT("key Gamepad_DPad_Down"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("is spelling 1"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("key Gamepad_DPad_Right"), TEXT("key Gamepad_DPad_Right"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("is address WR"), TEXT("wait 0.3"), TEXT("shot 3-code"), TEXT("key Gamepad_DPad_Up"), TEXT("key Gamepad_DPad_Up"), TEXT("key Gamepad_DPad_Right"), TEXT("key Gamepad_DPad_Right"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("is spelling 0"), TEXT("is page TOGETHER"), TEXT("is row 2"), TEXT("key Gamepad_FaceButton_Right"), TEXT("is page DEMO HILL"),
+		TEXT("key Gamepad_DPad_Up"), TEXT("key Gamepad_DPad_Up"), TEXT("key Gamepad_DPad_Up"), TEXT("wait 0.3"), TEXT("shot 4-low"),
+	};
 	// Everybody's portrait.
 	const TCHAR* const PeopleScript[] = {
 		TEXT("wait 7"), TEXT("is page DEMO HILL"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 5"), TEXT("wait 3"),
@@ -166,7 +173,7 @@ namespace
 	{
 		FString Which;
 		FParse::Value(FCommandLine::Get(), TEXT("-menutest="), Which);
-		return Which == TEXT("host") ? TArrayView<const TCHAR* const>(HostScript) : Which == TEXT("guest") ? TArrayView<const TCHAR* const>(GuestScript) : Which == TEXT("code") ? TArrayView<const TCHAR* const>(CodeScript) : Which == TEXT("career") ? TArrayView<const TCHAR* const>(CareerScript) : Which == TEXT("people") ? TArrayView<const TCHAR* const>(PeopleScript) : TArrayView<const TCHAR* const>(Script);
+		return Which == TEXT("host") ? TArrayView<const TCHAR* const>(HostScript) : Which == TEXT("guest") ? TArrayView<const TCHAR* const>(GuestScript) : Which == TEXT("deck") ? TArrayView<const TCHAR* const>(DeckScript) : Which == TEXT("code") ? TArrayView<const TCHAR* const>(CodeScript) : Which == TEXT("career") ? TArrayView<const TCHAR* const>(CareerScript) : Which == TEXT("people") ? TArrayView<const TCHAR* const>(PeopleScript) : TArrayView<const TCHAR* const>(Script);
 	}
 	FKey Held;
 	double Until = 0.0;
@@ -209,6 +216,7 @@ FString ADHGameMode::TestValue(const FString& Of) const
 		: Of == TEXT("menu") ? Session->bInMenu
 		: Of == TEXT("online") ? Net().Online()
 		: Of == TEXT("coded") ? Net().LinkState() == FDHLink::EState::Ready
+		: Of == TEXT("spelling") ? Menu && Menu->Spelling()
 		: Of == TEXT("people") ? (Net().Hosting() ? int32(Net().Hosting()->players().size()) : 0)
 		: Of == TEXT("found") ? Net().Found().Num()
 		: Of == TEXT("in") ? Net().Visiting() && Net().Visiting()->in()

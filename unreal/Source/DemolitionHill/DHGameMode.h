@@ -293,4 +293,5 @@ private:
 	double FurthestOut = 0.0;
 	double MostLean = 0.0;
 	TArray<float> FrameTimes;
+	TArray<float> PartTimes[4];  // of each frame: game, drawing, driver and graphics card
 };

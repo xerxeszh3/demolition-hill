@@ -50,6 +50,10 @@ namespace DHControls
 	bool Tapped(const APlayerController& Player, EDHAction What);
 	/** Whether the gamepad was the last thing used, for what we tell the player to press. */
 	bool OnGamepad();
+	/** What the gamepad's button for a break is called. */
+	const TCHAR* BreakButton();
+	/** And the one that starts the next round. */
+	const TCHAR* StartButton();
 
 	FString Name(const FKey& Key);
 	/** "W or Up", or "RT". */

@@ -27,8 +27,7 @@ class ADHFair : public AActor
 public:
 	ADHFair();
 
-	/** Lamps are lit at night only. */
-	/** Lamps: 0..1 of them. */
+	/** Lamps: 0..1 of them. They're lit at night only. */
 	void Build(const ADHTrack* Track, float Lamps);
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -72,4 +71,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<USceneComponent> BigWheel;
+	UPROPERTY()
+	TArray<TObjectPtr<USpotLightComponent>> Towers;
+	/** Of them, where there's no time for all: those nearest to where it's seen from. */
+	void PickShadows();
+	double PickIn = 0.0;  // s
 };

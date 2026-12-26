@@ -3,10 +3,13 @@
 
 #include "Engine/Engine.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Scalability.h"
 
 #include "dh/port/car_specs.hpp"
 #include "dh/port/conditions.hpp"
@@ -85,6 +88,12 @@ bool UDHUserSettings::Testing()
 	return FParse::Value(Line, TEXT("-test="), Laps) || FParse::Param(Line, TEXT("menutest")) || FParse::Value(Line, TEXT("-menutest="), Which);
 }
 
+bool UDHUserSettings::OnDeck()
+{
+	static const bool bDeck = FParse::Param(FCommandLine::Get(), TEXT("steamdeck")) || FPlatformMisc::GetEnvironmentVariable(TEXT("SteamDeck")) == TEXT("1");
+	return bDeck;
+}
+
 void UDHUserSettings::ToDefaults()
 {
 	Volume = 0.8f;
@@ -106,7 +115,9 @@ void UDHUserSettings::LoadSettings(bool bForceReload)
 	if (Testing())
 	{
 		ToDefaults();
-		SetQuality(3);
+		int32 Level = OnDeck() ? 0 : 3;
+		FParse::Value(FCommandLine::Get(), TEXT("-quality="), Level);
+		SetQuality(Level);
 		SetResolution(0);
 		bUseVSync = false;
 		FrameRateLimit = 0.0f;
@@ -126,6 +137,56 @@ void UDHUserSettings::SaveSettings()
 	if (!Testing())
 	{
 		Super::SaveSettings();
+	}
+}
+
+void UDHUserSettings::Begin()
+{
+	if (OnDeck() && !bDeckReady && !Testing())
+	{
+		bDeckReady = true;
+		SetQuality(0);
+		SetResolution(0);
+		FrameRateLimit = 60.0f;  // that's what the screen shows, and the battery lasts
+	}
+	// Unreal has applied what's in the file, which isn't what a test or a Deck's first time wants.
+	ApplyNonResolutionSettings();
+	SaveSettings();
+}
+
+void UDHUserSettings::ApplyNonResolutionSettings()
+{
+	Super::ApplyNonResolutionSettings();
+	Scalability::SetQualityLevels(ScalabilityQuality);  // it wouldn't while the engine starts
+	if (OnDeck())
+	{
+		// Whatever the quality, these cost a Deck more than they show on its screen.
+		const TPair<const TCHAR*, float> Set[] = {
+			{TEXT("r.RayTracing.Enable"), 0.0f},
+			{TEXT("r.Lumen.HardwareRayTracing"), 0.0f},
+			{TEXT("r.Nanite"), 0.0f},
+			{TEXT("r.AntiAliasingMethod"), 2.0f},  // TAA: TSR is made for faster cards
+			{TEXT("r.MaxAnisotropy"), 2.0f},
+			// Plain shadow maps, finer than the lowest quality has them: few lights cast them (ADHFair).
+			{TEXT("r.Shadow.Virtual.Enable"), 0.0f},
+			{TEXT("r.ShadowQuality"), 3.0f},
+			{TEXT("r.Shadow.MaxResolution"), 1024.0f},
+			{TEXT("r.Shadow.MaxCSMResolution"), 1024.0f},
+			{TEXT("r.Shadow.CSM.MaxCascades"), 2.0f},
+			{TEXT("r.Shadow.RadiusThreshold"), 0.03f},
+			// Rather a softer picture than a slower one, unless the player has settled how sharp it is.
+			{TEXT("r.DynamicRes.OperationMode"), Resolution() == 0 ? 2.0f : 0.0f},
+			{TEXT("r.DynamicRes.FrameTimeBudget"), 1000.0f / FMath::Clamp(FrameRateLimit > 0.0f ? FrameRateLimit : 60.0f, 30.0f, 90.0f)},
+			{TEXT("r.DynamicRes.MinScreenPercentage"), 60.0f},
+			{TEXT("r.DynamicRes.MaxScreenPercentage"), 100.0f},
+		};
+		for (const auto& [Name, Value] : Set)
+		{
+			if (IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name))
+			{
+				Variable->Set(Value, ECVF_SetByGameOverride);
+			}
+		}
 	}
 }
 
@@ -160,6 +221,7 @@ void UDHUserSettings::SetResolution(int32 Percent)
 void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	UDHUserSettings::Get()->Begin();
 	Choices = UDHUserSettings::Get()->Choices;
 	const TCHAR* Line = FCommandLine::Get();
 	UDHUserSettings::Get()->bManual |= FParse::Param(Line, TEXT("manual"));

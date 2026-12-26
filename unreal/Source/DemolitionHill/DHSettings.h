@@ -105,10 +105,16 @@ public:
 	static UDHUserSettings* Get();
 	/** Self-tests start from the defaults, and leave the player's settings alone. */
 	static bool Testing();
+	/** On a Steam Deck, as Steam tells its games. -steamdeck pretends. */
+	static bool OnDeck();
+
+	/** Once, when the game starts: Unreal loads them more than once before that. */
+	void Begin();
 
 	virtual void SetToDefaults() override;
 	virtual void LoadSettings(bool bForceReload = false) override;
 	virtual void SaveSettings() override;
+	virtual void ApplyNonResolutionSettings() override;
 
 	/** Share of the screen's pixels that are drawn, in percent each way; 0 leaves it to Unreal. */
 	int32 Resolution() const { return FMath::RoundToInt(ScalabilityQuality.ResolutionQuality); }
@@ -132,6 +138,9 @@ public:
 	/** The player shifts, instead of the automatic. */
 	UPROPERTY(config)
 	bool bManual;
+	/** The picture has been set up for a Steam Deck; from then on it's the player's. */
+	UPROPERTY(config)
+	bool bDeckReady = false;
 	UPROPERTY(config)
 	TArray<FDHBinding> Bindings;  // one for every EDHAction, in order
 

@@ -60,12 +60,19 @@ namespace
 		return UDHUserSettings::Get()->Bindings[int32(What)];
 	}
 
-	bool bLastOnPad = false;
+	/** Until something has been used, a Deck is all gamepad. */
+	bool& LastOnPad()
+	{
+		static bool bPad = UDHUserSettings::OnDeck();
+		return bPad;
+	}
 }
 
 const TCHAR* DHControls::Title(EDHAction What) { return Of(What).Title; }
 const TCHAR* DHControls::Note(EDHAction What) { return Of(What).Note; }
-bool DHControls::OnGamepad() { return bLastOnPad; }
+bool DHControls::OnGamepad() { return LastOnPad(); }
+const TCHAR* DHControls::BreakButton() { return UDHUserSettings::OnDeck() ? TEXT("View button") : TEXT("Back"); }
+const TCHAR* DHControls::StartButton() { return UDHUserSettings::OnDeck() ? TEXT("Menu button") : TEXT("Start"); }
 
 TArray<FDHBinding> DHControls::Defaults()
 {
@@ -176,7 +183,7 @@ double DHControls::Pull(const APlayerController& Player, EDHAction What)
 	const FDHBinding& Its = Bound(What);
 	if (Player.IsInputKeyDown(Its.Key) || (Its.Other.IsValid() && Player.IsInputKeyDown(Its.Other)))
 	{
-		bLastOnPad = false;
+		LastOnPad() = false;
 		return 1.0;
 	}
 	double Far = 0.0;
@@ -189,7 +196,7 @@ double DHControls::Pull(const APlayerController& Player, EDHAction What)
 	{
 		Far = Player.IsInputKeyDown(Its.Pad) ? 1.0 : 0.0;
 	}
-	bLastOnPad |= Far > 0.0;
+	LastOnPad() |= Far > 0.0;
 	return Far;
 }
 
@@ -198,7 +205,7 @@ bool DHControls::Tapped(const APlayerController& Player, EDHAction What)
 	const FDHBinding& Its = Bound(What);
 	const bool bPad = Player.WasInputKeyJustPressed(Its.Pad);
 	const bool bKey = Player.WasInputKeyJustPressed(Its.Key) || (Its.Other.IsValid() && Player.WasInputKeyJustPressed(Its.Other));
-	bLastOnPad = bPad || (bLastOnPad && !bKey);
+	LastOnPad() = bPad || (LastOnPad() && !bKey);
 	return bPad || bKey;
 }
 
@@ -213,7 +220,13 @@ FString DHControls::Name(const FKey& Key)
 		{EKeys::Gamepad_RightStick_Left, TEXT("Right stick left")}, {EKeys::Gamepad_RightStick_Right, TEXT("Right stick right")}, {EKeys::Gamepad_RightStick_Up, TEXT("Right stick up")}, {EKeys::Gamepad_RightStick_Down, TEXT("Right stick down")},
 		{EKeys::Gamepad_DPad_Up, TEXT("D-pad up")}, {EKeys::Gamepad_DPad_Down, TEXT("D-pad down")}, {EKeys::Gamepad_DPad_Left, TEXT("D-pad left")}, {EKeys::Gamepad_DPad_Right, TEXT("D-pad right")},
 	};
-	const TCHAR* const* Ours = Short.Find(Key);
+	// As they're marked on a Steam Deck.
+	static const TMap<FKey, const TCHAR*> Deck = {
+		{EKeys::Gamepad_LeftShoulder, TEXT("L1")}, {EKeys::Gamepad_RightShoulder, TEXT("R1")}, {EKeys::Gamepad_LeftTrigger, TEXT("L2")}, {EKeys::Gamepad_RightTrigger, TEXT("R2")},
+		{EKeys::Gamepad_LeftThumbstick, TEXT("L3")}, {EKeys::Gamepad_RightThumbstick, TEXT("R3")},
+	};
+	const TCHAR* const* Its = UDHUserSettings::OnDeck() ? Deck.Find(Key) : nullptr;
+	const TCHAR* const* Ours = Its ? Its : Short.Find(Key);
 	return Ours ? FString(*Ours) : Key.GetDisplayName(false).ToString();
 }
 
@@ -225,17 +238,20 @@ FString DHControls::Keys(EDHAction What, bool bPad)
 
 FString DHControls::Hint(EDHAction What)
 {
-	return bLastOnPad ? Name(Bound(What).Pad) : Name(Bound(What).Key);
+	return LastOnPad() ? Name(Bound(What).Pad) : Name(Bound(What).Key);
 }
 
 FString DHControls::Summary()
 {
 	const auto All = [](bool bPad) {
 		const auto Key = [bPad](EDHAction What) { return Name(bPad ? Bound(What).Pad : Bound(What).Key); };
-		const FString Right = Key(EDHAction::Right);
-		return FString::Printf(TEXT("%s throttle, %s brake, %s and %s to steer, %s handbrake, %s and %s to shift, %s back on the track, %s for a break."),
-			*Key(EDHAction::Throttle), *Key(EDHAction::Brake), *Key(EDHAction::Left), Right.Len() > 1 ? *Right.ToLower() : *Right, *Key(EDHAction::Handbrake),
-			*Key(EDHAction::ShiftUp), *Key(EDHAction::ShiftDown), *Key(EDHAction::Reset), bPad ? TEXT("Back") : TEXT("Esc"));
+		const FString Left = Key(EDHAction::Left), Right = Key(EDHAction::Right);
+		// "Left stick" will do for "Left stick left and left stick right".
+		const FString Both = Left.EndsWith(TEXT(" left")) ? Left.LeftChop(5) : FString();
+		const FString Steer = !Both.IsEmpty() && Right == Both + TEXT(" right") ? Both : Left + TEXT(" and ") + (Right.Len() > 1 ? Right.ToLower() : Right);
+		return FString::Printf(TEXT("%s throttle, %s brake, %s to steer, %s handbrake, %s and %s to shift, %s back on the track, %s for a break."),
+			*Key(EDHAction::Throttle), *Key(EDHAction::Brake), *Steer, *Key(EDHAction::Handbrake),
+			*Key(EDHAction::ShiftUp), *Key(EDHAction::ShiftDown), *Key(EDHAction::Reset), bPad ? BreakButton() : TEXT("Esc"));
 	};
-	return All(false) + TEXT("\nGamepad: ") + All(true);
+	return UDHUserSettings::OnDeck() ? All(true) : All(false) + TEXT("\nGamepad: ") + All(true);
 }

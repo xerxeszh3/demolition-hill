@@ -16,6 +16,7 @@
 #include "DHControls.h"
 #include "DHDial.h"
 #include "DHGameMode.h"
+#include "DHSettings.h"
 
 namespace
 {
@@ -49,13 +50,25 @@ namespace
 	}
 }
 
-float ADHHud::Unit() const
+/** How high each can be, with a heading, to leave the last line of the screen free. */
+float ADHHud::RowsTo(float Top, int32 Count) const
 {
-	return Canvas->ClipY / 1080.0f;
+	return FMath::Min(38.0f * Unit(), (Canvas->ClipY * 0.91f - Top - 14.0f * Unit()) / float(Count + 1));
 }
 
-void ADHHud::Announce(const FString& Text, const FLinearColor& Color, float Down, float Scale)
+float ADHHud::Unit() const
 {
+	return Canvas->ClipY / 1080.0f * (UDHUserSettings::OnDeck() ? 1.2f : 1.0f);  // a small screen in the hand
+}
+
+void ADHHud::Announce(const FString& Said, const FLinearColor& Color, float Down, float Scale)
+{
+	FString Text = Said;
+	if (DHControls::OnGamepad())
+	{
+		Text.ReplaceInline(TEXT("Enter for "), *(FString(DHControls::StartButton()) + TEXT(" for ")), ESearchCase::CaseSensitive);
+		Text.ReplaceInline(TEXT("Esc for "), *(FString(DHControls::BreakButton()) + TEXT(" for ")), ESearchCase::CaseSensitive);
+	}
 	float Wide = 0.0f, High = 0.0f;
 	Scale *= Unit();
 	GetTextSize(Text, Wide, High, GEngine->GetLargeFont(), Scale);
@@ -195,12 +208,12 @@ void ADHHud::DrawHill(const ADHCar& Car, const ADHGameMode& Mode)
 void ADHHud::DrawResults(const std::vector<dh::port::Standing>& All, const ADHCar& Car, const ADHGameMode& Mode)
 {
 	const float One = Unit();
-	const float Row = 38.0f * One;
 	const float Wide = 900.0f * One;
 	const float Left = (Canvas->ClipX - Wide) * 0.5f;
 	const float First = Canvas->ClipY * 0.25f;
+	const float Row = RowsTo(First, int32(All.size()));
 	UFont* Font = GEngine->GetLargeFont();
-	const float Size = 1.5f * One;
+	const float Size = 1.5f / 38.0f * Row;
 	const auto Right = [&](const FString& Text, const FLinearColor& Color, float Edge, float Top) {
 		float W = 0.0f, H = 0.0f;
 		GetTextSize(Text, W, H, Font, Size);
@@ -306,11 +319,11 @@ void ADHHud::DrawDerby(const ADHCar& Car, const ADHGameMode& Mode)
 		Announce(bWon ? FString(TEXT("Last car running: you win!")) : Now.cars()[Me].idle ? FString(TEXT("Out: you went too long without a hit"))
 			: Now.finished() ? TEXT("You came ") + Nth(Place) : FString(TEXT("Engine's dead: you're out")), bWon ? Amber : Alarm, 0.08f, 4.0f);
 
-		const float Row = 38.0f * One;
 		const float Wide = 900.0f * One;
 		const float Left = (Canvas->ClipX - Wide) * 0.5f;
 		const float Top = Canvas->ClipY * 0.2f;
-		const float Size = 1.5f * One;
+		const float Row = RowsTo(Top, Count);
+		const float Size = 1.5f / 38.0f * Row;
 		const auto Right = [&](const FString& Text, const FLinearColor& Color, float Edge, float Down) {
 			float W = 0.0f, H = 0.0f;
 			GetTextSize(Text, W, H, Font, Size);
@@ -435,7 +448,9 @@ void ADHHud::DrawHUD()
 	{
 		Text += FString::Printf(TEXT("   engine %.0f%%"), Now.Engine * 100.0);
 	}
-	DrawText(Text, FLinearColor::White, Beside * Unit(), Canvas->ClipY - 74.0f * Unit(), GEngine->GetLargeFont(), 1.6f * Unit());
+	// The table of results says all that, and the line below it needs the room.
+	const bool bResults = !Mode->InDerby() && Mode->Laps() > 0 && (Now.Laps >= Mode->Laps() || Mode->RoundOver());
+	DrawText(bResults ? FString() : Text, FLinearColor::White, Beside * Unit(), Canvas->ClipY - 74.0f * Unit(), GEngine->GetLargeFont(), 1.6f * Unit());
 
 	if (Mode->Online())
 	{

@@ -13,6 +13,9 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include "DHControls.h"
+#include "DHSettings.h"
+
 namespace
 {
 	const FLinearColor Amber(1.0f, 0.55f, 0.08f);
@@ -22,14 +25,25 @@ namespace
 	constexpr double SliderStep = 0.05;
 	constexpr double Patience = 8.0;  // s for a key
 
+	// To spell with a gamepad: rows of letters, and a row of things to do with them.
+	const FStringView Keyboard = TEXTVIEW("1234567890QWERTYUIOPASDFGHJKL-ZXCVBNM.:'");
+	constexpr int32 KeysAcross = 10;
+	enum { Shift, Space, Delete, Done, Chores };
+	const TCHAR* const ChoreNames[Chores] = {TEXT("Shift"), TEXT("Space"), TEXT("Delete"), TEXT("Done")};
+
 	const FSlateBrush* White()
 	{
 		static const FSlateColorBrush Brush(FLinearColor::White);
 		return &Brush;
 	}
+	/** What's small on a screen on the desk is too small on one in the hand. */
+	float Small()
+	{
+		return UDHUserSettings::OnDeck() ? 1.2f : 1.0f;
+	}
 	FSlateFontInfo Font(const TCHAR* Face, float Size)
 	{
-		return FCoreStyle::GetDefaultFontStyle(Face, Size);
+		return FCoreStyle::GetDefaultFontStyle(Face, Size < 16.0f ? Size * Small() : Size);
 	}
 }
 
@@ -207,6 +221,11 @@ public:
 			const double Middle = Geometry.GetLocalSize().X - 16.0 - 145.0;
 			Menu->Step(Index, At > Middle - 160.0 && At < Middle ? -1 : 1);
 		}
+		else if (Mine().Type)
+		{
+			// A finger on the Deck's screen.
+			Menu->Spell(DHControls::OnGamepad());
+		}
 		else
 		{
 			Menu->Activate(Index);  // this may be the end of us
@@ -266,6 +285,10 @@ void SDHMenu::Construct(const FArguments& Args)
 						[
 							SAssignNew(Lines, SVerticalBox)
 						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 22.0f, 0.0f, 0.0f)
+						[
+							Letters()
+						]
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(2.0f, 18.0f, 0.0f, 0.0f)
 					[
@@ -283,6 +306,7 @@ void SDHMenu::Construct(const FArguments& Args)
 void SDHMenu::Show(const FDHMenuPage& NewPage, int32 Row)
 {
 	Lines->ClearChildren();  // they look at the page
+	bSpelling &= NewPage.Title == Page.Title && NewPage.Rows.IsValidIndex(Row) && NewPage.Rows[Row].Name == RowName();
 	ListensTill = 0.0;
 	Page = NewPage;
 	Heading->SetText(FText::FromString(Page.Title));
@@ -304,7 +328,8 @@ void SDHMenu::Show(const FDHMenuPage& NewPage, int32 Row)
 	{
 		Lines->AddSlot().AutoHeight()[SNew(SDHMenuLine, this, i)];
 	}
-	Select(FMath::Clamp(Row, 0, FMath::Max(Page.Rows.Num() - 1, 0)));
+	Selected = FMath::Clamp(Row, 0, FMath::Max(Page.Rows.Num() - 1, 0));
+	Select(Selected);
 }
 
 FVector2D SDHMenu::Spot(int32 Row, double Share) const
@@ -318,7 +343,7 @@ float SDHMenu::RowHeight() const
 	float Reads = Page.Text.IsEmpty() ? 0.0f : 6.0f;
 	for (const FString& Each : Page.Text)
 	{
-		Reads += Each.StartsWith(TEXT("#")) ? 42.0f : 22.0f;
+		Reads += Each.StartsWith(TEXT("#")) ? 42.0f : 22.0f * Small();
 	}
 	return FMath::Clamp((756.0f - Reads) / FMath::Max(Page.Rows.Num(), 1), 33.0f, 44.0f);
 }
@@ -338,10 +363,11 @@ void SDHMenu::Select(int32 Row)
 	{
 		return;  // the mouse got nudged
 	}
+	bSpelling &= Row == Selected;
 	Selected = Row;
 	if (Page.Rows.IsValidIndex(Row))
 	{
-		Note->SetText(FText::FromString(Page.Rows[Row].Note));
+		Note->SetText(FText::FromString(bSpelling ? FString(TEXT("A types it, X takes the last one away, Y is a space, B when you're done.")) : Page.Rows[Row].Note));
 		if (Page.Rows[Row].Look)
 		{
 			const TFunction<void()> Look = Page.Rows[Row].Look;
@@ -388,6 +414,109 @@ void SDHMenu::Activate(int32 Row)
 	}
 }
 
+void SDHMenu::Spell(bool bOn)
+{
+	bSpelling = bOn;
+	Capitals();
+	Select(Selected);
+}
+
+void SDHMenu::Capitals()
+{
+	const FDHMenuRow& It = Page.Rows[Selected];
+	bCapital = It.bCode || It.Value().IsEmpty() || It.Value().EndsWith(TEXT(" "));
+}
+
+void SDHMenu::Press(int32 Which)
+{
+	const FDHMenuRow It = Page.Rows[Selected];
+	const int32 Chore = Which - Keyboard.Len();
+	if (Chore == Done)
+	{
+		Spell(false);
+		return;
+	}
+	if (Chore == Shift)
+	{
+		bCapital = !bCapital;
+		return;
+	}
+	const TCHAR Letter = Chore == Space ? TEXT(' ') : Chore < 0 ? Keyboard[Which] : TEXT('\0');
+	It.Type(Chore == Delete ? It.Value().LeftChop(1) : It.Value() + (bCapital ? Letter : FChar::ToLower(Letter)));
+	Capitals();
+}
+
+/** Whether it was one of the gamepad's; anything else goes on as it would without the letters. */
+bool SDHMenu::SpellKey(const FKey& Key)
+{
+	const int32 Last = Keyboard.Len();
+	const auto Is = [&Key](std::initializer_list<FKey> Any) { return std::find(Any.begin(), Any.end(), Key) != Any.end(); };
+	const int32 Aside = Is({EKeys::Gamepad_DPad_Right, EKeys::Gamepad_LeftStick_Right}) - Is({EKeys::Gamepad_DPad_Left, EKeys::Gamepad_LeftStick_Left});
+	const int32 Down = Is({EKeys::Gamepad_DPad_Down, EKeys::Gamepad_LeftStick_Down}) - Is({EKeys::Gamepad_DPad_Up, EKeys::Gamepad_LeftStick_Up});
+	const bool bBelow = Cell >= Last;
+	if (Aside != 0)
+	{
+		const int32 Row = bBelow ? Last : Cell / KeysAcross * KeysAcross;
+		const int32 Count = bBelow ? Chores : KeysAcross;
+		Cell = Row + (Cell - Row + Aside + Count) % Count;
+	}
+	else if (Down != 0)
+	{
+		const int32 Rows = Last / KeysAcross;
+		const int32 Column = bBelow ? ((Cell - Last) * 2 + 1) * KeysAcross / (Chores * 2) : Cell % KeysAcross;
+		const int32 Row = ((bBelow ? Rows : Cell / KeysAcross) + Down + Rows + 1) % (Rows + 1);
+		Cell = Row == Rows ? Last + Column * Chores / KeysAcross : Row * KeysAcross + Column;
+	}
+	else if (Key == EKeys::Gamepad_FaceButton_Bottom)
+	{
+		Press(Cell);
+	}
+	else if (Key == EKeys::Gamepad_FaceButton_Left)
+	{
+		Press(Last + Delete);
+	}
+	else if (Key == EKeys::Gamepad_FaceButton_Top)
+	{
+		Press(Last + Space);
+	}
+	else if (Is({EKeys::Gamepad_FaceButton_Right, EKeys::Gamepad_Special_Right}))
+	{
+		Spell(false);
+	}
+	return Key.IsGamepadKey();
+}
+
+TSharedRef<SWidget> SDHMenu::Letters()
+{
+	TSharedRef<SVerticalBox> All = SNew(SVerticalBox).Visibility_Lambda([this] { return bSpelling ? EVisibility::Visible : EVisibility::Collapsed; });
+	for (int32 First = 0; First <= Keyboard.Len(); First += KeysAcross)
+	{
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+		for (int32 i = First; i < (First < Keyboard.Len() ? First + KeysAcross : First + Chores); ++i)
+		{
+			Row->AddSlot().FillWidth(1.0f).Padding(2.0f)
+			[
+				SNew(SBorder).BorderImage(White()).HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(FMargin(0.0f, 9.0f))
+				.BorderBackgroundColor_Lambda([this, i] { return FSlateColor(Cell == i ? Amber : FLinearColor(1.0f, 1.0f, 1.0f, 0.08f)); })
+				.OnMouseButtonDown_Lambda([this, i](const FGeometry&, const FPointerEvent&) {
+					Cell = i;
+					Press(i);
+					return FReply::Handled();
+				})
+				[
+					SNew(STextBlock).Font(Font(TEXT("Bold"), 17.0f)).ColorAndOpacity_Lambda([this, i] { return FSlateColor(Cell == i ? FLinearColor::Black : Bright); })
+					.Text_Lambda([this, i] {
+						const int32 Chore = i - Keyboard.Len();
+						return FText::FromString(Chore >= 0 ? FString(ChoreNames[Chore]) : FString::Chr(bCapital ? Keyboard[i] : FChar::ToLower(Keyboard[i])));
+					})
+				]
+			];
+		}
+		All->AddSlot().AutoHeight()[Row];
+	}
+	return All;
+}
+
 void SDHMenu::Read(float By)
 {
 	Reading->SetScrollOffset(FMath::Clamp(Reading->GetScrollOffset() + By, 0.0f, Reading->GetScrollOffsetOfEnd()));
@@ -411,15 +540,24 @@ FReply SDHMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 		}
 		return FReply::Handled();
 	}
+	if (Spelling() && SpellKey(Key))
+	{
+		return FReply::Handled();
+	}
 	if (Page.Rows.IsValidIndex(Selected) && Page.Rows[Selected].Type)
 	{
+		if (Key == EKeys::Gamepad_FaceButton_Bottom)
+		{
+			Spell(true);
+			return FReply::Handled();
+		}
 		const FDHMenuRow It = Page.Rows[Selected];
 		const bool bPaste = Event.IsControlDown() && Key == EKeys::V;
 		if (bPaste)
 		{
 			FString Text;
 			FPlatformApplicationMisc::ClipboardPaste(Text);
-			It.Type((It.bPasteOver ? FString() : It.Value()) + Text.TrimStartAndEnd());
+			It.Type((It.bCode ? FString() : It.Value()) + Text.TrimStartAndEnd());
 		}
 		else if (Key == EKeys::BackSpace)
 		{

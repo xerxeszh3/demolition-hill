@@ -25,6 +25,7 @@ dist/
 
 # Unreal
 unreal/Binaries/
+unreal/Build/
 unreal/DerivedDataCache/
 unreal/Intermediate/
 unreal/Saved/

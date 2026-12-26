@@ -277,7 +277,7 @@ FDHMenuPage ADHGameMode::TogetherPage()
 			}
 		}
 	}));
-	Page.Rows.Last().bPasteOver = true;
+	Page.Rows.Last().bCode = true;
 	Page.Rows.Last().Go = [this, Join] { Join(Session->Choices.Address); };
 	Page.Rows.Add(Action(TEXT("Join"), TEXT("Goes to that game."), Page.Rows.Last().Go));
 	for (const FDHNet::FFound& Each : Net().Found())

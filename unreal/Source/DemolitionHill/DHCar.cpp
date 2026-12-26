@@ -510,7 +510,7 @@ void ADHCar::AddHeadlights()
 		Beam->SetInnerConeAngle(BeamAngle * 0.25f);
 		Beam->SetSourceRadius(6.0f);
 		// Shadows run ahead of your own; for everybody's there's no time.
-		Beam->SetCastShadows(bOwnView);
+		Beam->SetCastShadows(bOwnView && !UDHUserSettings::OnDeck());
 		Beam->SetVolumetricScatteringIntensity(bOwnView ? 0.03f : 0.8f);
 		if (!bOwnView)
 		{
