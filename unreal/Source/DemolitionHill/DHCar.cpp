@@ -1225,9 +1225,9 @@ void ADHCar::MoveCamera(float DeltaSeconds)
 	{
 		const FRotator Head = Occupant->Nodding();
 		const FRotator At(InsideDown + Head.Pitch * SwayShare, Looking + Head.Yaw * SwayShare * FMath::Cos(FMath::DegreesToRadians(Looking * 0.5)), Head.Roll * SwayShare);
-		// Over some dashboards you have to sit up, and to see past the headrest behind you lean over, towards the middle of the car.
+		// Over one dashboard you have to sit up, and to see past the headrest behind you lean over, towards the middle of the car.
 		FVector Eyes = Occupant->Eyes();
-		Eyes.Z += Style_ == int32(dh::port::BodyStyle::Hatch) ? 9.0 : Style_ == int32(dh::port::BodyStyle::Wagon) ? 3.0 : 0.0;
+		Eyes.Z += Style_ == int32(dh::port::BodyStyle::Wagon) ? 3.0 : 0.0;
 		const double Round = FMath::SmoothStep(50.0, FurthestRound, Looking * -FMath::Sign(Eyes.Y));
 		Eyes += FVector(6.0, -LeansOver * Eyes.Y, 2.0) * Round;
 		Camera->SetRelativeLocationAndRotation(Eyes, At);

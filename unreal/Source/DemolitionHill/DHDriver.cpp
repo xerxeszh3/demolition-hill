@@ -12,7 +12,7 @@
 
 namespace
 {
-	constexpr float PersonSeen = 14000.0f;  // cm; further off nobody can tell
+	constexpr float PersonSeen = 45000.0f;  // cm, and 40% of that on the lowest quality: right across any track, or cars look empty
 	// The smoke: a strip that turns to the camera, after Jim Smith's
 	// (game/shaders/cigarette_smoke.gdshader in github.com/benzmac16v/demolition-hill).
 	constexpr int32 WispRows = 16;
@@ -98,6 +98,11 @@ void UDHDriver::Sit(int32 Person, const dh::port::Seat& Seat)
 }
 
 FRotator UDHDriver::Nodding() const { return DHConvert::Rotation(Sway.pose()).Rotator(); }
+
+bool UDHDriver::Here() const
+{
+	return Body && Head && Body->GetStaticMesh() && Head->GetStaticMesh() && Body->IsVisible() && Head->IsVisible();
+}
 
 FVector UDHDriver::Eyes() const
 {

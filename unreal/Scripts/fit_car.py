@@ -51,6 +51,8 @@ LIGHTS = ["Steering", "Headlights", "Blinkers", "Brakelight", "Stoplight", "Reve
 #   inner, wing_top  front and rear |z| the wings start at, and how high the rear ones go
 #   other_gaps     more gaps, just to darken them
 #   seat           x, z of the driver's hips; how big people are in there (hip_height: y)
+#   slide          up and back, in the car's space: how far the driver's seat goes to meet their back
+#   column         how long a steering column to add, where the wheel has come away from its own
 #   pieces         meshes that can come off
 #   lid_glass      windows that go with the TrunkPanel
 #   carve, bits    parts of the frame, lamps and badges that go with a piece: the box their
@@ -65,7 +67,7 @@ CARS = {
         "bed": [(0.350, -0.938), (0.457, -0.979), (0.479, -0.993), (0.614, -1.096), (0.646, -1.130), (0.667, -1.155), (0.738, -1.159), (0.862, -1.149), (0.983, -1.100), (1.001, -1.087)],
         "other_gaps": [[(0.350, -0.170), (0.523, -0.154), (0.637, -0.151), (0.751, -0.158), (0.868, -0.176), (0.985, -0.198)]],
         "nose": 2.45, "tail": -2.60, "inner": (0.83, 0.88), "wing_top": 0.95,
-        "seat": (0.07, -0.399, 0.97), "hip_height": 0.43,
+        "seat": (0.07, -0.399, 0.97), "hip_height": 0.43, "slide": (-0.05, 0.05),
         "pieces": {"FrontBumper": ["Bumper_Front", "Numberplate_Front"], "RearBumper": ["Bumper_Rear"], "HoodPanel": ["73_Hood"], "TrunkPanel": ["Trunk_Door"]},
         "bits": {
             "MirrorL": [((0.50, 0.88, -1.07), (0.66, 1.12, -0.90))],
@@ -86,7 +88,7 @@ CARS = {
         "bed": [(0.298, -0.472), (0.365, -0.482), (0.460, -0.495), (0.531, -0.501), (0.590, -0.502), (0.668, -0.499), (0.724, -0.496), (0.821, -0.487), (0.870, -0.474)],
         "nose": 9.0, "tail": [(0.383, -2.039), (0.557, -2.036), (0.748, -2.034), (0.897, -2.032)],
         "inner": (0.645, 0.645), "wing_top": 0.851,
-        "seat": (0.063, -0.345, 0.97), "hip_height": 0.421,
+        "seat": (0.063, -0.345, 0.97), "hip_height": 0.421, "slide": (-0.02, -0.055),
         "cage": -0.02,  # clear of the roof
         "pieces": {
             "FrontBumper": ["BUMPER_FRONT"], "RearBumper": ["BUMPER_REAR"], "HoodPanel": ["Hood"],
@@ -114,7 +116,7 @@ CARS = {
         "bed": [(0.309, -0.785), (0.394, -0.8005), (0.482, -0.818), (0.525, -0.834), (0.570, -0.863), (0.652, -0.9695), (0.674, -0.986), (0.722, -1.007), (0.773, -1.024), (0.819, -1.027), (0.870, -1.017)],
         "other_gaps": [[(0.308, -0.2025), (0.395, -0.186), (0.486, -0.172), (0.525, -0.1645), (0.570, -0.160), (0.601, -0.161), (0.671, -0.1595), (0.760, -0.165), (0.817, -0.176), (0.867, -0.190)]],
         "nose": 9.0, "tail": -2.28, "inner": (0.735, 0.70), "wing_top": 0.87,
-        "seat": (-0.03, -0.34, 0.97), "hip_height": 0.44,
+        "seat": (-0.03, -0.34, 0.97), "hip_height": 0.44, "slide": (-0.05, 0.05),
         "pieces": {"FrontBumper": ["Bumper_front", "Numberplate_Front"], "RearBumper": ["Bumper_Rear"], "HoodPanel": ["LT84_Hood"],
                    "TrunkPanel": ["Trunkdoor", "Trunk_door_inner", "trunk_door_Badges", "Numberplate_Rear"]},
         "lid_glass": "Glass_Rear",
@@ -132,7 +134,7 @@ CARS = {
         "door": [(0.239, 0.7225), (0.250, 0.723), (0.297, 0.7345), (0.346, 0.743), (0.476, 0.756), (0.539, 0.758), (0.592, 0.760), (0.606, 0.761), (0.629, 0.760), (0.711, 0.7535), (0.765, 0.7465), (0.832, 0.7345)],
         "bed": [(0.250, -0.545), (0.296, -0.552), (0.346, -0.562), (0.476, -0.584), (0.540, -0.5875), (0.592, -0.591), (0.605, -0.5905), (0.628, -0.590), (0.713, -0.570), (0.764, -0.555), (0.816, -0.532)],
         "nose": 1.79, "tail": -1.87, "inner": (0.605, 0.60), "wing_top": 0.80,
-        "seat": (0.16, -0.355, 0.97), "hip_height": 0.37,
+        "seat": (0.0, -0.355, 0.97), "hip_height": 0.445, "slide": (0.02, -0.14), "column": 0.27,
         "pieces": {"FrontBumper": ["Bumper_Front", "Numberplate_Front"], "RearBumper": ["Bumper_rear"], "HoodPanel": ["83_Hood"], "TrunkPanel": ["Trunkdoor"]},
         "lid_glass": "Trunkdoor_Glass",
         "carve": {"MirrorL": ((0.40, 0.79, -0.88), (0.66, 0.97, -0.675))},
@@ -151,7 +153,7 @@ CARS = {
         "bed": [(0.300, -0.573), (1.830, -0.574)],
         "other_gaps": [[(0.300, 0.741), (1.400, 0.743), (1.850, 0.738)]],
         "nose": 2.28, "tail": -2.22, "inner": (0.785, 0.74), "wing_top": 1.30,
-        "seat": (0.97, -0.408, 1.0), "hip_height": 0.85,
+        "seat": (0.97, -0.408, 1.0), "hip_height": 0.85, "slide": (-0.06, 0.08),
         "pieces": {"FrontBumper": ["Bumper_front", "Bullbar", "Numberplate_front"], "RearBumper": ["Bumper_rear", "Numberplate_rear"], "HoodPanel": ["92_Hood"]},
         "bits": {
             "MirrorL": [((1.33, 1.18, -1.19), (1.47, 1.50, -0.88))],
@@ -170,7 +172,7 @@ CARS = {
         "nose": [(0.432, 1.60), (0.437, 2.04), (0.456, 2.12), (0.469, 2.138), (0.492, 2.150)], "tail": -2.15, "inner": (0.795, 0.62), "wing_top": 0.88,
         "other_gaps": [[(0.469, 2.138), (0.492, 2.150), (0.773, 2.149)]],
         "chin": 0.505,  # no bumper up front: its nose below the grille does as one
-        "seat": (-0.28, -0.37, 0.97), "hip_height": 0.39,
+        "seat": (-0.28, -0.37, 0.97), "hip_height": 0.39, "slide": (-0.02, -0.035),
         "pieces": {"FrontBumper": [], "RearBumper": ["Bumper_rear", "np_Numberplates"], "HoodPanel": ["445_Hood"], "TrunkPanel": ["Trunkdoor"]},
         "bits": {
             "FrontBumper": [((1.60, 0.10, -1.1), (2.50, 0.505, 1.1))],
@@ -189,7 +191,7 @@ CARS["Truck"] = {
     "arches": ((0.42, 0.435, 0.74), (0.42, 0.435, 0.74)),
     "skin": ["Body_UTL", "Hood_UTL", "Truckbed_UTL", "Bumper_Front_UTL"], "bends": ["Interior", *LIGHTS],
     "frame": ["_bottom", "Truckbed_Trim", "Bumper_front_inner", "Bumper_rear", "Bullbar"], "stiff": ["suspension"], "wheel": "WheelStock_FR",
-    "seats": "Seats", "fineness": 0.14, "seat": (0.52, -0.38, 1.0), "hip_height": 0.81,
+    "seats": "Seats", "fineness": 0.14, "seat": (0.52, -0.38, 1.0), "hip_height": 0.81, "slide": (-0.07, 0.06),
     "pieces": {}, "bits": {},
 }
 
@@ -531,6 +533,30 @@ def seat(car, fit):
     return fit.points(np.array([[x, car["hip_height"], z]]), arches=False)[0], size
 
 
+def slid(car, fit, triangles, placed):
+    """The driver's seat, and its headrest, moved to the driver's back: everything in one piece
+    behind their hips' front and round their middle."""
+    if "slide" not in car:
+        return placed
+    hip, _ = seat(car, fit)
+    corners = np.unique(np.round(triangles[:, :, :3].reshape(-1, 3), 4), axis=0, return_inverse=True)[1].reshape(-1, 3)
+    whole = np.arange(corners.max() + 1)
+    while True:
+        lower = whole.copy()
+        np.minimum.at(lower, corners.reshape(-1), np.repeat(whole[corners].min(1), 3))
+        lower = lower[lower]
+        if (lower == whole).all():
+            break
+        whole = lower
+    bit = whole[corners[:, 0]]
+    for k in np.unique(bit):
+        p = placed[bit == k][:, :, :3].reshape(-1, 3)
+        low, high = p.min(0), p.max(0)
+        if low[0] < hip[0] < high[0] and high[0] - low[0] < 0.65 and high[2] > hip[2] and low[2] < hip[2] + 0.75 and high[1] - low[1] > 0.02:
+            placed[bit == k, :, :3] += (0.0, *car["slide"])
+    return placed
+
+
 def steering(car, fit, parts):
     """The wheel comes to the driver's hands (RIM in fit_drivers.py): how to get its corners there."""
     hip, size = seat(car, fit)
@@ -686,6 +712,19 @@ def box(low, high, color=(1.0, 1.0, 1.0, 1.0), tile=1.0):
     return np.array(out)
 
 
+def rod(start, end, radius, sides=12):
+    """A round one, black, without ends."""
+    along = (end - start) / np.linalg.norm(end - start)
+    across = np.cross(along, (1.0, 0.0, 0.0))
+    across /= np.linalg.norm(across)
+    around = [math.cos(a) * across + math.sin(a) * np.cross(along, across) for a in np.linspace(0.0, 2.0 * math.pi, sides + 1)]
+    out = []
+    for a, b in zip(around, around[1:]):
+        corner = lambda at, n: np.concatenate([at + n * radius, n, [0.0, 0.0], (0.03, 0.03, 0.03, 1.0)])
+        out += [[corner(start, a), corner(start, b), corner(end, b)], [corner(start, a), corner(end, b), corner(end, a)]]
+    return np.array(out)
+
+
 def main():
     global AXLE, WHEEL_RADIUS, WHEEL_WIDTH, WHEEL_REST
     name, path = sys.argv[1], sys.argv[2]
@@ -723,10 +762,17 @@ def main():
             triangles = triangles.copy()
             triangles[:, :, 11] = car.get("headlights", 1.0) if "Headlight" in label else 0.7 if any(k in label for k in ("Brakelight", "Taillight", "Stoplight")) else 0.0
         for piece, part in shared_out(car, triangles) if slot in ("LampsLit", "Badge") else [("", triangles)]:
-            placed = fit.place(split(part, 0.09 if slot == "Paint" else 0.16))
+            bits = split(part, 0.09 if slot == "Paint" else 0.16)
+            placed = fit.place(bits)
             if "Steering" in label:
                 placed = to_hands(placed)
+            elif "Interior" in label:
+                placed = slid(car, fit, bits, placed)
             pieces.add(piece, slot, placed)
+    if "column" in car:
+        hip, size = seat(car, fit)
+        hub = hip + HANDS["at"] * size
+        pieces.add("", "Trim", rod(hub - np.array(HANDS["normal"]) * car["column"], hub - np.array(HANDS["normal"]) * 0.02, 0.032))
     for label, material, triangles in model.find(*car["stiff"]):
         placed = fit.place(triangles, lift="uspension" not in label, arches=False)
         if "Rollcage" in label:

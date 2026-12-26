@@ -204,6 +204,8 @@ public:
 	void SetHunter(double Aggression, double Side, double Lane);
 	/** What to call it. */
 	FString Title;
+	/** Whoever is at the wheel; nobody only while it's being built. */
+	const UDHDriver* AtTheWheel() const { return Occupant; }
 	void Paint(const FLinearColor& Color);
 	/** Before BeginPlay: what it has been through already. */
 	void Used(const dh::port::Wear& Was);
