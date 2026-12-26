@@ -20,7 +20,9 @@ struct FDHMenuRow
 	TFunction<void(double)> SetLevel;
 	TFunction<void(const FString&)> Type;  // or a row to type in; Value says what's there
 	TFunction<bool(const FKey&)> Catch;  // or a row that waits for a key once it's chosen; false if that one won't do
-	TFunction<void()> Go;
+	TFunction<void()> Go;         // Value goes with this as well
+	TFunction<double()> Bar;      // 0..1, how much is left of whatever Go would mend
+	TFunction<void()> Look;       // each time it's selected
 };
 
 struct FDHMenuPage

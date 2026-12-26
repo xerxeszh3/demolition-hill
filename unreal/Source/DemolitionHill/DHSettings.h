@@ -6,6 +6,8 @@
 #include "InputCoreTypes.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 
+#include "dh/port/career.hpp"
+
 #include "DHSettings.generated.h"
 
 /** What's played. */
@@ -67,6 +69,9 @@ struct FDHChoices
 		FLinearColor Color;
 	};
 	static TConstArrayView<FPaint> Paints();
+	static const TCHAR* TimeName(int32 Time);
+	/** On snow it snows. */
+	static const TCHAR* WeatherName(int32 Weather, int32 Paving);
 };
 
 /** The keys for one EDHAction. */
@@ -152,8 +157,24 @@ public:
 	/** Keeps what was chosen for next time. */
 	void Remember() const;
 
+	/** The player's career, read from its file the first time. Self-tests keep one of their own, with their pictures. */
+	dh::port::Career& Career();
+	static FString CareerFile();
+	/** It's read from its file again. For tests. */
+	void ForgetCareer() { Mine.Reset(); }
+	/** To its file. False if that can't be done. */
+	bool KeepCareer() const;
+	/** The career's event that's on, if any. */
+	TOptional<dh::port::CareerEvent> Event;
+	bool bInGarage = false;  // the menu opens there
+	/** The round to play: the event's, or as chosen. */
+	FDHChoices Playing() const;
+
 	// How far -menutest is.
 	int32 TestStep = 0;
 	FString TestReport;
 	bool bCleaned = false;  // the folder its files go to
+
+private:
+	TSharedPtr<dh::port::Career> Mine;
 };

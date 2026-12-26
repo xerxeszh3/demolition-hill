@@ -59,6 +59,7 @@ struct FDHPart
 	// they still were from there when they set out, and how long ago that was.
 	TArray<FVector3f> Going, Behind;
 	double Folding = 1e9;  // s
+	bool bAtOnce = false;  // what's Waiting happened long ago
 	UPROPERTY()
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> Skins;
 	UE::Tasks::TTask<bool> Work;
@@ -108,6 +109,8 @@ public:
 	/** Once a frame. Sparks and splinters go to Spray, if there is one. */
 	void Step(float DeltaSeconds, const dh::port::SprayCar& Trace, dh::port::Spray* Spray);
 	void Repair();
+	/** Whole but for this, which happened long ago. After Build. */
+	void Wear(const dh::port::Wear& Was);
 
 	/** In somebody else's game: the host says what hurts it. After Build. */
 	void Follow() { Wreck.follow(); }

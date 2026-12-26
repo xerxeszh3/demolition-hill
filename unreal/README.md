@@ -7,14 +7,33 @@ measured against.
 
 | Folder | What it is | State |
 | --- | --- | --- |
-| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, crashes, a race's rules, a derby's with its arena and bots, the truck and trailer with the hill's rules and bots, the weather and what it does to the grip, what tyres throw up and leave behind, everything you hear, and what goes over the network, in plain C++, on top of `native/core` | Drives like the Godot game but for the tyres and springs, and crashes its own way (see below) |
-| `Source/DemolitionHill/DH*` | The Unreal side: cars, the truck and its trailer, track, the county fair round it, flying dirt and tyre tracks, falling snow and rain, sky and light, headlights, camera, menus, sound output, self-test | King of the hill, a race, a figure 8 or a demo derby against seven others, at any time of day and in any weather |
+| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, crashes, a race's rules, a derby's with its arena and bots, the truck and trailer with the hill's rules and bots, the weather and what it does to the grip, career mode's book-keeping, what tyres throw up and leave behind, everything you hear, and what goes over the network, in plain C++, on top of `native/core` | Drives like the Godot game but for the tyres and springs, and crashes its own way (see below) |
+| `Source/DemolitionHill/DH*` | The Unreal side: cars, the truck and its trailer, track, the county fair round it, flying dirt and tyre tracks, falling snow and rain, sky and light, headlights, camera, menus, sound output, self-test | King of the hill, a race, a figure 8 or a demo derby against seven others, at any time of day and in any weather, or a career of them |
 | `Art` | The cars and their textures (from `Scripts/fit_car.py`), the eleven drivers (from `Scripts/fit_drivers.py`), a wheel and noise from the Godot game, a lump of mud, and a cloudy sky | |
 | `Scripts/fit_car.py` | Turns a downloaded car model into one of ours: size, wheels, panels that come off. All six cars and the truck are ([ASSETS.md](../ASSETS.md)) | Works |
 | `Scripts/fit_drivers.py` | Makes the people who drive out of MakeHuman's, seated and with their hands on the wheel | Works |
 | `Scripts/fit_trailer.py` | The same for the trailer and its ramp | Works |
 | `Scripts/import_art.py` | Makes Unreal materials and meshes out of `Art` and `game/assets`, and brings the recordings over | Works |
 | `Tests` | Recordings of the Godot game and the test that holds `Core` against them | Runs without either engine |
+
+## Career
+
+*Career* in the menu: you start with $1,200, buy a used car and take it to one event after another. Whatever happens to it
+stays that way, dents, lost panels, broken windows and all, until you pay to have the engine, the radiator, the body or the
+wheels mended. An engine under 15 % can't enter; if nothing you own runs and you can't afford anything that does, somebody
+gives you an old hatch.
+
+There are five leagues, from the backyard (3 others, $500 for the winner, nothing to enter) over the county fair, regional and state
+to the national final (15 others, $4,000, and $400 to enter). Enough wins move you up: 2, 3, 3, 4, and one national win makes
+you champion. The second gets half the purse and the third a quarter, but for the trailer, where only two are paid. The further
+up, the quicker and rougher the others, the better their cars and the worse the weather. After each event there's a new
+week, with one of every kind of event, always a free one among them, and five other cars for sale. There's no second try: Enter twice, *Leave* or closing the
+game in the middle of an event ends it without a prize, and the car stays as it is then.
+
+It's saved after everything you do, in `Saved/Career/career.txt`. A file that can't be read is kept beside it as
+`career-broken-...txt`, and a new career begins. The rules are `Core/src/career.cpp`, the pages `DHCareer.cpp`. Rules, prices
+and leagues follow the career mode of Jim Smith's [Demolition Hill](https://github.com/benzmac16v/demolition-hill) (GPL-3.0-or-later).
+Tyres and accessories, which his has too, aren't in this one.
 
 ## Playing together
 
@@ -135,6 +154,10 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-netlag=MS`, `-netjitter=MS`, `-netloss=PERCENT` | A bad line, each way |
 | `-netlocal` | Nobody outside this PC can join; so it is in tests |
 | `-menutest=host`, `-menutest=guest` | Started together: find, join and leave each other through the menus |
+| `-career=0..4` | With `-test`: one event of a made-up career: king of the hill, race, figure 8, demo derby, road course |
+| `-league=0..4` | With `-career`: in which league (the backyard without it) |
+| `-leave` | With `-career`: closes the game in the middle of the event |
+| `-menutest=career` | Only the career part of `-menutest` |
 | `-menutest=people` | Takes a picture of every driver, and of the tallest hat in every car |
 
 ## Checking it against the Godot game
@@ -155,7 +178,9 @@ whole derbies on every surface, and checks that each has a winner, that nobody l
 or hide. `Tests/test_crash.cpp` drives them into
 walls, the rig and each other, and checks how long that takes, how hard it is and what's left. `Tests/test_sound.cpp` checks what is heard when and how
 loud it comes out; `sound_tests out.wav` also writes half a minute to listen to. `Tests/test_net.cpp` has a host and
-guests play over lines with lag, jitter and loss, and feeds them garbage.
+guests play over lines with lag, jitter and loss, and feeds them garbage. `Tests/test_career.cpp` plays 40 careers of 400
+events each and checks that nobody gets stuck or into debt, that mending wrecks to sell them never pays, that a worn car
+comes back the same, and that a broken save file does no harm.
 
 For the comparison the port drives on the Godot game's springs and tyres. The cars may differ by at most 0.25 m/s, 2 degrees and 1.5 m. Measured: 0.09 m/s, 0.6 degrees and 0.82 m. The test
 stands a plain rigid body in for the engine, so it says nothing about Unreal's own physics.

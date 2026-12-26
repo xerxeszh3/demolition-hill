@@ -593,7 +593,7 @@ void UDHBodywork::Show(FDHPart& Part)
 			}
 			const FVector3f To(Points[i]);
 			const bool bGone = Part.Panes && Part.Panes->panes()[Part.Panes->pane_of(At)].state == dh::port::Glazing::State::Gone;
-			Part.Behind[At] = bGone ? FVector3f::ZeroVector : Part.Going[At] + Part.Behind[At] * Left - To;
+			Part.Behind[At] = bGone || Part.bAtOnce ? FVector3f::ZeroVector : Part.Going[At] + Part.Behind[At] * Left - To;
 			Part.Going[At] = To;
 			Behind[i] = FVector2D(Part.Behind[At].X, Part.Behind[At].Y);
 			Below[i] = FVector2D(Part.Behind[At].Z, 0.0);
@@ -613,7 +613,8 @@ void UDHBodywork::Show(FDHPart& Part)
 			Part.Bent->UpdateMeshSection(s, Points, Normals, UVs, Hurt, Behind, Below, Colors, TArray<FProcMeshTangent>());
 		}
 	}
-	Part.Folding = 0.0;
+	Part.Folding = Part.bAtOnce ? 1e9 : 0.0;
+	Part.bAtOnce = false;
 	Fold(Part, 0.0);
 	if (bNew)
 	{
@@ -695,6 +696,43 @@ void UDHBodywork::Tell(uint8 Repairs, const dh::port::Health& Health)
 	}
 }
 
+void UDHBodywork::Wear(const dh::port::Wear& Was)
+{
+	Repair();
+	Wreck.wear(Was);
+	std::vector<dh::port::Dent> Dents;
+	for (const dh::port::Impact& Mark : Was.marks)
+	{
+		dh::port::Dent Dent;
+		if (dh::port::dent_from(Mark, Dent))
+		{
+			Dents.push_back(Dent);
+		}
+	}
+	for (FDHPart& Part : Parts)
+	{
+		if (Part.Piece != INDEX_NONE && Wreck.pieces()[Part.Piece].state == dh::port::Wreck::State::Gone)
+		{
+			Part.Whole->SetVisibility(false);
+			continue;
+		}
+		if (!Part.Shape || Dents.empty())
+		{
+			continue;
+		}
+		Part.Waiting = Dents;
+		Part.bAtOnce = true;
+		if (Part.Panes)
+		{
+			for (const dh::port::Impact& Mark : Was.marks)
+			{
+				Part.Panes->hit(Mark);
+			}
+		}
+	}
+	Shine(Burning);
+}
+
 void UDHBodywork::Repair()
 {
 	++RepairsDone;
@@ -709,6 +747,7 @@ void UDHBodywork::Repair()
 		Part.Waiting.clear();
 		Part.Metal.Reset();
 		Part.Folding = 1e9;
+		Part.bAtOnce = false;
 		if (Part.Panes)
 		{
 			Part.Panes->repair();

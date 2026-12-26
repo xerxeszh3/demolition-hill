@@ -96,6 +96,7 @@ struct FDHField
 	int32 Laps = 0;                 // of a plain race; 0 goes on for ever
 	bool bDerby = false;            // no race at all: the last one running wins
 	double Frailty = 1.0;           // how much more than usual a knock costs
+	bool bKeeps = false;            // in a career: nobody mends anything on the way
 	int32 Humans = 1;               // the first so many cars; they line up at the back
 	int32 Me = 0;                   // the player at this PC
 	bool bShared = false;           // others see this round from their own PCs...
@@ -203,6 +204,8 @@ public:
 	/** What to call it. */
 	FString Title;
 	void Paint(const FLinearColor& Color);
+	/** Before BeginPlay: what it has been through already. */
+	void Used(const dh::port::Wear& Was);
 	/** Where it and its wheels are, for the dirt they throw up. */
 	dh::port::SprayCar Trace() const;
 	void AddGrime(const dh::port::Grime& More, bool bSnow);
@@ -319,6 +322,8 @@ private:
 	int32 Style_ = 0;
 	FLinearColor Color_ = FLinearColor::White;
 	bool bPainted = false;
+	dh::port::Wear Began;  // as it came to the track
+	bool bUsed = false;
 	bool bWheelsFaceOut = false;
 	std::vector<dh::port::Impact> Knocks;  // since the last TakeNoise
 	std::vector<dh::port::KnockNews> News;  // since the last TakeNews

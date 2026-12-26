@@ -23,15 +23,6 @@ namespace
 	constexpr const TCHAR* DriverRow = TEXT("Driver");
 	constexpr const TCHAR* AboutSettings = TEXT("Sound, picture and controls.");
 
-	const TCHAR* const TimeNames[] = {TEXT("Night"), TEXT("Late afternoon"), TEXT("Sunset"), TEXT("Early morning")};
-
-	const TCHAR* WeatherName(int32 Weather, int32 Paving)
-	{
-		const TCHAR* const Names[] = {TEXT("Clear"), TEXT("Rain"), TEXT("Fog")};
-		const TCHAR* const InSnow[] = {TEXT("Light snow"), TEXT("Heavy snow"), TEXT("Fog")};
-		return (Paving == 2 ? InSnow : Names)[Weather];
-	}
-
 	int32 Around(int32 Value, int32 By, int32 Count)
 	{
 		return ((Value + By) % Count + Count) % Count;
@@ -80,6 +71,8 @@ namespace
 		TEXT("#Drivers"),
 		TEXT("Made with the people, clothes and hair of MakeHuman by Data Collection AB, Joel Palmius, Jonas Hauquier and its community (CC0) - makehumancommunity.org"),
 		TEXT("Their company at the fair, cigarettes and all, follows Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
+		TEXT("#Career"),
+		TEXT("Its rules, prices and leagues follow the career mode of Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
 		TEXT("#Engines"),
 		TEXT("Close up they run on a gas simulation adapted from Firing Order, copyright 2026 Meenic, MIT License - github.com/Meenic/firing-order"),
 		TEXT("#Sounds"),
@@ -116,6 +109,10 @@ FDHMenuPage ADHGameMode::MainPage()
 		Session->bInMenu = false;
 		Session->MenuRow = 0;
 		LoadAgain(TEXT("Loading..."));
+	}));
+	Page.Rows.Add(Action(TEXT("Career"), TEXT("Buy a car, win money with it and keep it running, from somebody's back field to the national final. Damage stays until you've paid for it."), [this] {
+		ShowMine();
+		Menu->Show(CareerPage());
 	}));
 	Page.Rows.Add(Action(TEXT("Play together"), TEXT("With friends, each at their own PC: on the same network, or on the same VPN."), [this] { Menu->Show(TogetherPage()); }));
 	AddCarRows(Page);
@@ -166,11 +163,11 @@ void ADHGameMode::AddPlanRows(FDHMenuPage& Page, TFunction<FDHMenuPage()> Again)
 		It.Paving = Around(It.Paving, By, 3);
 		Reload();
 	}));
-	Page.Rows.Add(Choice(TEXT("Time"), TEXT("Under the lights, in the last of the sun, or before the fair opens."), [&It] { return FString(TimeNames[It.Time]); }, [&It, Reload](int32 By) {
+	Page.Rows.Add(Choice(TEXT("Time"), TEXT("Under the lights, in the last of the sun, or before the fair opens."), [&It] { return FString(FDHChoices::TimeName(It.Time)); }, [&It, Reload](int32 By) {
 		It.Time = Around(It.Time, By, int32(dh::port::Daytime::Count));
 		Reload();
 	}));
-	Page.Rows.Add(Choice(TEXT("Weather"), TEXT("Rain makes asphalt slippery and clay greasy, and stands in puddles that are worse. In snow it just snows harder. Fog hides who's coming."), [&It] { return FString(WeatherName(It.Weather, It.Paving)); }, [&It, Reload](int32 By) {
+	Page.Rows.Add(Choice(TEXT("Weather"), TEXT("Rain makes asphalt slippery and clay greasy, and stands in puddles that are worse. In snow it just snows harder. Fog hides who's coming."), [&It] { return FString(FDHChoices::WeatherName(It.Weather, It.Paving)); }, [&It, Reload](int32 By) {
 		It.Weather = Around(It.Weather, By, int32(dh::port::Weather::Count));
 		Reload();
 	}));
@@ -269,7 +266,7 @@ FDHMenuPage ADHGameMode::TogetherPage()
 		Net().Trouble.Reset();
 		Session->Choices.Clamp();
 		Session->Remember();
-		Menu->Show(MainPage(), 1);
+		Menu->Show(MainPage(), 2);
 	};
 	Page.Rows.Add(Action(TEXT("Back"), FString(), Page.Back));
 	return Page;
@@ -312,7 +309,7 @@ FDHMenuPage ADHGameMode::LobbyPage()
 		const dh::port::Plan& Plan = Guest->plan();
 		const TCHAR* Pavings[] = {TEXT("clay"), TEXT("asphalt"), TEXT("snow")};
 		Page.Text.Add(TEXT("#Next round"));
-		Page.Text.Add(FString::Printf(TEXT("%s on %s, %s, %s, %d bots"), Plan.hill ? TEXT("King of the hill") : Plan.derby ? TEXT("Demo derby") : *FString::Printf(TEXT("%s over %d %s"), Plan.eight ? TEXT("Figure 8") : Plan.road ? TEXT("Road course") : TEXT("Race"), Plan.laps, Plan.laps == 1 ? TEXT("lap") : TEXT("laps")), Pavings[Plan.paving], *FString(TimeNames[Plan.time]).ToLower(), *FString(WeatherName(Plan.weather, Plan.paving)).ToLower(), Plan.bots));
+		Page.Text.Add(FString::Printf(TEXT("%s on %s, %s, %s, %d bots"), Plan.hill ? TEXT("King of the hill") : Plan.derby ? TEXT("Demo derby") : *FString::Printf(TEXT("%s over %d %s"), Plan.eight ? TEXT("Figure 8") : Plan.road ? TEXT("Road course") : TEXT("Race"), Plan.laps, Plan.laps == 1 ? TEXT("lap") : TEXT("laps")), Pavings[Plan.paving], *FString(FDHChoices::TimeName(Plan.time)).ToLower(), *FString(FDHChoices::WeatherName(Plan.weather, Plan.paving)).ToLower(), Plan.bots));
 	}
 	AddCarRows(Page);
 	if (Host)
@@ -539,6 +536,13 @@ FDHMenuPage ADHGameMode::PausePage()
 		Page.Rows.Add(Action(TEXT("Leave"), IsGuest() ? TEXT("The others play on without you.") : TEXT("Ends the game for everybody."), [this] { LeaveTogether(); }));
 		return Page;
 	}
+	if (InCareer())
+	{
+		Page.Under = Stakes();
+		Page.Rows.Add(Action(TEXT("Settings"), AboutSettings, [this] { Menu->Show(SettingsPage([this] { Menu->Show(PausePage(), 1); })); }));
+		Page.Rows.Add(Action(TEXT("Leave"), bSettled ? Takings() : FString(TEXT("Back to the garage without a prize. The fee is gone, and the car stays as it is now.")), [this] { LeaveEvent(); }));
+		return Page;
+	}
 	Page.Rows.Add(Action(TEXT("Start over"), TEXT("Everybody back on the grid, all cars repaired."), [this] {
 		if (OnTheHill() || Laps() > 0)
 		{
@@ -646,6 +650,10 @@ void ADHGameMode::RunMenu()
 
 void ADHGameMode::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (InCareer() && !bSettled)
+	{
+		Settle(0, true);  // the window was closed
+	}
 	CloseMenu();
 	Contacts.Stop();
 	Super::EndPlay(Reason);

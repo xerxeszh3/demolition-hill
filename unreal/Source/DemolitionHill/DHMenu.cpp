@@ -108,6 +108,36 @@ public:
 				]
 			];
 		}
+		else if (Row.Go && Row.Value)
+		{
+			if (Row.Bar)
+			{
+				constexpr float Long = 130.0f;
+				Parts->AddSlot().AutoWidth().VAlign(VAlign_Center)
+				[
+					SNew(SBox).WidthOverride(Long).HeightOverride(8.0f)
+					[
+						SNew(SOverlay)
+						+ SOverlay::Slot()[SNew(SImage).Image(White()).ColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f, 0.14f))]
+						+ SOverlay::Slot().HAlign(HAlign_Left)
+						[
+							SNew(SBox).WidthOverride_Lambda([this] { return FOptionalSize(float(Long * Mine().Bar())); })
+							[
+								SNew(SImage).Image(White()).ColorAndOpacity_Lambda([this] { return FSlateColor(FMath::Lerp(FLinearColor(0.8f, 0.09f, 0.03f), FLinearColor(0.32f, 0.6f, 0.12f), float(FMath::Clamp(Mine().Bar() * 1.3 - 0.15, 0.0, 1.0)))); })
+							]
+						]
+					]
+				];
+			}
+			Parts->AddSlot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(SBox).MinDesiredWidth(110.0f).HAlign(HAlign_Right)
+				[
+					SNew(STextBlock).Font(Font(TEXT("Regular"), 17.0f)).ColorAndOpacity(FSlateColor(Bright))
+					.Text_Lambda([this] { return FText::FromString(Mine().Value()); })
+				]
+			];
+		}
 		else if (Row.Step)
 		{
 			const auto Arrow = [Lit](const TCHAR* Which) {
@@ -302,6 +332,11 @@ void SDHMenu::Select(int32 Row)
 	if (Page.Rows.IsValidIndex(Row))
 	{
 		Note->SetText(FText::FromString(Page.Rows[Row].Note));
+		if (Page.Rows[Row].Look)
+		{
+			const TFunction<void()> Look = Page.Rows[Row].Look;
+			Look();
+		}
 	}
 }
 

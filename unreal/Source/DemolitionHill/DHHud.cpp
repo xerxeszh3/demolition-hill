@@ -160,17 +160,21 @@ void ADHHud::DrawHill(const ADHCar& Car, const ADHGameMode& Mode)
 		{
 			Announce(Next == &Car ? FString(TEXT("You came second")) : Next->Title + TEXT(" came second"), FLinearColor::White, 0.35f, 2.0f);
 		}
-		Announce(Mode.IsGuest() ? TEXT("The host starts the next round") : TEXT("Enter for another round"), FLinearColor::White, 0.41f, 2.0f);
-		Announce(Mode.Score(), Amber, 0.47f, 2.0f);
+		Announce(Mode.IsGuest() ? TEXT("The host starts the next round") : Mode.InCareer() ? TEXT("Enter for the garage") : TEXT("Enter for another round"), FLinearColor::White, 0.41f, 2.0f);
+		Announce(Mode.InCareer() ? Mode.Takings() : Mode.Score(), Amber, 0.47f, 2.0f);
 		return;
 	}
 	if (Mine.Engine <= 0.0)
 	{
-		Announce(Mode.Online() ? TEXT("Engine's dead: you're out until the next round") : TEXT("Engine's dead: Enter for another round"), Alarm, 0.3f, 2.5f);
+		Announce(Mode.Online() ? TEXT("Engine's dead: you're out until the next round") : Mode.InCareer() ? TEXT("Engine's dead: Enter for the garage, or see how it ends") : TEXT("Engine's dead: Enter for another round"), Alarm, 0.3f, 2.5f);
 	}
 	else if (Mode.RestartArmed() > 0.0f)
 	{
-		Announce(TEXT("Enter again to start over"), FLinearColor::White, 0.3f, 2.0f);
+		Announce(Mode.InCareer() ? TEXT("Enter again to leave, without a prize") : TEXT("Enter again to start over"), FLinearColor::White, 0.3f, 2.0f);
+	}
+	if (Mine.HeldFor > 0.0 && Mode.InCareer())
+	{
+		Announce(Mode.Stakes(), Amber, 0.14f, 2.0f);
 	}
 	if (Mine.HeldFor > 0.0)
 	{
@@ -248,7 +252,7 @@ void ADHHud::DrawRace(const ADHCar& Car, const ADHGameMode& Mode)
 			: Me.home ? TEXT("You came ") + Nth(Place) : FString(All.front().home ? TEXT("Race over") : TEXT("Nobody's left"));
 		Announce(How, Amber, 0.1f, 5.0f);
 		DrawResults(All, Car, Mode);
-		Announce(!Mode.Online() ? FString(TEXT("Enter for another race, Esc for the menu"))
+		Announce(Mode.InCareer() ? Mode.Takings() + TEXT("    Enter for the garage") : !Mode.Online() ? FString(TEXT("Enter for another race, Esc for the menu"))
 			: !Mode.RoundOver() ? FString(TEXT("Some are still on their way"))
 			: (Mode.IsGuest() ? TEXT("The host starts the next race    ") : TEXT("Enter for another race    ")) + Mode.Score(), FLinearColor::White, 0.93f, 1.8f);
 		return;
@@ -257,13 +261,21 @@ void ADHHud::DrawRace(const ADHCar& Car, const ADHGameMode& Mode)
 	{
 		DrawText(FString::Printf(TEXT("%d / %d"), Place, int32(All.size())), FLinearColor::White, 40.0f * Unit(), 40.0f * Unit(), GEngine->GetLargeFont(), 3.0f * Unit());
 	}
-	if (Mine.Engine <= 0.0)
+	if (Mine.HeldFor > 0.0 && Mode.InCareer())
+	{
+		Announce(Mode.Stakes(), Amber, 0.14f, 2.0f);
+	}
+	if (Mine.Engine <= 0.0 && Mode.InCareer())
+	{
+		Announce(TEXT("Engine's dead, and there's no other: Enter for the garage"), Alarm, 0.3f, 2.5f);
+	}
+	else if (Mine.Engine <= 0.0)
 	{
 		Announce(TEXT("Engine's dead: ") + DHControls::Hint(EDHAction::Reset) + (Mode.Online() ? TEXT(" for a repaired car") : TEXT(" for a repaired car, Enter for another race")), Alarm, 0.3f, 2.5f);
 	}
 	else if (Mode.RestartArmed() > 0.0f)
 	{
-		Announce(TEXT("Enter again to start over"), FLinearColor::White, 0.3f, 2.0f);
+		Announce(Mode.InCareer() ? TEXT("Enter again to leave, without a prize") : TEXT("Enter again to start over"), FLinearColor::White, 0.3f, 2.0f);
 	}
 	else if (Mode.Decided())
 	{
@@ -319,7 +331,7 @@ void ADHHud::DrawDerby(const ADHCar& Car, const ADHGameMode& Mode)
 			Right(FString::FromInt(Its.hits), Color, 620.0f, Down);
 			Right(bIn && !Now.finished() ? FString(TEXT("still running")) : Minutes(Its.lasted), Color, 870.0f, Down);
 		}
-		const FString Next = !Now.finished() ? FString(Mode.Online() ? TEXT("You're in again when the last one's left") : TEXT("Enter for another derby, or see how this one ends"))
+		const FString Next = Mode.InCareer() ? Mode.Takings() + (Now.finished() ? TEXT("    Enter for the garage") : TEXT("    Enter for the garage, or see how this one ends")) : !Now.finished() ? FString(Mode.Online() ? TEXT("You're in again when the last one's left") : TEXT("Enter for another derby, or see how this one ends"))
 			: !Mode.Online() ? FString(TEXT("Enter for another derby, Esc for the menu"))
 			: (Mode.IsGuest() ? TEXT("The host starts the next derby    ") : TEXT("Enter for another derby    ")) + Mode.Score();
 		Announce(Next, FLinearColor::White, 0.93f, 1.8f);
@@ -328,13 +340,17 @@ void ADHHud::DrawDerby(const ADHCar& Car, const ADHGameMode& Mode)
 	const FDHCarStatus Mine = Car.Status();
 	DrawText(FString::Printf(TEXT("%d of %d still running"), Now.running(), Count), FLinearColor::White, 40.0f * One, 40.0f * One, Font, 2.4f * One);
 	DrawText(FString::Printf(TEXT("%s   %d %s"), *Minutes(Now.time()), Now.cars()[Me].hits, Now.cars()[Me].hits == 1 ? TEXT("hit") : TEXT("hits")), FLinearColor(0.8f, 0.8f, 0.8f), 40.0f * One, 92.0f * One, Font, 1.6f * One);
+	if (Mine.HeldFor > 0.0 && Mode.InCareer())
+	{
+		Announce(Mode.Stakes(), Amber, 0.14f, 2.0f);
+	}
 	if (Mine.HeldFor > 0.0)
 	{
 		Announce(TEXT("Last car running wins! A minute without a hit and you're out"), FLinearColor::White, 0.2f, 2.0f);
 	}
 	else if (Mode.RestartArmed() > 0.0f)
 	{
-		Announce(TEXT("Enter again to start over"), FLinearColor::White, 0.3f, 2.0f);
+		Announce(Mode.InCareer() ? TEXT("Enter again to leave, without a prize") : TEXT("Enter again to start over"), FLinearColor::White, 0.3f, 2.0f);
 	}
 	else if (Now.warned(Me))
 	{

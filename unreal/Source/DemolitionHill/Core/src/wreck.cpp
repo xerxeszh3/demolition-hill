@@ -91,6 +91,36 @@ bool dent_from(const Impact& impact, Dent& dent) {
     return true;
 }
 
+void Wear::scuff(BodyStyle style, std::uint32_t seed) {
+    constexpr double kEach = 20.0;  // health a knock costs, about
+    const ColliderBox box = car_setup(style).lower;
+    marks.clear();
+    std::uint32_t throws = 0;
+    const auto between = [&](double from, double to) { return from + (to - from) * dice(seed * 2654435761u + 7919u * ++throws); };
+    for (int side = damage::kFront; side <= damage::kRight; ++side) {
+        const double gone = damage::kFullHealth - health[static_cast<std::size_t>(side)];
+        const int count = static_cast<int>(std::ceil(gone / kEach - 0.25));
+        for (int i = 0; i < count; ++i) {
+            const bool ends = side == damage::kFront || side == damage::kRear;
+            const double out = side == damage::kFront || side == damage::kLeft ? -1.0 : 1.0;
+            Impact knock;
+            knock.damage = gone / count;
+            knock.impulse = 3000.0 + knock.damage * 300.0;
+            knock.point.y = box.center.y + between(-0.1, 0.25);
+            if (ends) {
+                knock.point.z = box.center.z + out * box.size.z * 0.5;
+                knock.point.x = box.center.x + between(-0.42, 0.42) * box.size.x;
+                knock.push = Vec3{between(-0.4, 0.4), 0.0, -out}.normalized();
+            } else {
+                knock.point.x = box.center.x + out * box.size.x * 0.5;
+                knock.point.z = box.center.z + between(-0.42, 0.42) * box.size.z;
+                knock.push = Vec3{-out, 0.0, between(-0.4, 0.4)}.normalized();
+            }
+            marks.push_back(knock);
+        }
+    }
+}
+
 Pose Wreck::Piece::pose() const {
     Pose at;
     at.right = at.right.rotated(spec.axis, angle);
@@ -131,11 +161,47 @@ void Wreck::repair() {
     touches_.clear();
     crashes_.clear();
     told_.clear();
+    marks_.clear();
     for (Piece& piece : pieces_) {
         piece.state = State::Attached;
         piece.angle = piece.speed = 0.0;
         piece.torn_in = -1.0;
         piece.knocked_off = false;
+    }
+}
+
+void Wreck::wear(const Wear& was) {
+    repair();
+    model_.unpack(was.health);
+    marks_ = was.marks;
+    for (std::size_t i = 0; i < pieces_.size(); ++i) {
+        const bool lost = i < 32 && (was.lost >> i & 1u) != 0;
+        pieces_[i].state = lost ? State::Gone : state_for(pieces_[i]);
+    }
+}
+
+Wear Wreck::worn() const {
+    Wear now;
+    now.health = model_.pack();
+    now.marks = marks_;
+    for (std::size_t i = 0; i < pieces_.size() && i < 32; ++i) {
+        // One that's about to fly off has.
+        if (pieces_[i].state == State::Gone || pieces_[i].knocked_off || pieces_[i].torn_in > 0.0) {
+            now.lost |= 1u << i;
+        }
+    }
+    return now;
+}
+
+// The hardest are kept, if there are too many.
+void Wreck::mark(const Impact& impact) {
+    Dent dent;
+    if (!dent_from(impact, dent)) {
+        return;
+    }
+    marks_.push_back(impact);
+    if (marks_.size() > Wear::kMostMarks) {
+        marks_.erase(std::min_element(marks_.begin(), marks_.end(), [](const Impact& a, const Impact& b) { return std::tie(a.damage, a.impulse) < std::tie(b.damage, b.impulse); }));
     }
 }
 
@@ -252,6 +318,7 @@ void Wreck::tell(const std::array<std::uint8_t, damage::kZoneCount>& health) {
 
 void Wreck::feel(const Impact& impact) {
     impacts_.push_back(impact);
+    mark(impact);
     if (impact.damage < 25.0) {
         return;
     }

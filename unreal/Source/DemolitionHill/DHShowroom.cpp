@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "DHShowroom.h"
 
+#include <algorithm>
+
 #include "Camera/CameraComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -82,8 +84,12 @@ void ADHShowroom::Open(bool bNight)
 	}
 }
 
-void ADHShowroom::Show(int32 Style, const FLinearColor& Paint, int32 Person)
+void ADHShowroom::Show(int32 Style, const FLinearColor& Paint, int32 Person, const dh::port::Wear& Wear)
 {
+	const auto Same = [](const dh::port::Wear& A, const dh::port::Wear& B) {
+		return A.health == B.health && A.lost == B.lost && std::equal(A.marks.begin(), A.marks.end(), B.marks.begin(), B.marks.end(), [](const dh::port::Impact& P, const dh::port::Impact& Q) { return P.impulse == Q.impulse && P.point.x == Q.point.x && P.point.z == Q.point.z; });
+	};
+	const bool bNew = Shown != Style;
 	if (Shown != Style || Sitting != Person)
 	{
 		Sitting = Person;
@@ -96,7 +102,11 @@ void ADHShowroom::Show(int32 Style, const FLinearColor& Paint, int32 Person)
 				Child->DestroyComponent();
 			}
 			Occupant->DestroyComponent();
+			Occupant = nullptr;
 		}
+	}
+	if (!Occupant && Person != INDEX_NONE)
+	{
 		Occupant = NewObject<UDHDriver>(this);
 		Occupant->SetupAttachment(Stand);
 		Occupant->RegisterComponent();
@@ -152,6 +162,11 @@ void ADHShowroom::Show(int32 Style, const FLinearColor& Paint, int32 Person)
 			Wheels.Add(Wheel);
 		}
 	}
+	if (bNew || !Same(Worn, Wear))
+	{
+		Worn = Wear;
+		Body->Wear(Worn);
+	}
 	Body->Paint(Paint);
 }
 
@@ -159,6 +174,13 @@ void ADHShowroom::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	Clock += DeltaSeconds;
+	if (Body)
+	{
+		// Dents come up when they're ready, and what's loose swings.
+		dh::port::SprayCar Still;
+		Still.pose = DHConvert::Pose(Body->GetComponentLocation(), Body->GetComponentQuat());
+		Body->Step(DeltaSeconds, Still, nullptr);
+	}
 	Near = FMath::FInterpTo(Near, bClose && Occupant ? 1.0f : 0.0f, DeltaSeconds, CloseQuick);
 	const double Yaw = Stand->GetRelativeRotation().Yaw;
 	const double Rest = CloseYaw + (Shown == int32(dh::port::BodyStyle::Hatch) ? PastMirror : 0.0f) + CloseSwing * FMath::Sin(Clock * 0.45f);

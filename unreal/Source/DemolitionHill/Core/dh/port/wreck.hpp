@@ -39,6 +39,19 @@ struct Impact {
     double damage = 0.0;   // health it cost
 };
 
+// What a car has been through, to start from: a used one, or one's own.
+struct Wear {
+    static constexpr std::size_t kMostMarks = 48;
+
+    std::array<std::uint8_t, damage::kZoneCount> health;
+    std::vector<Impact> marks;  // the knocks that show, in order
+    std::uint32_t lost = 0;     // pieces that are gone, a bit for each of the Wreck's
+
+    Wear() { health.fill(static_cast<std::uint8_t>(damage::kFullHealth)); }
+    // Marks that go with its health, wherever nobody saw what happened.
+    void scuff(BodyStyle style, std::uint32_t seed);
+};
+
 // What a knock does to sheet metal.
 struct Dent {
     bool bends = false;
@@ -81,6 +94,9 @@ public:
     // `ground`: height of the ground under the car in its space.
     void step(double dt, const Pose& pose, const Vec3& velocity, double forward_speed, double ground);
     void repair();
+    // Whole but for this. None of it counts as happening now.
+    void wear(const Wear& was);
+    Wear worn() const;
     // How much harder than usual every knock is on it.
     void set_frailty(double times) { frailty_ = times; }
     // The engine dies, whatever state it's in.
@@ -130,6 +146,7 @@ private:
     void step_crashes(double dt);
     void land(const Touch& touch);
     void feel(const Impact& impact);
+    void mark(const Impact& impact);
     State state_for(const Piece& piece) const;
     void enter(std::size_t index, State state);
     void swing(Piece& piece, const Vec3& felt, double forward_speed, double ground, double dt);
@@ -141,6 +158,7 @@ private:
     std::vector<Crash> crashes_;
     std::vector<Impact> impacts_;
     std::vector<Impact> told_;
+    std::vector<Impact> marks_;  // since it was whole
     bool follows_ = false;
     std::vector<int> broken_;
     std::vector<Vec3> dragging_;

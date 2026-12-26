@@ -4,6 +4,8 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 
+#include "dh/port/wreck.hpp"
+
 #include "DHShowroom.generated.h"
 
 class UCameraComponent;
@@ -20,7 +22,8 @@ class ADHShowroom : public AActor
 public:
 	ADHShowroom();
 	void Open(bool bNight);
-	void Show(int32 Style, const FLinearColor& Paint, int32 Person);
+	/** Nobody in it if there's no such Person. */
+	void Show(int32 Style, const FLinearColor& Paint, int32 Person, const dh::port::Wear& Wear = dh::port::Wear());
 	/** Up close, at whoever drives it. */
 	void LookIn(bool bIn) { bClose = bIn; }
 	virtual void Tick(float DeltaSeconds) override;
@@ -39,6 +42,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<UDHDriver> Occupant;
 	int32 Shown = INDEX_NONE;
+	dh::port::Wear Worn;
 	int32 Sitting = INDEX_NONE;
 	bool bClose = false;
 	float Near = 0.0f;  // 0..1, how close the camera has got

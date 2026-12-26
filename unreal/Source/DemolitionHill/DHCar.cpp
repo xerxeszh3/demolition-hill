@@ -197,6 +197,12 @@ void ADHCar::Meet(const TSharedRef<FDHCrashes>& Everybody)
 	CrashIndex = Crashes->Add(this, Spec);
 }
 
+void ADHCar::Used(const dh::port::Wear& Was)
+{
+	Began = Was;
+	bUsed = true;
+}
+
 void ADHCar::BeforeCrashes(dh::port::CrashBody& Crash)
 {
 	FScopeLock Hold(&Lock);
@@ -206,11 +212,15 @@ void ADHCar::BeforeCrashes(dh::port::CrashBody& Crash)
 		Crash.metal.reset();
 		Crash.shaken = {};
 	}
+	constexpr double MostCrushed = 0.9;
+	const int32 Zones[] = {dh::damage::kFront, dh::damage::kRear, dh::damage::kLeft, dh::damage::kRight};
+	for (int32 Face = 0; bUsed && Face < dh::port::Crumple::kFaces; ++Face)
+	{
+		Crash.metal.ensure_crushed(Face, (1.0 - Began.health[Zones[Face]] / dh::damage::kFullHealth) * MostCrushed);
+	}
 	if (Field && Field->bGuest)
 	{
 		// The host's crashes are the ones that count: at least as crushed as it is hurt there.
-		constexpr double MostCrushed = 0.9;
-		const int32 Zones[] = {dh::damage::kFront, dh::damage::kRear, dh::damage::kLeft, dh::damage::kRight};
 		for (int32 Face = 0; Face < dh::port::Crumple::kFaces; ++Face)
 		{
 			Crash.metal.ensure_crushed(Face, (1.0 - Health[Zones[Face]] / dh::damage::kFullHealth) * MostCrushed);
@@ -311,9 +321,9 @@ void ADHCar::PutBack()
 	}
 	if (!Body->State().alive())
 	{
-		if (Field && (Field->Trailer || Field->bDerby))
+		if (Field && (Field->Trailer || Field->bDerby || Field->bKeeps))
 		{
-			return;  // out until the next round
+			return;  // out until the next round, or for good
 		}
 		Body->Repair();
 	}
@@ -425,6 +435,10 @@ void ADHCar::BeginPlay()
 {
 	Super::BeginPlay();
 	Body->Build(Spec, Style_, uint32(Style_ * 101 + FieldIndex * 13 + 7));
+	if (bUsed)
+	{
+		Body->Wear(Began);
+	}
 	if (Field && Field->bGuest)
 	{
 		Body->Follow();

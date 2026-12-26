@@ -71,20 +71,6 @@ void ADHGameMode::StartPlay()
 	Super::StartPlay();
 	const TCHAR* Line = FCommandLine::Get();
 	Session = GetGameInstance()->GetSubsystem<UDHSession>();
-	const bool bOnline = Online();
-	FDHChoices Chosen = Session->Choices;
-	if (bOnline)
-	{
-		const dh::port::RoundConfig& Round = *Net().Round;
-		Chosen.Paving = Round.plan.paving;
-		Chosen.Time = Round.plan.time;
-		Chosen.Weather = Round.plan.weather;
-		Chosen.Game = int32(Round.plan.hill ? EDHGame::Hill : Round.plan.eight ? EDHGame::Eight : Round.plan.derby ? EDHGame::Derby : Round.plan.road ? EDHGame::Road : EDHGame::Race);
-		Chosen.Laps = Round.plan.laps;
-		Chosen.Bots = int32(Round.cars.size()) - 1;
-	}
-	const int32 Paving = Chosen.Paving;
-	const bool bShow = Session->bInMenu;
 	FParse::Value(Line, TEXT("-test="), TestLaps);
 	FString Which;
 	bMenuTest = FParse::Param(Line, TEXT("menutest")) || FParse::Value(Line, TEXT("-menutest="), Which);
@@ -100,6 +86,26 @@ void ADHGameMode::StartPlay()
 			IFileManager::Get().DeleteDirectory(*TestFolder, false, true);
 		}
 	}
+	const bool bOnline = Online();
+	int32 Contest = INDEX_NONE;
+	if (!Session->Event && FParse::Value(Line, TEXT("-career="), Contest) && UDHUserSettings::Testing())
+	{
+		StartTestCareer(Contest);
+	}
+	bEvent = !Session->bInMenu && Session->Event.IsSet();
+	FDHChoices Chosen = Session->bInMenu ? Session->Choices : Session->Playing();
+	if (bOnline)
+	{
+		const dh::port::RoundConfig& Round = *Net().Round;
+		Chosen.Paving = Round.plan.paving;
+		Chosen.Time = Round.plan.time;
+		Chosen.Weather = Round.plan.weather;
+		Chosen.Game = int32(Round.plan.hill ? EDHGame::Hill : Round.plan.eight ? EDHGame::Eight : Round.plan.derby ? EDHGame::Derby : Round.plan.road ? EDHGame::Road : EDHGame::Race);
+		Chosen.Laps = Round.plan.laps;
+		Chosen.Bots = int32(Round.cars.size()) - 1;
+	}
+	const int32 Paving = Chosen.Paving;
+	const bool bShow = Session->bInMenu;
 
 	UWorld* World = GetWorld();
 	const auto Time = static_cast<dh::port::Daytime>(Chosen.Time);
@@ -165,6 +171,12 @@ void ADHGameMode::StartPlay()
 			const int32 Row = Session->MenuRow;
 			OpenMenu(Net().Online() ? LobbyPage() : TogetherPage(), Row);
 		}
+		else if (Session->bInGarage)
+		{
+			Session->bInGarage = false;
+			ShowMine();
+			OpenMenu(CareerPage());
+		}
 		else
 		{
 			OpenMenu(MainPage(), Session->MenuRow);
@@ -208,6 +220,11 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 	Field->bDerby = bDerby;
 	Field->Frailty = bDerby ? dh::port::DerbyRound::frailty(Track->Shape()) : 1.0;
 	FParse::Value(FCommandLine::Get(), TEXT("-frail="), Field->Frailty);
+	const FDHChoices Chosen = Session->bInMenu ? Session->Choices : Session->Playing();
+	const bool bCareer = InCareer();
+	Field->bKeeps = bCareer;
+	const std::vector<dh::port::CareerCar> Rivals = bCareer ? dh::port::Career::rivals(*Session->Event) : std::vector<dh::port::CareerCar>();
+	const float Skill = bCareer ? float(dh::port::league(Session->Event->league).skill) : 0.0f;
 	Field->Actors.Init(nullptr, Count);
 	const std::vector<dh::port::RoundCar>* Given = Online() ? &Net().Round->cars : nullptr;
 	if (Given)
@@ -278,7 +295,8 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 		}
 		else
 		{
-			New->Setup(Track, bBot ? Dice.RandRange(0, int32(dh::port::BodyStyle::Count) - 1) : Style, bBot ? EDHDriver::Racer : Driving);
+			const int32 Any = Dice.RandRange(0, int32(dh::port::BodyStyle::Count) - 1);
+			New->Setup(Track, !bBot ? Style : bCareer ? int32(Rivals[i - 1].style) : Any, bBot ? EDHDriver::Racer : Driving);
 		}
 		Field->Actors[i] = New;
 		New->Meet(Crashes.ToSharedRef());
@@ -289,17 +307,25 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 			New->Join(Field.ToSharedRef(), i);
 		}
 		// Somebody who hardly bothers with riders, somebody who's after nothing else, and all between.
-		const int32 Rough = Session->Choices.Rough;
+		const int32 Rough = Chosen.Rough;
 		const float After[][2] = {{0.05f, 0.5f}, {0.2f, 1.0f}, {0.7f, 1.0f}};
+		if (bCareer)
+		{
+			New->Used(bBot ? Rivals[i - 1].wear : Session->Career().car()->wear);
+		}
 		New->SetHunter(Dice.FRandRange(After[Rough][0], After[Rough][1]), Dice.FRand() < 0.5f ? 1.0 : -1.0, Dice.FRandRange(-5.0f, 3.0f));
 		New->Title = bBot ? FString::Printf(TEXT("%s %d"), *New->Title, i) : FString(TEXT("You"));
 		if (!bBot)
 		{
-			New->Paint(FDHChoices::Paints()[Session->Choices.Paint].Color);
+			New->Paint(FDHChoices::Paints()[Chosen.Paint].Color);
 		}
 		if (bBot)
 		{
-			New->SetTemper(Dice.FRandRange(0.82f, 0.95f), Dice.FRandRange(-3.2f, 0.5f));
+			// In a career it's the league that says how quick they are.
+			const float Slowest = bCareer ? FMath::Lerp(0.74f, 0.88f, Skill) : 0.82f;
+			const float Fastest = bCareer ? FMath::Lerp(0.85f, 0.96f, Skill) : 0.95f;
+			const float Pace = Dice.FRandRange(Slowest, Fastest);
+			New->SetTemper(Pace, Dice.FRandRange(-3.2f, 0.5f));
 			// All of a kind, but no two the same.
 			New->SetRough(Rough == 0 ? 0.0 : Rough == 1 ? Dice.FRandRange(0.6f, 0.85f) : Dice.FRandRange(0.9f, 1.0f));
 			// Hues a golden angle apart, so no two look alike.
@@ -452,6 +478,10 @@ void ADHGameMode::Tick(float DeltaSeconds)
 		FScopeLock Hold(&Field->Lock);
 		bHome = Field->Race.home(Field->Me);
 	}
+	if (InCareer())
+	{
+		RunCareer();
+	}
 	const bool bAgain = RoundOver() || (!Online() && (bHome || Car->Status().Engine <= 0.0));
 	if (TestLaps == 0 && !MenuIsUp() && Player
 		&& (Player->WasInputKeyJustPressed(EKeys::Escape) || Player->WasInputKeyJustPressed(EKeys::Gamepad_Special_Left) || (bStart && !bAgain)))
@@ -461,7 +491,11 @@ void ADHGameMode::Tick(float DeltaSeconds)
 	}
 	if ((Trailer || Field->bDerby || Laps() > 0) && Player && !MenuIsUp() && !(Online() && IsGuest()) && FramesToLoad == 0 && (Player->WasInputKeyJustPressed(EKeys::Enter) || bStart))
 	{
-		if (bAgain || RestartFor > 0.0f)
+		if (InCareer() && (bAgain || RestartFor > 0.0f))
+		{
+			LeaveEvent();
+		}
+		else if (bAgain || RestartFor > 0.0f)
 		{
 			NewRound();
 		}
@@ -485,6 +519,10 @@ void ADHGameMode::Tick(float DeltaSeconds)
 		if (Online() && IsGuest())
 		{
 			RunGuestTest();
+		}
+		else if (InCareer())
+		{
+			RunCareerTest();
 		}
 		else if (bDeckTest)
 		{
@@ -813,11 +851,11 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 			++Views;
 			if (Views == 1)
 			{
-				if (Session->Choices.Eight())
+				if (Session->Playing().Eight())
 				{
 					Look(FVector(-2000.0, -11500.0, 9500.0), FVector(0.0, 600.0, 0.0));
 				}
-				else if (Session->Choices.Road())
+				else if (Session->Playing().Road())
 				{
 					Look(FVector(-15500.0, 3000.0, 9500.0), FVector(-500.0, 400.0, 0.0));
 				}
@@ -828,11 +866,11 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 			}
 			else
 			{
-				if (Session->Choices.Eight())
+				if (Session->Playing().Eight())
 				{
 					Look(FVector(600.0, -4300.0, 520.0), FVector(0.0, 0.0, 0.0));  // the crossing, from the stand
 				}
-				else if (Session->Choices.Road())
+				else if (Session->Playing().Road())
 				{
 					Look(FVector(-1200.0, 3800.0, 420.0), FVector(3800.0, -200.0, 300.0));  // over the infield at the bends before the straight's end
 				}

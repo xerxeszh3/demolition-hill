@@ -2,8 +2,11 @@
 #include "DHSettings.h"
 
 #include "Engine/Engine.h"
+#include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
 
 #include "dh/port/car_specs.hpp"
 #include "dh/port/conditions.hpp"
@@ -45,6 +48,19 @@ TConstArrayView<FDHChoices::FPaint> FDHChoices::Paints()
 		{TEXT("Black"), FLinearColor(0.012f, 0.012f, 0.013f)},
 	};
 	return All;
+}
+
+const TCHAR* FDHChoices::TimeName(int32 Time)
+{
+	const TCHAR* const Names[] = {TEXT("Night"), TEXT("Late afternoon"), TEXT("Sunset"), TEXT("Early morning")};
+	return Names[Time];
+}
+
+const TCHAR* FDHChoices::WeatherName(int32 Weather, int32 Paving)
+{
+	const TCHAR* const Names[] = {TEXT("Clear"), TEXT("Rain"), TEXT("Fog")};
+	const TCHAR* const InSnow[] = {TEXT("Light snow"), TEXT("Heavy snow"), TEXT("Fog")};
+	return (Paving == 2 ? InSnow : Names)[Weather];
 }
 
 UDHUserSettings* UDHUserSettings::Get()
@@ -189,6 +205,64 @@ void UDHSession::Deinitialize()
 {
 	Net.Reset();  // says goodbye
 	Super::Deinitialize();
+}
+
+FString UDHSession::CareerFile()
+{
+	FString Name;
+	FParse::Value(FCommandLine::Get(), TEXT("-name="), Name);
+	return FPaths::ProjectSavedDir() / (UDHUserSettings::Testing() ? TEXT("Test") / FPaths::MakeValidFileName(Name) : FString(TEXT("Career"))) / TEXT("career.txt");
+}
+
+dh::port::Career& UDHSession::Career()
+{
+	if (!Mine)
+	{
+		const bool bTest = UDHUserSettings::Testing();
+		Mine = MakeShared<dh::port::Career>(bTest ? 7 : uint64(FDateTime::UtcNow().GetTicks()));
+		FString Text;
+		if (FFileHelper::LoadFileToString(Text, *CareerFile()) && !Mine->load(TCHAR_TO_UTF8(*Text)))
+		{
+			// Somebody may still want it.
+			const FString Aside = FPaths::GetPath(CareerFile()) / FString::Printf(TEXT("career-broken-%s.txt"), *FDateTime::Now().ToString());
+			UE_LOG(LogDemolitionHill, Warning, TEXT("Can't read the career; it's kept as %s"), *Aside);
+			IFileManager::Get().Move(*Aside, *CareerFile());
+		}
+	}
+	return *Mine;
+}
+
+bool UDHSession::KeepCareer() const
+{
+	if (!Mine)
+	{
+		return true;
+	}
+	// Whatever happens in the middle of it, one of the two is whole.
+	const FString New = CareerFile() + TEXT(".new");
+	return FFileHelper::SaveStringToFile(FString(UTF8_TO_TCHAR(Mine->save().c_str())), *New, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
+		&& IFileManager::Get().Move(*CareerFile(), *New, true);
+}
+
+FDHChoices UDHSession::Playing() const
+{
+	FDHChoices It = Choices;
+	if (Event && Mine && Mine->car())
+	{
+		static_assert(int32(dh::port::Contest::Derby) == int32(EDHGame::Derby) && int32(dh::port::Contest::Road) == int32(EDHGame::Road) && int32(dh::port::Contest::Count) == int32(EDHGame::Count));
+		const dh::port::League& In = dh::port::league(Event->league);
+		It.Car = int32(Mine->car()->style);
+		It.Paint = Mine->car()->paint;
+		It.Paving = Event->paving;
+		It.Time = Event->time;
+		It.Weather = Event->weather;
+		It.Game = int32(Event->contest);
+		It.Laps = Event->laps;
+		It.Bots = In.rivals;
+		It.Rough = In.skill < 0.4 ? 1 : 2;
+		It.Clamp();
+	}
+	return It;
 }
 
 void UDHSession::Remember() const

@@ -46,7 +46,9 @@ struct FPostProcessSettings;
  * and the frame rate, takes pictures and quits; alone unless -bots says so.
  * With the trailer or in a derby it's N rounds among bots), -seed=N (other bots, for tests),
  * -name=X (its files go to Saved/Test/X), -record=N (with it: the first N
- * seconds of sound), -menutest (goes through the menus by itself).
+ * seconds of sound), -menutest (goes through the menus by itself),
+ * -career=0..4 with -test (one event of a made-up career, in EDHGame's order;
+ * -league=0..4, -leave closes the window in the middle of it).
  *
  * With others (DHOnline.cpp): -host (straight to the lobby), -join=ADDRESS,
  * -player=NAME; with -test the host starts once -seats=N have come (2 without
@@ -100,6 +102,15 @@ public:
 	/** The points so far, with others. */
 	FString Score() const;
 
+	/** One of a career's events: no second try, and the damage stays. */
+	bool InCareer() const;
+	/** Whose league it is, and what there's to win. */
+	FString Stakes() const;
+	/** It's decided for the player, one way or the other. */
+	bool Settled() const { return bSettled; }
+	/** What came of it, then. */
+	const FString& Takings() const { return Won_; }
+
 	/** Seconds left to press Enter again and start over in the middle of a round. */
 	float RestartArmed() const { return RestartFor; }
 
@@ -124,6 +135,28 @@ private:
 	void RunOnlineTestMenu();
 	void RunGuestTest();
 	void FinishGuestTest();
+
+	// DHCareer.cpp
+	FDHMenuPage CareerPage();
+	FDHMenuPage EventsPage(const FString& Said = FString());
+	/** bSure: the next press sells it. */
+	FDHMenuPage GaragePage(const FString& Said = FString(), bool bSure = false);
+	FDHMenuPage LotPage(const FString& Said = FString());
+	/** The car for the next event on the turntable, or the first for sale. */
+	void ShowMine();
+	void KeepCareer();
+	/** Settles the event as soon as it's over for the player. */
+	void RunCareer();
+	/** Place from 1, or 0 for none. */
+	void Settle(int32 Place, bool bGaveUp = false);
+	/** Back to the garage, done or not. */
+	void LeaveEvent();
+	void StartTestCareer(int32 Contest);
+	void RunCareerTest();
+	bool bEvent = false;  // this level is one: the menu's, on the way there, isn't
+	bool bSettled = false;
+	FString Won_;
+	bool bKept = true;  // the career, in its file
 
 	// DHMenuPages.cpp
 	FDHMenuPage MainPage();
