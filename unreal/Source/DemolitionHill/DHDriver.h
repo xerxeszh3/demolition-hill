@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "Components/SceneComponent.h"
+#include "CoreMinimal.h"
+
+#include "dh/port/people.hpp"
+
+#include "DHDriver.generated.h"
+
+class UMaterialInstanceDynamic;
+class UProceduralMeshComponent;
+class UStaticMeshComponent;
+
+/**
+ * Somebody in a car's seat (dh::port::Person): a body that stays put, a head
+ * that goes along with the car, and for some a cigarette or a cigar.
+ */
+UCLASS()
+class UDHDriver : public USceneComponent
+{
+	GENERATED_BODY()
+
+public:
+	/** Attached to the car, and registered. */
+	void Sit(int32 Person, const dh::port::Seat& Seat);
+	/** Once a frame. Pull: how the car speeds up, in its own space (m/s²); Steer: -1 left .. 1 right; Velocity: through the world (cm/s). */
+	void Step(float DeltaSeconds, const dh::port::Vec3& Pull, double Steer, const FVector& Velocity);
+	/** Where the face is, in the car's space (cm). */
+	FVector Face() const { return GetRelativeTransform().TransformPosition(Neck + FVector(8.0, 0.0, 11.0)); }
+
+private:
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Body;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Head;
+	UPROPERTY()
+	TObjectPtr<UProceduralMeshComponent> Wisp;
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> Smoke;
+	FVector Neck = FVector::ZeroVector;
+	FVector Wind = FVector::ZeroVector;
+	dh::port::HeadSway Sway;
+};

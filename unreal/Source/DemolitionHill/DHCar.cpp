@@ -17,6 +17,7 @@
 #include "DHBodywork.h"
 #include "DHConvert.h"
 #include "DHCrashes.h"
+#include "DHDriver.h"
 #include "DHSettings.h"
 #include "DHTrack.h"
 #include "DHTrailer.h"
@@ -43,6 +44,9 @@ namespace
 	constexpr double LensGlow = 9.0;
 
 	constexpr double RideHeight = 0.72;  // m from the ground to the body's origin
+
+	constexpr double Teleported = 25.0;  // m/s from one frame to the next: that wasn't driving
+	constexpr double WheelsRound = 0.35;  // rad of the front wheels that a driver turns the head for
 }
 
 dh::port::Pose FDHField::Start(const dh::port::OvalTrack& Oval, int32 Index) const
@@ -444,6 +448,14 @@ void ADHCar::BeginPlay()
 	Heading = GetActorForwardVector();
 	Handle = Lower->BodyInstance.GetBodyInstanceAsyncPhysicsTickHandle();
 	PlaceWheels();
+}
+
+void ADHCar::Seat(int32 Person)
+{
+	Occupant = NewObject<UDHDriver>(this);
+	Occupant->SetupAttachment(Lower);
+	Occupant->RegisterComponent();
+	Occupant->Sit(Person, Spec.indestructible ? dh::port::truck_seat() : dh::port::seat_of(static_cast<dh::port::BodyStyle>(Style_)));
 }
 
 void ADHCar::AddHeadlights()
@@ -969,6 +981,7 @@ void ADHCar::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	PlaceWheels();
+	Sway(DeltaSeconds);
 	if (GetController())
 	{
 		ReadControls();
@@ -1010,6 +1023,21 @@ void ADHCar::ReadControls()
 	Shifts += (Pressed(EDHAction::ShiftUp) ? 1 : 0) - (Pressed(EDHAction::ShiftDown) ? 1 : 0);
 	FScopeLock Hold(&Lock);
 	Controls = Now;
+}
+
+void ADHCar::Sway(float DeltaSeconds)
+{
+	if (!Occupant || DeltaSeconds <= 0.0f)
+	{
+		return;
+	}
+	const dh::port::SprayCar Now = Trace();
+	const Vec3 More = Now.velocity - WasGoing;
+	WasGoing = Now.velocity;
+	const Vec3 Pull = More.length() > Teleported ? Vec3{} : Now.pose.to_local_direction(More * (1.0 / DeltaSeconds));
+	// The front right wheel's axle points back when it's steered to the right.
+	const double Steer = -Wheels[1]->GetRelativeRotation().RotateVector(FVector::ForwardVector).X / WheelsRound;
+	Occupant->Step(DeltaSeconds, Pull, Steer, DHConvert::Position(Now.velocity));
 }
 
 void ADHCar::PlaceWheels()

@@ -10,6 +10,7 @@
 #include "DHBody.h"
 #include "DHBodywork.h"
 #include "DHConvert.h"
+#include "DHDriver.h"
 
 namespace
 {
@@ -17,6 +18,18 @@ namespace
 	constexpr double TableHigh = 18.0;
 	constexpr double RideHeight = 72.0;
 	constexpr float Turn = 14.0f;  // deg/s
+	// The car on the right, the menu on the left, the fair behind.
+	const FVector From = Spot + FVector(-690.0, 0.0, 165.0);
+	const FVector At = Spot + FVector(0.0, -175.0, 80.0);
+	constexpr float Fov = 66.0f;
+	// The same from close by, for the driver: from the face.
+	const FVector CloseFrom(-175.0, 10.0, 14.0);
+	const FVector CloseAt(0.0, -44.0, -8.0);
+	constexpr float CloseFov = 46.0f;
+	constexpr float CloseYaw = 236.0f;  // this way round the face is to the camera...
+	constexpr float CloseSwing = 6.0f;  // ... give or take
+	constexpr float PastMirror = 17.0f;  // the hatch has a big mirror in the way
+	constexpr float CloseQuick = 3.5f;   // 1/s
 }
 
 ADHShowroom::ADHShowroom()
@@ -33,11 +46,8 @@ ADHShowroom::ADHShowroom()
 	Stand->SetRelativeLocationAndRotation(Spot + FVector(0.0, 0.0, TableHigh + RideHeight), FRotator(0.0, 215.0, 0.0));
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	Camera->SetupAttachment(RootComponent);
-	// The car on the right, the menu on the left, the fair behind.
-	const FVector From = Spot + FVector(-690.0, 0.0, 165.0);
-	const FVector At = Spot + FVector(0.0, -175.0, 80.0);
 	Camera->SetRelativeLocationAndRotation(From, (At - From).Rotation());
-	Camera->SetFieldOfView(66.0f);
+	Camera->SetFieldOfView(Fov);
 }
 
 void ADHShowroom::Open(bool bNight)
@@ -72,8 +82,26 @@ void ADHShowroom::Open(bool bNight)
 	}
 }
 
-void ADHShowroom::Show(int32 Style, const FLinearColor& Paint)
+void ADHShowroom::Show(int32 Style, const FLinearColor& Paint, int32 Person)
 {
+	if (Shown != Style || Sitting != Person)
+	{
+		Sitting = Person;
+		if (Occupant)
+		{
+			TArray<USceneComponent*> Old;
+			Occupant->GetChildrenComponents(true, Old);
+			for (USceneComponent* Child : Old)
+			{
+				Child->DestroyComponent();
+			}
+			Occupant->DestroyComponent();
+		}
+		Occupant = NewObject<UDHDriver>(this);
+		Occupant->SetupAttachment(Stand);
+		Occupant->RegisterComponent();
+		Occupant->Sit(Person, dh::port::seat_of(static_cast<dh::port::BodyStyle>(Style)));
+	}
 	if (Shown != Style)
 	{
 		Shown = Style;
@@ -130,5 +158,20 @@ void ADHShowroom::Show(int32 Style, const FLinearColor& Paint)
 void ADHShowroom::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	Stand->AddLocalRotation(FRotator(0.0, Turn * DeltaSeconds, 0.0));
+	Clock += DeltaSeconds;
+	Near = FMath::FInterpTo(Near, bClose && Occupant ? 1.0f : 0.0f, DeltaSeconds, CloseQuick);
+	const double Yaw = Stand->GetRelativeRotation().Yaw;
+	const double Rest = CloseYaw + (Shown == int32(dh::port::BodyStyle::Hatch) ? PastMirror : 0.0f) + CloseSwing * FMath::Sin(Clock * 0.45f);
+	Stand->SetRelativeRotation(FRotator(0.0, bClose ? Yaw + FMath::FindDeltaAngleDegrees(Yaw, Rest) * FMath::Min(DeltaSeconds * CloseQuick, 1.0f) : Yaw + Turn * DeltaSeconds, 0.0));
+	if (!Occupant)
+	{
+		return;
+	}
+	// A look round now and then, or at whoever's looking in.
+	const double Glance = FMath::Sin(Clock * 0.6f) * FMath::Sin(Clock * 0.23f);
+	Occupant->Step(DeltaSeconds, {}, FMath::Lerp(Glance * 0.9, -0.85 + Glance * 0.3, double(Near)), FVector::ZeroVector);
+	const FVector Face = Stand->GetRelativeTransform().TransformPosition(Occupant->Face());
+	const FVector Eye = FMath::Lerp(From, Face + CloseFrom, Near);
+	Camera->SetRelativeLocationAndRotation(Eye, (FMath::Lerp(At, Face + CloseAt, Near) - Eye).Rotation());
+	Camera->SetFieldOfView(FMath::Lerp(Fov, CloseFov, Near));
 }

@@ -9,6 +9,7 @@
 
 #include "dh/port/conditions.hpp"
 #include "dh/port/link.hpp"
+#include "dh/port/people.hpp"
 
 // Who plays with whom: one player hosts, the others join. Needs no sockets:
 // packets go in with where they came from and come out with where they go.
@@ -17,7 +18,7 @@ namespace dh::port {
 
 // Whoever plays together needs the same one: raise it with every change to
 // the packets or to how the cars drive.
-constexpr const char* kNetVersion = "unreal-7";
+constexpr const char* kNetVersion = "unreal-8";
 constexpr std::uint16_t kNetPort = 27015;
 constexpr int kMostPlayers = 16;
 constexpr int kMostCars = 16;
@@ -40,6 +41,7 @@ struct Packet {
 struct Look {
     int style = 0;
     int paint = 0;
+    int person = 0;
     bool operator==(const Look&) const = default;
 };
 
@@ -70,6 +72,7 @@ struct RoundCar {
     std::string name;
     int style = 0;
     std::array<double, 3> color{};
+    int person = 0;
     bool operator==(const RoundCar&) const = default;
 };
 struct RoundConfig {

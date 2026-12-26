@@ -9,8 +9,9 @@ measured against.
 | --- | --- | --- |
 | `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, crashes, a race's rules, a derby's with its arena and bots, the truck and trailer with the hill's rules and bots, the weather and what it does to the grip, what tyres throw up and leave behind, everything you hear, and what goes over the network, in plain C++, on top of `native/core` | Drives like the Godot game but for the tyres and springs, and crashes its own way (see below) |
 | `Source/DemolitionHill/DH*` | The Unreal side: cars, the truck and its trailer, track, the county fair round it, flying dirt and tyre tracks, falling snow and rain, sky and light, headlights, camera, menus, sound output, self-test | King of the hill, a race, a figure 8 or a demo derby against seven others, at any time of day and in any weather |
-| `Art` | The cars and their textures (from `Scripts/fit_car.py`), the driver, a wheel and noise from the Godot game, a lump of mud, and a cloudy sky | |
+| `Art` | The cars and their textures (from `Scripts/fit_car.py`), the eleven drivers (from `Scripts/fit_drivers.py`), a wheel and noise from the Godot game, a lump of mud, and a cloudy sky | |
 | `Scripts/fit_car.py` | Turns a downloaded car model into one of ours: size, wheels, panels that come off. All six cars and the truck are ([ASSETS.md](../ASSETS.md)) | Works |
+| `Scripts/fit_drivers.py` | Makes the people who drive out of MakeHuman's, seated and with their hands on the wheel | Works |
 | `Scripts/fit_trailer.py` | The same for the trailer and its ramp | Works |
 | `Scripts/import_art.py` | Makes Unreal materials and meshes out of `Art` and `game/assets`, and brings the recordings over | Works |
 | `Tests` | Recordings of the Godot game and the test that holds `Core` against them | Runs without either engine |
@@ -78,6 +79,9 @@ then shift down. The manual has four gears of its own on a shorter axle, and a c
 50 km/h, second for 72 and third for 102. Shifted well it's about as quick round a lap as the automatic; left in first it's
 seconds slower. The way it shifts, the keys and the rev counter follow Jim Smith's
 [Demolition Hill](https://github.com/benzmac16v/demolition-hill) (GPL-3.0-or-later).
+*Driver* in the menu picks who you are, out of eleven, and takes a closer look; everybody else in the round is somebody
+different as long as there are enough of them, and online the others see your pick. Heads lean with the bends, the knocks and the
+steering, and smoke trails off with the wind. A cast like that is Jim Smith's idea too, the people are MakeHuman's ([ASSETS.md](../ASSETS.md)).
 Get up the ramp onto the trailer and stay there for one lap of the truck to win. Up there the brake holds you; press it again
 once you've stopped and you back up. To get somebody else off, put your nose against their tail with your foot down and turn the
 wheel: that sweeps them aside, the heavier your car the harder. With your own foot down you're harder to shift. Enter (Start on a gamepad) begins
@@ -112,6 +116,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-time=0..3` | Night, late afternoon (`-day` does the same), sunset, early morning |
 | `-weather=0..2` | Clear, rain, fog; on the snow light snow, heavy snow, fog |
 | `-paint=0..10` | The colour of your car |
+| `-driver=0..10` | Who you are: Earl, Dale, Tammy, Marcus, Ray, Kenji, Rosa, Bubba, Duke, Crystal, Jesse |
 | `-manual` | A manual gearbox. With `-test` or `-drive` it's shifted for you |
 | `-play` | Straight to the track, past the menu |
 | `-slide` | Your car pulls the handbrake every three seconds, to look at skid marks and smoke |
@@ -130,6 +135,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-netlag=MS`, `-netjitter=MS`, `-netloss=PERCENT` | A bad line, each way |
 | `-netlocal` | Nobody outside this PC can join; so it is in tests |
 | `-menutest=host`, `-menutest=guest` | Started together: find, join and leave each other through the menus |
+| `-menutest=people` | Takes a picture of every driver, and of the tallest hat in every car |
 
 ## Checking it against the Godot game
 

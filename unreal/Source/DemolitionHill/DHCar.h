@@ -36,6 +36,7 @@ class UBoxComponent;
 class UCameraComponent;
 class USpotLightComponent;
 class UDHBodywork;
+class UDHDriver;
 class UStaticMeshComponent;
 
 /** What the rest of the game may know about a car, copied once a physics step. */
@@ -250,6 +251,8 @@ public:
 	// Before BeginPlay: with its headlights on; and the player's own, which light the road properly.
 	bool bHeadlights = false;
 	bool bOwnView = false;
+	/** Who sits in it (dh::port::person). Once. */
+	void Seat(int32 Person);
 	/** Pulls the handbrake now and then, to see it slide. For tests. */
 	bool bShowOff = false;
 
@@ -285,6 +288,8 @@ private:
 	void CountHits();
 	void ReadControls();
 	void PlaceWheels();
+	/** The driver goes along with what the car does. */
+	void Sway(float DeltaSeconds);
 	void MoveCamera(float DeltaSeconds);
 	void AddHeadlights();
 	/** What's left of them. */
@@ -301,6 +306,9 @@ private:
 	TObjectPtr<UBoxComponent> CoreCabin;
 	UPROPERTY()
 	TObjectPtr<UDHBodywork> Body;
+	UPROPERTY()
+	TObjectPtr<UDHDriver> Occupant;
+	dh::port::Vec3 WasGoing;
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> Wheels;
 	UPROPERTY()

@@ -42,12 +42,25 @@ ground layers and 1K for the rest. Large binaries are stored with Git LFS.
 The cars and the truck, changed from the originals by `unreal/Scripts/fit_car.py`: resized to the
 game's wheelbase, wheel arches opened up, bigger wheels, window glass left
 out, panels cut apart along their gaps, large triangles split, textures
-recompressed, and our own driver put in the seat. The makes on their badges are
+recompressed, the steering wheel moved to the driver's hands. The makes on their badges are
 the author's inventions. The truck also got a hitch bar and beacons.
 
 The trailer, changed from the original by `unreal/Scripts/fit_trailer.py`:
 resized to the game's deck and ramp, the ramp cut loose, its tyres and rims
 left out, textures recompressed.
+
+## Drivers
+
+| Path | Author | Source | License |
+| --- | --- | --- | --- |
+| Bodies, faces, eyes, clothes, shoes and most of the hair in `unreal/Art/drivers/` | Data Collection AB, Joel Palmius, Jonas Hauquier and the MakeHuman community | [MakeHuman](http://www.makehumancommunity.org), as packed in [ara3d-data 1.4.0](https://registry.npmjs.org/ara3d-data/-/ara3d-data-1.4.0.tgz) (sha256 `31493adf286a733f5c066eef152b1ce3c6e616f2e6a99041e69ab7a33caabb1e`) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+
+Shaped, seated, dressed and painted by `unreal/Scripts/fit_drivers.py`, which
+also makes their beards, mullets, hats, glasses, tattoos, belts, cigarettes and
+cigars from scratch. None of them is a real person, and the names on their caps
+and cans are made up. A cast of fairground regulars who smoke at the wheel is
+Jim Smith's idea, in [his version of the game](https://github.com/benzmac16v/demolition-hill)
+(GPL-3.0-or-later); no model or texture of his is used.
 
 ## Sounds
 

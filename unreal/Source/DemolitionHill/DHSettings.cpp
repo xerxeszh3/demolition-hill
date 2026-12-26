@@ -17,6 +17,7 @@ void FDHChoices::Clamp()
 {
 	Car = FMath::Clamp(Car, 0, int32(dh::port::BodyStyle::Count) - 1);
 	Paint = FMath::Clamp(Paint, 0, Paints().Num() - 1);
+	Person = FMath::Clamp(Person, 0, dh::port::kPeople - 1);
 	Paving = FMath::Clamp(Paving, 0, 2);
 	Time = FMath::Clamp(Time, 0, int32(dh::port::Daytime::Count) - 1);
 	Weather = FMath::Clamp(Weather, 0, int32(dh::port::Weather::Count) - 1);
@@ -139,6 +140,7 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	UDHUserSettings::Get()->bManual |= FParse::Param(Line, TEXT("manual"));
 	FParse::Value(Line, TEXT("-car="), Choices.Car);
 	FParse::Value(Line, TEXT("-paint="), Choices.Paint);
+	FParse::Value(Line, TEXT("-driver="), Choices.Person);
 	FParse::Value(Line, TEXT("-paving="), Choices.Paving);
 	Choices.Time = FParse::Param(Line, TEXT("day")) ? int32(dh::port::Daytime::Afternoon) : Choices.Time;
 	FParse::Value(Line, TEXT("-time="), Choices.Time);
@@ -162,7 +164,7 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	bInMenu &= Laps <= 0;
 	Net = MakeShared<FDHNet>();
-	const dh::port::Look Look{Choices.Car, Choices.Paint};
+	const dh::port::Look Look{Choices.Car, Choices.Paint, Choices.Person};
 	FString Where;
 	if (FParse::Param(Line, TEXT("host")))
 	{

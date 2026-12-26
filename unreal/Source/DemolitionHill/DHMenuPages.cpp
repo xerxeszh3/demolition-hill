@@ -20,6 +20,7 @@
 namespace
 {
 	constexpr double ReloadAfter = 0.7;  // s, so going past a track doesn't load it
+	constexpr const TCHAR* DriverRow = TEXT("Driver");
 	constexpr const TCHAR* AboutSettings = TEXT("Sound, picture and controls.");
 
 	const TCHAR* const TimeNames[] = {TEXT("Night"), TEXT("Late afternoon"), TEXT("Sunset"), TEXT("Early morning")};
@@ -66,7 +67,7 @@ namespace
 	// The licences ask for these; ASSETS.md has every link.
 	const TCHAR* const Credits[] = {
 		TEXT("#Cars"),
-		TEXT("Low poly models by Daniel Zhabotinsky, licensed under CC BY 4.0 (creativecommons.org/licenses/by/4.0). Changed: resized, cut into panels, wheels and driver added, textures recompressed."),
+		TEXT("Low poly models by Daniel Zhabotinsky, licensed under CC BY 4.0 (creativecommons.org/licenses/by/4.0). Changed: resized, cut into panels, wheels added, textures recompressed."),
 		TEXT("Chapman '73 - sketchfab.com/3d-models/f30b644b59b54e809355009dce463d47"),
 		TEXT("Doutrive '78 - sketchfab.com/3d-models/30700a84311c4bea9ef722f0773ce92a"),
 		TEXT("Fairheaven SW '84 - sketchfab.com/3d-models/aa0becb6e854422596cac6b21bf79787"),
@@ -76,6 +77,9 @@ namespace
 		TEXT("Lightbody '90 MD Pickup (the truck) - sketchfab.com/3d-models/3b3ac59245c44872b06ad85673be9643"),
 		TEXT("#Trailer"),
 		TEXT("\"Trailer\" by jimbogies, licensed under CC BY 4.0 - sketchfab.com/3d-models/b2dd63b6c34d4a3a934abcafa6924b98. Changed: resized, ramp cut loose, our own wheels, textures recompressed."),
+		TEXT("#Drivers"),
+		TEXT("Made with the people, clothes and hair of MakeHuman by Data Collection AB, Joel Palmius, Jonas Hauquier and its community (CC0) - makehumancommunity.org"),
+		TEXT("Their company at the fair, cigarettes and all, follows Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
 		TEXT("#Engines"),
 		TEXT("Close up they run on a gas simulation adapted from Firing Order, copyright 2026 Meenic, MIT License - github.com/Meenic/firing-order"),
 		TEXT("#Sounds"),
@@ -128,7 +132,7 @@ void ADHGameMode::AddCarRows(FDHMenuPage& Page)
 	const auto Changed = [this] {
 		Session->Remember();
 		const FDHChoices& Now = Session->Choices;
-		Showroom->Show(Now.Car, FDHChoices::Paints()[Now.Paint].Color);
+		Showroom->Show(Now.Car, FDHChoices::Paints()[Now.Paint].Color, Now.Person);
 	};
 	Page.Rows.Add(Choice(TEXT("Car"), TEXT("Heavy ones win the shoving, light ones get there first."), [&It] {
 		const dh::port::CarSetup Spec = dh::port::car_setup(static_cast<dh::port::BodyStyle>(It.Car));
@@ -139,6 +143,10 @@ void ADHGameMode::AddCarRows(FDHMenuPage& Page)
 	}));
 	Page.Rows.Add(Choice(TEXT("Paint"), TEXT("It won't stay on for long."), [&It] { return FString(FDHChoices::Paints()[It.Paint].Name); }, [&It, Changed](int32 By) {
 		It.Paint = Around(It.Paint, By, FDHChoices::Paints().Num());
+		Changed();
+	}));
+	Page.Rows.Add(Choice(DriverRow, TEXT("Regulars of the fair, every one of them. Smoking is bad for you. So is this."), [&It] { return FString(UTF8_TO_TCHAR(dh::port::person(It.Person).name)); }, [&It, Changed](int32 By) {
+		It.Person = Around(It.Person, By, dh::port::kPeople);
 		Changed();
 	}));
 	Page.Rows.Add(GearboxRow());
@@ -625,6 +633,10 @@ void ADHGameMode::RunMenu()
 	{
 		Session->MenuRow = Menu ? Menu->Row() : 0;
 		LoadAgain(TEXT("Setting up the track..."));
+	}
+	if (Showroom && Menu)
+	{
+		Showroom->LookIn(Menu->RowName() == DriverRow);
 	}
 	if (FramesToLoad > 0 && --FramesToLoad == 0)
 	{

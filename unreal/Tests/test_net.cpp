@@ -141,7 +141,7 @@ struct Net {
     double now = 0.0;
 
     GuestSession& join(const std::string& name) {
-        guests.push_back(std::make_unique<GuestSession>(kHostAt, name, Look{3, 4}, now));
+        guests.push_back(std::make_unique<GuestSession>(kHostAt, name, Look{3, 4, 6}, now));
         cut.push_back(false);
         return *guests.back();
     }
@@ -193,10 +193,10 @@ RoundConfig round_for(const HostSession& host, int bots, bool hill) {
     round.plan.hill = hill;
     round.seed = 5;
     for (const Player& each : host.players()) {
-        round.cars.push_back({each.id, each.name, each.look.style, {0.5, 0.25, 0.0}});
+        round.cars.push_back({each.id, each.name, each.look.style, {0.5, 0.25, 0.0}, each.look.person});
     }
     for (int i = 0; i < bots; ++i) {
-        round.cars.push_back({-1, "Bot", 2, {0.0, 1.0, 0.5}});
+        round.cars.push_back({-1, "Bot", 2, {0.0, 1.0, 0.5}, 9});
     }
     return round;
 }
@@ -219,7 +219,7 @@ void test_session() {
     check(names == std::vector<std::string>{"Driver", "Driver 2", "Host", "Host 2"}, "no two names are the same");
     for (GuestSession* each : {&a, &b, &c}) {
         const Player* me = net.host.player(each->id());
-        check(me != nullptr && me->look == Look{3, 4} && each->id() != 0, "a guest knows who it is");
+        check(me != nullptr && me->look == Look{3, 4, 6} && each->id() != 0, "a guest knows who it is");
     }
     b.set_look({5, 9});
     Plan plan;
@@ -799,9 +799,50 @@ void test_told() {
     check(guest.all_health()[0] == 100, "repaired");
 }
 
+void test_people() {
+    int smoking = 0;
+    for (int i = 0; i < kPeople; ++i) {
+        const Person& who = person(i);
+        smoking += who.smokes != Smokes::Nothing ? 1 : 0;
+        check(who.neck.y > 0.45 && who.neck.y < 0.7 && who.top < 0.95, std::string(who.name) + " fits a car");
+        check((who.ember.length() > 0.1) == (who.smokes != Smokes::Nothing) && who.ember.z <= 0.0, std::string(who.name) + "'s smoke is ahead of the face");
+    }
+    check(smoking >= 5 && smoking < kPeople, "some smoke, some don't");
+    check(truck_driver({3, 5}) != 3 && truck_driver({truck_driver({})}) != truck_driver({}), "the truck's driver is nobody's double");
+    for (std::uint32_t seed = 1; seed < 200; ++seed) {
+        const std::vector<int> players{4, 2}, bots = crowd(15, players, 0, seed);
+        std::array<int, kPeople> seen{};
+        for (const int each : bots) {
+            ++seen[static_cast<std::size_t>(each)];
+        }
+        const std::vector<int> few = crowd(8, players, 0, seed);
+        std::vector<int> once = few;
+        std::sort(once.begin(), once.end());
+        check(bots.size() == 15 && seen[0] == 0 && *std::max_element(seen.begin(), seen.end()) <= 2, "a crowd");
+        check(std::unique(once.begin(), once.end()) == once.end() && std::count(few.begin(), few.end(), 4) + std::count(few.begin(), few.end(), 2) == 0, "nobody twice");
+        check(few == crowd(8, players, 0, seed), "the same from the same seed");
+    }
+    check(crowd(8, {}, -1, 5) != crowd(8, {}, -1, 6) && crowd(0, {}, -1, 5).empty(), "another seed, another crowd");
+
+    const auto after = [](const Vec3& pull, double steer, double seconds, double frame) {
+        HeadSway head;
+        for (double t = 0.0; t < seconds; t += frame) {
+            head.step(frame, pull, steer);
+        }
+        return head;
+    };
+    // Up from the neck, and ahead.
+    const Vec3 brakes = after({0.0, 0.0, 9.0}, 0.0, 2.0, 0.01).pose().up, right = after({8.0, 0.0, 0.0}, 0.0, 2.0, 0.01).pose().up;
+    check(brakes.z < -0.1 && right.x < -0.1, "braking throws it forwards, a right-hander to the left");
+    check((-after({}, 1.0, 2.0, 0.01).pose().back).x > 0.3, "it looks into the bend");
+    const HeadSway hit = after({0.0, 0.0, 400.0}, 1.0, 0.1, 0.008), slow = after({300.0, 50.0, 400.0}, -1.0, 5.0, 0.25);
+    check(std::abs(hit.nod()) > 0.25 && std::abs(slow.nod()) <= 0.56 && std::abs(slow.tilt()) <= 0.46 && std::abs(slow.yaw()) <= 0.61, "no neck breaks");
+}
+
 }  // namespace
 
 int main() {
+    test_people();
     test_words();
     test_link();
     test_session();

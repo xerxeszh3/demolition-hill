@@ -158,7 +158,7 @@ void ADHGameMode::StartPlay()
 	{
 		Showroom = World->SpawnActor<ADHShowroom>();
 		Showroom->Open(Lamps > 0.5f);
-		Showroom->Show(Chosen.Car, FDHChoices::Paints()[Chosen.Paint].Color);
+		Showroom->Show(Chosen.Car, FDHChoices::Paints()[Chosen.Paint].Color, Chosen.Person);
 		Player->SetViewTarget(Showroom);
 		if (Net().Online() || !Net().Trouble.IsEmpty())
 		{
@@ -245,6 +245,28 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 	}
 	Field->Seed = uint32(Dice.RandRange(1, 1 << 30));
 	const double FirstHue = Dice.FRandRange(0.0f, 360.0f);
+	// Behind the menu it's all bots.
+	std::vector<int> Taken;
+	if (Given)
+	{
+		for (const dh::port::RoundCar& Each : *Given)
+		{
+			if (Each.player >= 0)
+			{
+				Taken.push_back(Each.person);
+			}
+		}
+	}
+	else if (!Session->bInMenu)
+	{
+		Taken.push_back(Session->Choices.Person);
+	}
+	const int32 Trucker = bHill ? dh::port::truck_driver(Taken) : INDEX_NONE;
+	const std::vector<int> Crowd = dh::port::crowd(Count, Taken, Trucker, Field->Seed);
+	if (Truck)
+	{
+		Truck->Seat(Trucker);
+	}
 	for (int32 i = 0; i < Count; ++i)
 	{
 		ADHCar* New = GetWorld()->SpawnActorDeferred<ADHCar>(ADHCar::StaticClass(), Places[i], nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -289,6 +311,7 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 			New->Title = bBot ? FString(UTF8_TO_TCHAR(It.name.c_str())) : FString(TEXT("You"));
 			New->Paint(FLinearColor(float(It.color[0]), float(It.color[1]), float(It.color[2])));
 		}
+		New->Seat(Given ? (*Given)[i].person : bBot ? Crowd[i] : Session->Choices.Person);
 		New->FinishSpawning(Places[i]);
 		Cars.Add(New);
 	}

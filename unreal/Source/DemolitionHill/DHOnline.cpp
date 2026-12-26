@@ -40,7 +40,7 @@ bool ADHGameMode::IsGuest() const
 
 dh::port::Look ADHGameMode::MyLook() const
 {
-	return {Session->Choices.Car, Session->Choices.Paint};
+	return {Session->Choices.Car, Session->Choices.Paint, Session->Choices.Person};
 }
 
 dh::port::Plan ADHGameMode::MyPlan() const
@@ -57,19 +57,22 @@ void ADHGameMode::StartTogether()
 	Round.plan = MyPlan();
 	Round.seed = uint32(FMath::Rand()) + 1u;
 	const auto Coat = [](const FLinearColor& C) { return std::array<double, 3>{C.R, C.G, C.B}; };
+	std::vector<int> Taken;  // people
 	for (const dh::port::Player& Each : Host->players())
 	{
 		const int32 Paint = FMath::Clamp(Each.look.paint, 0, FDHChoices::Paints().Num() - 1);
-		Round.cars.push_back({Each.id, Each.name, Each.look.style, Coat(FDHChoices::Paints()[Paint].Color)});
+		Round.cars.push_back({Each.id, Each.name, Each.look.style, Coat(FDHChoices::Paints()[Paint].Color), Each.look.person});
+		Taken.push_back(Each.look.person);
 	}
 	const int32 People = int32(Round.cars.size());
 	const double FirstHue = FMath::FRandRange(0.0, 360.0);
+	const std::vector<int> Crowd = dh::port::crowd(FMath::Max(dh::port::kMostCars - People, 0), Taken, Round.plan.hill ? dh::port::truck_driver(Taken) : INDEX_NONE, Round.seed);
 	for (int32 i = People; i < FMath::Min(People + Round.plan.bots, dh::port::kMostCars); ++i)
 	{
 		const int32 Style = FMath::RandRange(0, int32(dh::port::BodyStyle::Count) - 1);
 		const FLinearColor Color = FLinearColor(float(FMath::Fmod(FirstHue + i * 137.5, 360.0)), FMath::FRandRange(0.5f, 0.9f), FMath::FRandRange(0.08f, 0.45f)).HSVToLinearRGB();
 		const char* Name = dh::port::car_setup(static_cast<dh::port::BodyStyle>(Style)).name;
-		Round.cars.push_back({-1, std::string(Name) + " " + std::to_string(i), Style, Coat(Color)});
+		Round.cars.push_back({-1, std::string(Name) + " " + std::to_string(i), Style, Coat(Color), Crowd[i - People]});
 	}
 	Net().Round = Host->start(Round);
 	Session->bInMenu = false;

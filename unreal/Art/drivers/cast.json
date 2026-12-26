@@ -1,0 +1,57 @@
+{
+ "Earl": {
+  "outfit": "male_worksuit01",
+  "shoes": "shoes01",
+  "eyes": "lightblue"
+ },
+ "Dale": {
+  "outfit": "male_casualsuit03",
+  "shoes": "shoes01",
+  "eyes": "blue"
+ },
+ "Tammy": {
+  "outfit": "female_casualsuit01",
+  "shoes": "shoes04",
+  "eyes": "green"
+ },
+ "Marcus": {
+  "outfit": "male_casualsuit05",
+  "shoes": "shoes01",
+  "eyes": "darkbrown"
+ },
+ "Ray": {
+  "outfit": "male_casualsuit05",
+  "shoes": "shoes01",
+  "eyes": "brown"
+ },
+ "Kenji": {
+  "outfit": "male_casualsuit04",
+  "shoes": "shoes01",
+  "eyes": "darkbrown"
+ },
+ "Rosa": {
+  "outfit": "female_casualsuit01",
+  "shoes": "shoes04",
+  "eyes": "brown"
+ },
+ "Bubba": {
+  "outfit": "male_worksuit01",
+  "shoes": "shoes01",
+  "eyes": "grey"
+ },
+ "Duke": {
+  "outfit": "male_casualsuit03",
+  "shoes": "shoes01",
+  "eyes": "ice"
+ },
+ "Crystal": {
+  "outfit": "female_casualsuit01",
+  "shoes": "shoes04",
+  "eyes": "bluegreen"
+ },
+ "Jesse": {
+  "outfit": "male_casualsuit04",
+  "shoes": "shoes01",
+  "eyes": "brownlight"
+ }
+}

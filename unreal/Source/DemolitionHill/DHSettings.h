@@ -33,6 +33,8 @@ struct FDHChoices
 	UPROPERTY()
 	int32 Paint = 0;  // of Paints()
 	UPROPERTY()
+	int32 Person = 1;  // dh::port::person
+	UPROPERTY()
 	int32 Paving = 0;  // clay, asphalt, snow
 	UPROPERTY()
 	int32 Bots = 7;

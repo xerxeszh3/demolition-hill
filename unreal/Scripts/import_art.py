@@ -6,8 +6,9 @@ Run it once after building, and again when the art changes (from the repository'
     UnrealEditor-Cmd.exe <full path>/unreal/DemolitionHill.uproject -run=pythonscript
         -script=<full path>/unreal/Scripts/import_art.py -unattended -nosplash -AllowCommandletRendering
 
-Nothing it makes is kept in git.
+With -onlypeople it only sees to those who drive. Nothing it makes is kept in git.
 """
+import json
 import os
 import shutil
 
@@ -527,6 +528,56 @@ float ribs = 0.9 + 0.1 * sin(p.y * 90.0);
 return (dipped * ribs + 0.035) * wide * smoothstep(1.0, 0.85, length(p) / 0.625);
 """
 
+# What rises from a cigarette or a cigar (UDHDriver): a strip 34 cm high that
+# wavers, leans with the wind and always turns its wide side to the camera.
+WISP_PLACE = """
+float v = UV.y, t = View.GameTime;
+float blown = saturate(length(Wind.xyz) / 26.0);
+float2 drift = float2(sin(v * 5.1 - t * 1.9 + Seed * 40.0) + 0.5 * sin(v * 11.0 - t * 2.7 + Seed * 70.0),
+                      cos(v * 4.3 - t * 1.6 + Seed * 90.0) + 0.5 * sin(v * 9.0 - t * 3.1 + Seed * 20.0)) * v * 2.4;
+float high = 34.0 * (1.0 - 0.55 * blown);
+float3 at = World - float3(0.0, 0.0, v * 34.0) + float3(drift, v * high) + Wind.xyz * pow(v, 1.2);
+float3 side = normalize(cross(float3(Wind.xy, high + Wind.z), Eye - at));
+return at + side * (UV.x * 2.0 - 1.0) * (0.35 + v * 3.2) - World;
+"""
+WISP_LOOK = SAMPLE + """
+float v = UV.y, t = View.GameTime;
+float n = TEX(Noise, float2(UV.x * 0.16 + Seed, v * 0.34 - t * 0.09)).r * 0.6 + TEX(Noise, float2(UV.x * 0.4 + Seed * 3.0, v * 0.7 - t * 0.17)).r * 0.4;
+float across = 1.0 - abs(UV.x * 2.0 - 1.0);
+// In strands rather than a cloud.
+float strands = saturate(1.0 - abs(n - 0.5) * 5.0);
+Opacity = saturate(Strength * smoothstep(0.0, 0.6, across) * smoothstep(0.0, 0.03, v) * pow(1.0 - v, 1.1) * lerp(1.0, 0.25 + strands * 1.4, saturate(v * 4.0)) * saturate(1.7 - Depth / 2000.0));
+return float3(0.62, 0.64, 0.68);
+"""
+
+# The people of fit_drivers.py. The vertex colour darkens the inside of a mouth,
+# tints a lock of hair, and has the colour and roughness of what they wear.
+SKIN = SAMPLE + """
+float3 skin = TEX(BaseC, UV).rgb * Color.rgb * 0.74;
+float shine = TEX(Noise, UV * 9.0).r;
+Rough = lerp(0.40, 0.62, shine);
+Spec = 0.4;
+Under = saturate(skin * float3(0.62, 0.22, 0.15));
+Through = 0.85;
+return skin;
+"""
+WORN = SAMPLE + "Rough = %s; Spec = %s; return TEX(BaseC, UV).rgb * Color.rgb;"
+CLOTH = SAMPLE + "Bump = BUMP(BaseN, UV); Rough = 0.86; Spec = 0.25; return TEX(BaseC, UV).rgb;"
+HAIR = SAMPLE + """
+float4 hair = TEX(BaseC, UV);
+// Fine ends come out of the noise, which the picture smooths over time.
+Mask = hair.a > 0.18 + 0.5 * InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) ? 1.0 : 0.0;
+Rough = 0.48;
+Spec = 0.35;
+return hair.rgb * Color.rgb;
+"""
+EMBER = """
+float draw = 0.65 + 0.35 * sin(View.GameTime * 1.7) * sin(View.GameTime * 0.53);
+Emit = Color.rgb * 9.0 * draw;
+Rough = 0.9;
+return float3(0.05, 0.04, 0.035);
+"""
+
 # Falling snow and rain (ADHSnowfall). In metres, from the camera. Every flake has its
 # place in a box of the world, and falls through it for ever; the quad is
 # turned to the camera and drawn out the way the flake crosses the picture.
@@ -660,6 +711,103 @@ def snowfall():
         graph.feed(name, graph.node(unreal.MaterialExpressionScalarParameter, parameter_name=name, default_value=value))
     graph.block(FLAKE_PLACE, {}, P.MP_WORLD_POSITION_OFFSET)
     graph.finish(FLAKE_LOOK, {"Emit": (F3, P.MP_EMISSIVE_COLOR), "Opacity": (F1, P.MP_OPACITY)})
+
+
+def wisp(noise):
+    graph = Graph("M_Wisp", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=True,
+                  translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL)
+    graph.feed("UV", graph.node(unreal.MaterialExpressionTextureCoordinate))
+    graph.feed("Seed", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Seed", default_value=0.0))
+    graph.feed("Wind", graph.node(unreal.MaterialExpressionVectorParameter, parameter_name="Wind", default_value=unreal.LinearColor(0, 0, 0, 0)))
+    look = list(graph.inputs)
+    graph.feed("World", graph.node(unreal.MaterialExpressionWorldPosition, world_position_shader_offset=unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS))
+    graph.feed("Eye", graph.node(unreal.MaterialExpressionCameraPositionWS))
+    graph.block(WISP_PLACE, {}, P.MP_WORLD_POSITION_OFFSET)
+    graph.inputs = look
+    graph.feed("Strength", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Strength", default_value=0.34))
+    graph.feed("Depth", graph.node(unreal.MaterialExpressionPixelDepth))
+    graph.textures(Noise=noise)
+    graph.finish(WISP_LOOK, {"Opacity": (F1, P.MP_OPACITY)})
+
+
+def people(noise):
+    """Whoever drives: two meshes and three pictures each, and what they share."""
+    there = os.path.join(UNREAL, "Art", "drivers")
+    with open(os.path.join(there, "cast.json"), encoding="utf-8") as f:
+        cast = json.load(f)
+    lit = {"Rough": (F1, P.MP_ROUGHNESS), "Spec": (F1, P.MP_SPECULAR)}
+
+    def load(name, kind, ending="jpg"):
+        picture = texture(os.path.join(there, "%s.%s" % (name, ending)), "T_Driver_" + name, kind)
+        # There at once: they'd be blurred for a second whenever somebody new comes into sight.
+        picture.set_editor_property("never_stream", True)
+        assets.save_loaded_asset(picture)
+        return picture
+
+    def stuff(name, code, outputs, shading=None, picture=None, normal=None, **settings):
+        graph = Graph("M_Driver" + name, shading, two_sided=True, **settings)
+        graph.feed("UV", graph.node(unreal.MaterialExpressionTextureCoordinate))
+        graph.feed("Color", graph.node(unreal.MaterialExpressionVertexColor))
+        graph.feed("Alpha", graph.node(unreal.MaterialExpressionVertexColor), "A")
+        if picture:
+            graph.textures(BaseC=picture, Noise=noise)
+        if normal:
+            graph.textures(BaseN=normal)
+        return graph.finish(code, outputs)
+
+    first = next(iter(cast))
+    gear, shoes = load("Gear", "color"), {name: load(name, "color") for name in sorted({p["shoes"] for p in cast.values()})}
+    eyes = {name: load("eyes_" + name, "color") for name in sorted({p["eyes"] for p in cast.values()})}
+    folds_of = {name: load(name + "_Normal", "normal") for name in sorted({p["outfit"] for p in cast.values()})}
+    own = {who: {"Skin": load(who + "_Skin", "color"), "Clothes": load(who + "_Clothes", "color"), "Hair": load(who + "_Hair", "color", "png")} for who in cast}
+    base = {
+        "Skin": stuff("Skin", SKIN, dict(lit, Under=(F3, P.MP_SUBSURFACE_COLOR), Through=(F1, P.MP_OPACITY)), unreal.MaterialShadingModel.MSM_PREINTEGRATED_SKIN, picture=own[first]["Skin"]),
+        "Clothes": stuff("Clothes", CLOTH, dict(lit, Bump=(F3, P.MP_NORMAL)), picture=own[first]["Clothes"], normal=folds_of[cast[first]["outfit"]]),
+        "Hair": stuff("Hair", HAIR, dict(lit, Mask=(F1, P.MP_OPACITY_MASK)), picture=own[first]["Hair"], blend_mode=unreal.BlendMode.BLEND_MASKED),
+        "Eyes": stuff("Eyes", WORN % ("0.07", "0.6"), lit, picture=eyes[cast[first]["eyes"]]),
+        "Shoes": stuff("Shoes", WORN % ("0.6", "0.4"), lit, picture=shoes[cast[first]["shoes"]]),
+        "Gear": stuff("Gear", WORN % ("Alpha", "0.5"), lit, picture=gear),
+        "Ember": stuff("Ember", EMBER, {"Rough": (F1, P.MP_ROUGHNESS), "Emit": (F3, P.MP_EMISSIVE_COLOR)}),
+    }
+
+    def instance(slot, name, **pictures):
+        path = "/Game/Art/Materials/MI_Driver%s_%s" % (slot, name)
+        if assets.does_asset_exist(path):
+            assets.delete_asset(path)
+        made = tools.create_asset(path.split("/")[-1], "/Game/Art/Materials", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        mel.set_material_instance_parent(made, base[slot])
+        for key, picture in pictures.items():
+            if not mel.set_material_instance_texture_parameter_value(made, key, picture):
+                problems.append("%s: no picture %s to set" % (path, key))
+        mel.update_material_instance(made)
+        assets.save_loaded_asset(made)
+        return made
+
+    for who, has in cast.items():
+        slots = dict(base, **{
+            "Skin": instance("Skin", who, BaseC=own[who]["Skin"]),
+            "Clothes": instance("Clothes", who, BaseC=own[who]["Clothes"], BaseN=folds_of[has["outfit"]]),
+            "Hair": instance("Hair", who, BaseC=own[who]["Hair"]),
+            "Eyes": instance("Eyes", who, BaseC=eyes[has["eyes"]]),
+            "Shoes": instance("Shoes", who, BaseC=shoes[has["shoes"]]),
+        })
+        folder = "/Game/Art/Incoming/" + who
+        import_file(os.path.join(there, who + ".glb"), folder)
+        found = [a for a in assets.list_assets(folder, recursive=True) if isinstance(unreal.load_asset(a), unreal.StaticMesh)]
+        if len(found) != 2:
+            problems.append("%s: %d meshes in the file" % (who, len(found)))
+        for path in found:
+            target = "/Game/Art/Drivers/" + path.split(".")[-1]
+            if assets.does_asset_exist(target):
+                assets.delete_asset(target)
+            assets.rename_asset(path.split(".")[0], target)
+            mesh = unreal.load_asset(target)
+            for index, slot in enumerate(mesh.get_editor_property("static_materials")):
+                mesh.set_material(index, slots[str(slot.get_editor_property("material_slot_name"))])
+            box = mesh.get_bounding_box()
+            unreal.log("DHART %s size %s .. %s, triangles %d" % (target, box.min, box.max, mesh.get_num_triangles(0)))
+            assets.save_loaded_asset(mesh)
+    assets.delete_directory("/Game/Art/Incoming")
 
 
 def beam():
@@ -915,6 +1063,18 @@ def copy_sounds():
 
 
 def main():
+    if "-onlypeople" in unreal.SystemLibrary.get_command_line():
+        noise = unreal.load_asset("/Game/Art/Textures/T_Noise")
+        wisp(noise)
+        people(noise)
+    else:
+        everything()
+    for problem in problems:
+        unreal.log_error("DHART " + problem)
+    unreal.log("DHART finished with %d problems" % len(problems))
+
+
+def everything():
     noise = texture(os.path.join(UNREAL, "Art", "macro_noise.png"), "T_Noise", "data")
     sets = {}
     for name in SETS:
@@ -952,6 +1112,8 @@ def main():
     puff(noise)
     snowfall()
     beam()
+    wisp(noise)
+    people(noise)
 
     color = unreal.LinearColor
     slots = dict(car_slots(noise), **trailer_slots(noise), **{
@@ -960,7 +1122,6 @@ def main():
         "Rust": car_part("M_CarRust", noise, color(0.2, 0.075, 0.03), "0.9", "0.0", "0.6"),
         "Chrome": car_part("M_CarChrome", noise, color(0.9, 0.9, 0.9), "0.16", "1.0", "0.5", scars=0.0),
         "Trim": car_part("M_CarTrim", noise, color(1.0, 1.0, 1.0), "0.7", "0.0", "0.5", scars=0.3),
-        "Cab": car_part("M_CarCab", noise, color(1.0, 1.0, 1.0), "0.8", "0.0", "0.3"),
         "Tyre": car_part("M_CarTyre", noise, color(0.02, 0.019, 0.018), "0.9", "0.0", "0.5", base="Tint", scars=0.0),
         "Rim": car_part("M_CarRim", noise, color(0.35, 0.35, 0.36), "0.45", "0.6", "0.6", base="Tint"),
         "Lamps": lamps(noise),
@@ -969,9 +1130,6 @@ def main():
     import_clod()
     import_cars(slots)
     copy_sounds()
-    for problem in problems:
-        unreal.log_error("DHART " + problem)
-    unreal.log("DHART finished with %d problems" % len(problems))
 
 
 main()
