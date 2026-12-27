@@ -559,6 +559,10 @@ void ADHHud::DrawHUD()
 	{
 		Announce(TEXT("Engine's dead: ") + DHControls::Hint(EDHAction::Reset) + TEXT(" for a repaired car"), Alarm, 0.3f, 2.5f);
 	}
+	if (Mode->Trying() && GetWorld()->GetTimeSeconds() < 14.0)
+	{
+		Announce(DHControls::OnGamepad() ? FString::Printf(TEXT("A test drive: %s for the way back to the drawing board"), DHControls::BreakButton()) : FString(TEXT("A test drive: F5 for the drawing board")), FLinearColor::White, 0.2f, 1.8f);
+	}
 	if (Now.bWaiting)
 	{
 		Announce(Mode->Waiting(), Amber, 0.28f, 3.0f);

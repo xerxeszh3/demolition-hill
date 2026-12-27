@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "dh/port/arcade.hpp"
+#include "dh/port/own_track.hpp"
 #include "dh/port/race_driver.hpp"
 #include "dh/port/road.hpp"
 #include "test_body.hpp"
@@ -570,6 +571,8 @@ int main() {
     test_race("oval", OvalTrack(), 5, 0.35);
     test_race("eight", OvalTrack::figure_eight(), 6, 0.35);
     test_race("road", OvalTrack::road_course(), 7, 0.35);
+    test_race("own one", OvalTrack::own(OwnTrack::examples()[0]), 8, 0.35);
+    test_race("own two", OvalTrack::own(OwnTrack::examples()[1]), 9, 0.35);
     std::printf(failures ? "%d checks failed\n" : "passed\n", failures);
     return failures ? 1 : 0;
 }

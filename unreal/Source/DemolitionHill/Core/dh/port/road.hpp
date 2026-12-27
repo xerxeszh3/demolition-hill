@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <memory>
 #include <vector>
 
 #include "dh/port/oval_track.hpp"
@@ -15,10 +16,17 @@ namespace dh::port {
 // The other one is the long circuit of the arcade races, nearly four times as
 // far round: his County Loop (game/assets/tracks/county_loop.json), squared up
 // a little to have a straight for the grandstand.
+//
+// And there are those that players draw (own_track.hpp). They all set off along
+// -z and go round anticlockwise, so outside is on the right.
 class Road {
 public:
-    static constexpr int kCourse = 0, kCounty = 1;
+    static constexpr int kCourse = 0, kCounty = 1, kOwn = 2;
+    struct Corner {
+        double x, z, radius;
+    };
     static const Road& course(int which = kCourse);
+    static std::shared_ptr<const Road> make(const std::vector<Corner>& corners, const Vec3& start, double width, double banking, int scenery);
 
     double lap() const { return lap_; }
     Vec3 point(double along, double lateral) const;  // on level ground
@@ -35,14 +43,21 @@ public:
 
     // The quickest way round: m off the centreline, and how much it bends
     // there, 1/m, + = to the left.
-    double reach_ahead() const;  // m from the middle to the centreline's furthest point north or south
+    double reach_ahead() const { return reach_ahead_; }  // m from the middle to the centreline's furthest point north or south
     double line(double along) const { return at(line_, along); }
     double bend(double along) const { return at(bend_, along); }
 
+    // What a drawn one has worked out for whatever stands round it.
+    int scenery() const { return scenery_; }
+    double furthest_right() const { return furthest_right_; }  // m, of the centreline
+    double stand_at() const { return stand_at_; }  // its z, along the first straight
+    double stand_length() const { return stand_length_; }  // 0: there's no room for one
+    const Vec3& wheel() const { return wheel_; }
+    // The middle of the widest open ground inside, if it's wide enough for a farm.
+    bool has_yard() const { return has_yard_; }
+    const Vec3& yard() const { return yard_; }
+
 private:
-    struct Corner {
-        double x, z, radius;
-    };
     struct Piece {
         double from, length;
         double side;  // 0 = straight
@@ -53,7 +68,7 @@ private:
     struct Bank {
         double from, length, side, lead_in, lead_out, share;
     };
-    Road(const std::vector<Corner>& corners, const Vec3& start, double most_off);
+    Road(const std::vector<Corner>& corners, const Vec3& start, double most_off, double easy_ramp = 0.0);
     void find_line(double most_off);
     double at(const std::vector<double>& table, double along) const;
     const Bank& bank_near(double along, double& into) const;
@@ -63,6 +78,12 @@ private:
     std::vector<Bank> banks_;
     std::vector<double> line_, bend_;  // about a metre apart
     double lap_ = 0.0;
+    double reach_ahead_ = 0.0, furthest_right_ = 0.0;
+    double stand_at_ = -8.0, stand_length_ = 50.0;
+    int scenery_ = 0;
+    Vec3 wheel_, yard_;
+    bool has_yard_ = false;
+    void look_round(double width);
 };
 
 }  // namespace dh::port

@@ -225,7 +225,7 @@ void Arcade::place_crates() {
     for (int row = 0; row < rows; ++row) {
         // The most level place about there, clear of the start and of where the eight crosses itself.
         const double wanted = kFirstRow + row * (lap_ - kFirstRow) / rows;
-        double along = -1.0, least = 1.0;
+        double along = -1.0, least = track_.made ? 1e9 : 1.0;  // one that's drawn may lean all the way round
         for (double off = -75.0; off <= 75.0; off += 5.0) {
             const double there = wanted + off;
             const double cost = tilt(there) + std::abs(off) * 0.001;

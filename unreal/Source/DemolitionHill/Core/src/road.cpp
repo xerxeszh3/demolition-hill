@@ -9,9 +9,11 @@ namespace {
 
 constexpr double kLineRoom = 4.5;     // m either side of the centreline that the racing line keeps to
 constexpr double kCountyRoom = 6.0;   // the same where there's more of it
+constexpr double kWallRoom = 4.5;     // m from the edge that it keeps on one that somebody has drawn
 constexpr double kSharedBank = 40.0;  // m of straight, at most, between two bends on one bank
 constexpr double kLongestLead = 30.0;
 constexpr double kMostInTurn = 20.0;
+constexpr double kCrest = 0.0035;   // 1/m, how sharp a brow the middle of a drawn road has at most
 constexpr double kEasyRamp = 24.0;  // m; a bank with less than that to rise in stays lower
 
 double wrap(double value, double length) {
@@ -35,7 +37,80 @@ const Road& Road::course(int which) {
     return road;
 }
 
-Road::Road(const std::vector<Corner>& corners, const Vec3& start, double most_off) {
+std::shared_ptr<const Road> Road::make(const std::vector<Corner>& corners, const Vec3& start, double width, double banking, int scenery) {
+    // A wide road that leans a lot takes longer to do so, or cars would take off where it ends.
+    const double easy = kPi * std::sqrt(width * std::tan(banking * kPi / 180.0) * 0.25 / kCrest);
+    std::shared_ptr<Road> it(new Road(corners, start, width * 0.5 - kWallRoom, std::max(easy, kEasyRamp)));
+    it->scenery_ = scenery;
+    it->look_round(width);
+    return it;
+}
+
+// Where there's room for what a fair has, on a road nobody has seen before.
+void Road::look_round(double width) {
+    // The stand is beside the first straight, clear of the bends at its ends.
+    const double ahead = pieces_.front().length, behind = pieces_.back().length;
+    stand_length_ = std::clamp(ahead + behind - 10.0, 20.0, 50.0);
+    const double from = pieces_.front().start.z + behind - 5.0 - stand_length_ * 0.5, to = pieces_.front().start.z - ahead + 5.0 + stand_length_ * 0.5;
+    stand_at_ = std::clamp(pieces_.front().start.z - 8.0, std::min(to, from), std::max(to, from));
+
+    constexpr double kStep = 6.0;
+    constexpr double kWheelRoom = 24.0, kYardRoom = 46.0;  // m
+    std::vector<Vec3> line;
+    double left = 0.0, back = 0.0;
+    for (double along = 0.0; along < lap_; along += 4.0) {
+        line.push_back(point(along, 0.0));
+        left = std::min(left, line.back().x);
+        back = std::max(back, line.back().z);
+    }
+    // Another stretch may come close behind it, with a bank of its own.
+    constexpr double kStandDepth = 12.0, kBehindStand = 11.0;  // m
+    for (double at = -0.5; at <= 0.5 && stand_length_ > 0.0; at += 0.1) {
+        const Vec3 behind_it{pieces_.front().start.x + width * 0.5 + kStandDepth, 0.0, stand_at_ + at * stand_length_};
+        if (coords(behind_it).lateral < width * 0.5 + kStandDepth - 0.1 ||
+            std::any_of(line.begin(), line.end(), [&](const Vec3& each) { return (each - behind_it).length() < width * 0.5 + kBehindStand; })) {
+            stand_length_ = 0.0;
+        }
+    }
+    struct Open {
+        Vec3 at;
+        double room;
+    };
+    std::vector<Open> all;
+    for (double z = -reach_ahead_; z <= back; z += kStep) {
+        for (double x = left; x <= furthest_right_; x += kStep) {
+            double least = 1e18;
+            for (const Vec3& each : line) {
+                least = std::min(least, (each.x - x) * (each.x - x) + (each.z - z) * (each.z - z));
+            }
+            const double room = std::sqrt(least) - width * 0.5;
+            if (room >= kWheelRoom && coords({x, 0.0, z}).lateral < 0.0) {
+                all.push_back({{x, 0.0, z}, room});
+            }
+        }
+    }
+    // The big wheel where they see it as they set off, or behind it all.
+    wheel_ = {0.0, 0.0, -reach_ahead_ - width * 0.5 - 36.0};
+    const Vec3 seen = point(60.0, -70.0);
+    double nearest = 1e18;
+    for (const Open& each : all) {
+        const double off = std::hypot(each.at.x - seen.x, each.at.z - seen.z);
+        if (off < nearest) {
+            nearest = off;
+            wheel_ = each.at;
+        }
+    }
+    double most = kYardRoom;
+    for (const Open& each : all) {
+        if (each.room > most && std::hypot(each.at.x - wheel_.x, each.at.z - wheel_.z) > 62.0) {
+            most = each.room;
+            yard_ = each.at;
+            has_yard_ = true;
+        }
+    }
+}
+
+Road::Road(const std::vector<Corner>& corners, const Vec3& start, double most_off, double easy_ramp) {
     Vec3 cursor = start;
     const auto add = [&](double length, double side, double radius, const Vec3& ahead) {
         Piece piece{lap_, length, side, radius, cursor, ahead, right_of(ahead), {}};
@@ -49,7 +124,7 @@ Road::Road(const std::vector<Corner>& corners, const Vec3& start, double most_of
         const Vec3 in = (here - cursor).normalized(), out = (next - here).normalized();
         const double turned = std::atan2(in.cross(out).y, in.dot(out));  // + = left
         const double cut = corners[i].radius * std::tan(std::abs(turned) * 0.5);
-        add((here - cursor).length() - cut, 0.0, 0.0, in);
+        add(std::max((here - cursor).length() - cut, 0.0), 0.0, 0.0, in);
         cursor = here - in * cut;
         turns_.push_back({lap_, corners[i].radius * std::abs(turned), corners[i].radius, turned > 0.0 ? 1.0 : -1.0});
         add(turns_.back().length, turns_.back().side, corners[i].radius, in);
@@ -71,9 +146,16 @@ Road::Road(const std::vector<Corner>& corners, const Vec3& start, double most_of
     }
     for (Bank& bank : banks_) {
         const double ramp = std::min(bank.lead_in, bank.lead_out) + std::min(kMostInTurn, bank.length * 0.25);
-        bank.share = std::min(ramp / kEasyRamp, 1.0);
+        // Less than its share again on a drawn one: there's no end to how short its bends can be.
+        bank.share = std::min(easy_ramp > 0.0 ? std::pow(ramp / easy_ramp, 2.0) : ramp / kEasyRamp, 1.0);
     }
     find_line(most_off);
+    furthest_right_ = start.x;
+    for (double along = 0.0; along < lap_; along += 1.0) {
+        const Vec3 at = point(along, 0.0);
+        reach_ahead_ = std::max(reach_ahead_, std::abs(at.z));
+        furthest_right_ = std::max(furthest_right_, at.x);
+    }
 }
 
 Vec3 Road::point(double along, double lateral) const {
@@ -115,14 +197,6 @@ TrackCoords Road::coords(const Vec3& point) const {
     }
     best.along = wrap(best.along, lap_);
     return best;
-}
-
-double Road::reach_ahead() const {
-    double most = 0.0;
-    for (double along = 0.0; along < lap_; along += 1.0) {
-        most = std::max(most, std::abs(point(along, 0.0).z));
-    }
-    return most;
 }
 
 // The bank whose ground this is, and how far into it: - before or after.

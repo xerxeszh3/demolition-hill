@@ -259,7 +259,12 @@ void test_session() {
     net.host.set_plan(plan);
     net.run(2.0);
     check(a.plan() == plan && c.plan().county && c.plan().arcade, "or the long way round");
-    for (int bits = 0; bits < 64; ++bits) {
+    plan.county = false;
+    plan.own = OwnTrack::examples()[1];
+    net.host.set_plan(plan);
+    net.run(2.0);
+    check(a.plan() == plan && c.plan().own == OwnTrack::examples()[1] && c.plan().arcade, "or one that somebody has drawn");
+    for (int bits = 0; bits < 128; ++bits) {
         RoundConfig one;
         one.plan.hill = (bits & 1) != 0;
         one.plan.eight = (bits & 2) != 0;
@@ -267,14 +272,43 @@ void test_session() {
         one.plan.road = (bits & 8) != 0;
         one.plan.county = (bits & 16) != 0;
         one.plan.arcade = (bits & 32) != 0;
+        one.plan.own = (bits & 64) != 0 ? OwnTrack::fresh("Mine") : OwnTrack{};
         one.cars.push_back({});
         one.cars[0].name = "One";
-        const int layouts = one.plan.hill + one.plan.eight + one.plan.derby + one.plan.road + one.plan.county;
+        const int layouts = one.plan.hill + one.plan.eight + one.plan.derby + one.plan.road + one.plan.county + one.plan.own.any();
         const bool sense = layouts <= 1 && !(one.plan.arcade && (one.plan.hill || one.plan.derby));
         const Bytes sent = encode_round(one);
         Reader in(sent);
         RoundConfig back;
         check(decode_round(in, back) == sense && (!sense || back == one), "a plan of " + std::to_string(bits));
+    }
+
+    // The most there can be still goes in one message, both in the lobby and as a round.
+    RoundConfig crowded;
+    crowded.plan.hill = false;
+    crowded.plan.own = OwnTrack::fresh(std::string(kMostNameLetters, 'W'));
+    while (crowded.plan.own.corners.size() < static_cast<std::size_t>(OwnTrack::kMostCorners)) {
+        crowded.plan.own.corners.push_back({-100, 110 - 5 * static_cast<int>(crowded.plan.own.corners.size()), 45});
+    }
+    std::reverse(crowded.plan.own.corners.begin() + 4, crowded.plan.own.corners.end());
+    for (int i = 0; i < kMostCars; ++i) {
+        crowded.cars.push_back({i, clean_name("\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96"), 1, {0.5, 0.25, 0.0}, 3, 1});
+    }
+    const Bytes most = encode_round(crowded);
+    std::printf("the largest round takes %zu bytes\n", most.size() + 1);
+    check(most.size() + 1 <= kMessageMost, "the largest round doesn't fit");
+    // Tracks that can't be raced, or aren't what they should be, don't get in.
+    for (int i = 0; i < 6; ++i) {
+        RoundConfig bad;
+        bad.plan.hill = false;
+        bad.plan.own = OwnTrack::fresh("Bad");
+        OwnTrack& it = bad.plan.own;
+        i == 0 ? void(it.corners.resize(2)) : i == 1 ? void(it.corners[0].x = 251) : i == 2 ? void(it.width = 200) : i == 3 ? void(it.start = 9) : i == 4 ? void(it.scenery = 3) : std::swap(it.corners[0], it.corners[1]);
+        bad.cars.push_back({0, "One"});
+        const Bytes sent = encode_round(bad);
+        Reader in(sent);
+        RoundConfig back;
+        check(!decode_round(in, back), "a bad track gets in, " + std::to_string(i));
     }
 
     const RoundConfig round = net.host.start(round_for(net.host, 3, true));
@@ -387,7 +421,9 @@ void test_garbage() {
     net.run(1.0);
     a.ready(1);
     net.run(1.0);
-    const Bytes good = encode_round(round_for(net.host, 1, true));
+    RoundConfig drawn = round_for(net.host, 1, false);
+    drawn.plan.own = OwnTrack::examples()[0];
+    const Bytes good = encode_round(round_for(net.host, 1, true)), theirs = encode_round(drawn);
     RoundConfig round;
     std::vector<Vec3> centers(4);
     Snapshot shot, back;
@@ -398,7 +434,7 @@ void test_garbage() {
     check(decode_snapshot(picture, centers, 2, back), "a picture");
     int fits = 0;
     for (int i = 0; i < 60000; ++i) {
-        Bytes data = i % 3 == 0 ? good : i % 3 == 1 ? picture : Bytes(roll() % 60);
+        Bytes data = i % 6 == 0 ? good : i % 6 == 3 ? theirs : i % 3 == 1 ? picture : Bytes(roll() % 60);
         for (int k = 0; k < 4 && !data.empty(); ++k) {
             data[roll() % data.size()] = static_cast<std::uint8_t>(roll());
         }

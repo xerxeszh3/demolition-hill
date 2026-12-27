@@ -33,6 +33,8 @@ struct FDHMenuPage
 	TArray<FDHMenuRow> Rows;
 	TArray<FString> Text;  // to read, above the rows; a line that starts with # is a heading
 	TFunction<void()> Back;
+	TSharedPtr<SWidget> Beside;  // fills the rest of the screen
+	TFunction<bool(const FKeyEvent&)> Shortcut;  // whether it was one
 };
 
 /**
@@ -92,6 +94,7 @@ private:
 	bool bCapital = true;
 	int32 Cell = 0;
 	TSharedPtr<SVerticalBox> Lines;
+	TSharedPtr<SBox> Beside;
 	TSharedPtr<SScrollBox> Reading;
 	TSharedPtr<STextBlock> Heading;
 	TSharedPtr<STextBlock> Under;

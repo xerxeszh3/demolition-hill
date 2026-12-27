@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "dh/port/land.hpp"
+#include "dh/port/own_track.hpp"
 
 using namespace dh::port;
 
@@ -32,8 +33,34 @@ struct Layout {
     std::vector<Thing> has;
 };
 
+// The largest and the smallest anybody can draw, in every landscape.
+OvalTrack drawn(int which, bool large) {
+    OwnTrack it = OwnTrack::fresh("Square");
+    if (large) {
+        it.corners = {{250, 250, 60}, {250, -250, 60}, {-250, -250, 60}, {-250, 250, 60}};
+        it.width = OwnTrack::kMostWidth;
+        it.start = 0;
+    } else {
+        it.corners = {{50, 60, 25}, {50, -60, 25}, {-50, -60, 25}, {-50, 60, 25}};
+    }
+    it.scenery = which;
+    return OvalTrack::own(it);
+}
+
 std::vector<Layout> layouts() {
-    return {{"oval", OvalTrack(), {Thing::Broadleaf, Thing::Shrub, Thing::Corn, Thing::Bale, Thing::Barn, Thing::Silo, Thing::House, Thing::Windpump, Thing::WaterTower, Thing::Pole}},
+    const std::vector<Thing> farmland{Thing::Broadleaf, Thing::Shrub, Thing::Corn, Thing::Barn, Thing::Silo, Thing::House, Thing::Windpump, Thing::WaterTower, Thing::Pole};
+    const std::vector<Thing> desert{Thing::Wreck, Thing::Container, Thing::YardCrane, Thing::Shack, Thing::Cactus, Thing::Shrub, Thing::Boulder, Thing::WaterTower, Thing::Pole};
+    const std::vector<Thing> mountains{Thing::Spruce, Thing::Boulder, Thing::Cabin, Thing::Shrub, Thing::Pole};
+    return {{"horseshoe", OvalTrack::own(OwnTrack::examples()[0]), farmland},
+            {"rattlesnake", OvalTrack::own(OwnTrack::examples()[1]), desert},
+            {"timberline", OvalTrack::own(OwnTrack::examples()[2]), mountains},
+            {"small in farmland", drawn(0, false), farmland},
+            {"small in the desert", drawn(1, false), desert},
+            {"small in the mountains", drawn(2, false), mountains},
+            {"large in farmland", drawn(0, true), farmland},
+            {"large in the desert", drawn(1, true), desert},
+            {"large in the mountains", drawn(2, true), mountains},
+            {"oval", OvalTrack(), {Thing::Broadleaf, Thing::Shrub, Thing::Corn, Thing::Bale, Thing::Barn, Thing::Silo, Thing::House, Thing::Windpump, Thing::WaterTower, Thing::Pole}},
             {"eight", OvalTrack::figure_eight(), {Thing::Wreck, Thing::Container, Thing::YardCrane, Thing::Shack, Thing::Cactus, Thing::Shrub, Thing::Boulder, Thing::WaterTower, Thing::Pole}},
             {"road", OvalTrack::road_course(), {Thing::Spruce, Thing::Boulder, Thing::Cabin, Thing::Shrub, Thing::Pole}},
             {"county", OvalTrack::county_loop(), {Thing::Broadleaf, Thing::Shrub, Thing::Corn, Thing::Bale, Thing::Barn, Thing::Silo, Thing::House, Thing::Windpump, Thing::WaterTower, Thing::Pole}},

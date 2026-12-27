@@ -9,6 +9,7 @@
 
 #include "dh/port/conditions.hpp"
 #include "dh/port/link.hpp"
+#include "dh/port/own_track.hpp"
 #include "dh/port/people.hpp"
 
 // Who plays with whom: one player hosts, the others join. Needs no sockets:
@@ -18,7 +19,7 @@ namespace dh::port {
 
 // Whoever plays together needs the same one: raise it with every change to
 // the packets or to how the cars drive.
-constexpr const char* kNetVersion = "unreal-12";
+constexpr const char* kNetVersion = "unreal-13";
 constexpr std::uint16_t kNetPort = 27015;
 constexpr int kMostPlayers = 16;
 constexpr int kMostCars = 16;
@@ -73,6 +74,9 @@ struct Plan {
     bool county = false;  // a race on the long way round
     // With crates and what comes out of them: any race. At most one of the other five.
     bool arcade = false;
+    // A race on a track that the host has drawn, instead of any of those. It
+    // goes along whole, so nobody needs the file.
+    OwnTrack own;
     bool operator==(const Plan&) const = default;
 };
 

@@ -122,6 +122,36 @@ onto the track, repaired. The others smash crates and use what's in them as well
 It follows the arcade mode of Jim Smith's [Demolition Hill](https://github.com/benzmac16v/demolition-hill) (GPL-3.0-or-later), which had the idea, the items and
 their rules; the track, the models, the pictures and the sounds here are our own, the sounds after his recipes. `Core/src/arcade.cpp` has the rules, `DHArcade.cpp` shows them.
 
+## Track editor
+
+*Track editor* in the menu has the tracks you've drawn and three that come with the game: Lucky Horseshoe, Rattlesnake and Timberline.
+*New track* puts four corners on an empty field. Drag them about, and the road follows; click for another corner, and drag the
+chequered line to where the race should start. A track has 3 to 40 corners, is 16 to 26 m wide and 300 to 2,600 m round, leans up to 10 degrees
+in its bends and lies in farmland, a desert or the mountains. Red rings show where it can't be built yet, and say why.
+
+| On the map | Mouse and keyboard | Gamepad |
+| --- | --- | --- |
+| Move a corner or the start line | Drag it | Left stick, A or Cross to pick up and put down |
+| Add a corner | Click where there's none | A or Cross where there's none |
+| Take one away | Right click, or Delete | Y or Triangle |
+| A tighter or wider bend | Q and E, or Shift and the wheel | Shoulder buttons |
+| Move the map, zoom | Drag with the right button, wheel | Right stick, triggers |
+| Undo, redo | Ctrl+Z, Ctrl+Y | D-pad left, right |
+| See all of it | F | D-pad down |
+| Test drive | F5 | X or Square |
+| Save | Ctrl+S | Start |
+
+It can all be done without a mouse too: Tab goes from corner to corner, the arrows move the cursor, Space picks up and puts down, and L puts the
+start line there. The test drive is on the ground and in the weather that the menu has, with some others; F5 brings you back to the drawing board.
+
+A saved track is one more *Circuit* for races and arcade races, by yourself or with others. The host's track goes over to everybody
+who joins, and *Keep the track* in the lobby puts it on their own list. Each track is a file of its own in `Saved/Tracks`, to give to somebody else. What
+isn't saved is kept as well if the game closes. There's nothing to put beside the track by hand yet: stands, lights and trees find their own places.
+
+The idea, and the files, follow the track editor of Jim Smith's [Demolition Hill](https://github.com/benzmac16v/demolition-hill) (GPL-3.0-or-later). Tracks
+are meant to go from one game to the other; what only his knows, such as things put beside the road, stays in the file. `Core/src/own_track.cpp` makes a road of the corners and says
+what's wrong with them, `DHTrackMap.cpp` is the map, `DHTracks.cpp` the files.
+
 ## Horn and view
 
 H, or the left one of the four buttons (X, Square), is the horn: a meep in the hatch, two tones in the sedan, coupe and van,
@@ -281,6 +311,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-derby` | A demo derby: the last one running wins |
 | `-arcade` | An arcade race, with crates and items |
 | `-circuit=0..3` | With `-arcade`: on the county loop (without it), the oval, the figure 8 or the road course |
+| `-drawn=NAME` | With `-race` or `-arcade`: on that track from the track editor, its name without spaces, such as `-drawn=LuckyHorseshoe` |
 | `-items` | With `-arcade -test`: finds and uses one item after another and takes pictures; with `-closeup` from close by |
 | `-frail=N` | Every knock costs N times as much, for a quick derby |
 | `-rough=0..2` | How the others drive: politely, rough (without it) or mean |
@@ -322,6 +353,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-league=0..4` | With `-career`: in which league (the backyard without it) |
 | `-leave` | With `-career`: closes the game in the middle of the event |
 | `-menutest=career` | Only the career part of `-menutest` |
+| `-menutest=editor` | Only the track editor: draws a track with mouse, keys and gamepad, drives it, saves it, races it and deletes it |
 | `-menutest=code -code=CODE` | Codes that are none, that nobody hosts, and one's own. Needs the internet |
 | `-steamdeck` | Pretends to be on a Steam Deck: its settings, its buttons' names, larger writing |
 | `-quality=0..3` | In a test: the quality, low to best |
@@ -354,7 +386,11 @@ events each and checks that nobody gets stuck or into debt, that mending wrecks 
 comes back the same, and that a broken save file does no harm. `Tests/test_pads.cpp` reads what PlayStation gamepads send, broken packets too, and checks what's sent back to shake them. `Tests/test_tyres.cpp` laps and stops on every set on every
 surface, wet and dry, and checks that the right one wins, that nobody crashes on the wrong one, and that the bots know what they're on.
 `Tests/test_arcade.cpp` has bots race with crates on every circuit and surface, and checks each item, that whoever wins has to work for it, that
-nobody gets stuck, and that guests see what the host sees. `Tests/test_land.cpp` checks that no landscape reaches onto the track, stands in the fair's way or hides the sun or the moon; `land_tests FOLDER` also draws a map of each.
+nobody gets stuck, and that guests see what the host sees. `Tests/test_land.cpp` checks that no landscape reaches onto the track, stands in the fair's way or hides the sun or the moon; `land_tests FOLDER` also draws a map of each. `Tests/test_editor.cpp` draws tracks at random
+and checks that whatever the editor lets you race can be built, that the others get round it on every surface, and that undo goes all the way back.
+
+Every test in the game also checks that the road is solid where it's drawn. Unreal 5.9's editor caches the collision of large meshes made
+while it runs under one and the same key, so a long track got that of another; `Config/DefaultEngine.ini` switches that cache off.
 
 For the comparison the port drives on the Godot game's springs and tyres. The cars may differ by at most 0.25 m/s, 2 degrees and 1.5 m. Measured: 0.09 m/s, 0.6 degrees and 0.82 m. The test
 stands a plain rigid body in for the engine, so it says nothing about Unreal's own physics.

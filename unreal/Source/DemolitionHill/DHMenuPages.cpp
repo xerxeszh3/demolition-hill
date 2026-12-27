@@ -18,6 +18,8 @@
 #include "DHSettings.h"
 #include "DHShowroom.h"
 #include "DHSound.h"
+#include "DHTrackMap.h"
+#include "DHTracks.h"
 
 namespace
 {
@@ -80,6 +82,8 @@ namespace
 		TEXT("What each set does on each kind of ground, and its tread, follow Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
 		TEXT("#Arcade races"),
 		TEXT("The idea, the items, their rules and the recipes for their noises follow the arcade mode of Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
+		TEXT("#Track editor"),
+		TEXT("The idea and the tracks' files follow the track editor of Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
 		TEXT("#Joining by code"),
 		TEXT("Follows Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill. It runs on iroh by n0, inc. (MIT or Apache 2.0) and its public servers - iroh.computer"),
 		TEXT("#Engines"),
@@ -138,6 +142,12 @@ FDHMenuPage ADHGameMode::MainPage()
 	Page.Rows.Add(Action(TEXT("Play together"), TEXT("With friends, each at their own PC: on the same network, or on the same VPN."), [this] { Menu->Show(TogetherPage()); }));
 	AddCarRows(Page);
 	AddPlanRows(Page, [this] { return MainPage(); });
+	TracksRow = Page.Rows.Num();
+	Page.Rows.Add(Action(TEXT("Track editor"), TEXT("Draw tracks of your own, drive them, and race on them with your friends."), [this] {
+		DHTracks::Look();
+		LookingAt = Session->Choices.OnDrawn() ? Session->Choices.Drawn : LookingAt;
+		Menu->Show(TracksPage());
+	}));
 	Page.Rows.Add(Action(TEXT("Settings"), AboutSettings, [this, Row = Page.Rows.Num()] { Menu->Show(SettingsPage([this, Row] { Menu->Show(MainPage(), Row); })); }));
 	Page.Rows.Add(Action(TEXT("Credits"), TEXT("Whose cars, trailer and noises these are."), [this] { Menu->Show(CreditsPage()); }));
 	Page.Rows.Add(Action(TEXT("Quit"), FString(), [] { FPlatformMisc::RequestExit(false); }));
@@ -224,15 +234,37 @@ void ADHGameMode::AddPlanRows(FDHMenuPage& Page, TFunction<FDHMenuPage()> Again)
 		Session->Remember();
 		Menu->Show(Again(), Menu->Row());  // with the laps or without
 	}));
-	if (It.Arcade())
+	if (It.Arcade() || It.Game == int32(EDHGame::Race))
 	{
-		Page.Rows.Add(Choice(TEXT("Circuit"), TEXT("Where the crates are: a long loop through the county that's made for it, or one of the tracks you know."), [&It] {
+		Page.Rows.Add(Choice(TEXT("Circuit"), It.Arcade() ? TEXT("Where the crates are: a long loop through the county that's made for it, one of the tracks you know, or one that was drawn in the track editor.") : TEXT("The oval, or a track that was drawn in the track editor."), [&It]() -> FString {
+			if (const DHTracks::FEntry* Own = It.OnDrawn() ? DHTracks::Find(It.Drawn) : nullptr)
+			{
+				return DHTracks::Name(Own->Track);
+			}
+			if (!It.Arcade())
+			{
+				return TEXT("Oval");
+			}
+
 			const TCHAR* Names[] = {TEXT("County loop"), TEXT("Oval"), TEXT("Figure 8"), TEXT("Road course")};
 			static_assert(UE_ARRAY_COUNT(Names) == FDHChoices::Circuits);
 			return FString(Names[It.Circuit]);
 		}, [this, &It](int32 By) {
-			It.Circuit = Around(It.Circuit, By, FDHChoices::Circuits);
-			It.ArcadeLaps = FDHChoices::UsualLaps(It.Circuit);
+			// The ones that are always there, then those that were drawn and can be raced.
+			TArray<FString> Own;
+			for (const DHTracks::FEntry& Each : DHTracks::All())
+			{
+				if (Each.Trouble.IsEmpty())
+				{
+					Own.Add(Each.Key);
+				}
+			}
+			const int32 Always = It.Arcade() ? FDHChoices::Circuits : 1;
+			const int32 Now = It.Drawn.IsEmpty() ? (It.Arcade() ? It.Circuit : 0) : Always + FMath::Max(Own.Find(It.Drawn), 0);
+			const int32 Next = Around(Now, By, Always + Own.Num());
+			It.Drawn = Next < Always ? FString() : Own[Next - Always];
+			It.Circuit = It.Arcade() && Next < Always ? Next : It.Circuit;
+			It.TakeUsualLaps();
 			Session->Remember();
 		}));
 	}
@@ -391,11 +423,22 @@ FDHMenuPage ADHGameMode::LobbyPage()
 	else
 	{
 		const dh::port::Plan& Plan = Guest->plan();
+		const FString Drawn = Plan.own.any() ? DHTracks::Name(Plan.own) : FString();
 		const TCHAR* Pavings[] = {TEXT("clay"), TEXT("asphalt"), TEXT("snow")};
 		Page.Text.Add(TEXT("#Next round"));
-		Page.Text.Add(FString::Printf(TEXT("%s on %s, %s, %s, %d bots"), Plan.hill ? TEXT("King of the hill") : Plan.derby ? TEXT("Demo derby") : *FString::Printf(TEXT("%s over %d %s"), *((Plan.arcade ? FString(TEXT("Arcade race, ")) : FString()) + (Plan.county ? TEXT("County loop") : Plan.eight ? TEXT("Figure 8") : Plan.road ? TEXT("Road course") : Plan.arcade ? TEXT("Oval") : TEXT("Race"))), Plan.laps, Plan.laps == 1 ? TEXT("lap") : TEXT("laps")), Pavings[Plan.paving], *FString(FDHChoices::TimeName(Plan.time)).ToLower(), *FString(FDHChoices::WeatherName(Plan.weather, Plan.paving)).ToLower(), Plan.bots));
+		Page.Text.Add(FString::Printf(TEXT("%s on %s, %s, %s, %d bots"), Plan.hill ? TEXT("King of the hill") : Plan.derby ? TEXT("Demo derby") : *FString::Printf(TEXT("%s over %d %s"), *((Plan.arcade ? FString(TEXT("Arcade race, ")) : FString()) + (!Drawn.IsEmpty() ? *Drawn : Plan.county ? TEXT("County loop") : Plan.eight ? TEXT("Figure 8") : Plan.road ? TEXT("Road course") : Plan.arcade ? TEXT("Oval") : TEXT("Race"))), Plan.laps, Plan.laps == 1 ? TEXT("lap") : TEXT("laps")), Pavings[Plan.paving], *FString(FDHChoices::TimeName(Plan.time)).ToLower(), *FString(FDHChoices::WeatherName(Plan.weather, Plan.paving)).ToLower(), Plan.bots));
 	}
 	AddCarRows(Page);
+	if (Guest && Guest->plan().own.any() && !DHTracks::All().ContainsByPredicate([Guest](const DHTracks::FEntry& Each) { return Each.Track == Guest->plan().own; }))
+	{
+		Page.Rows.Add(Action(TEXT("Keep the track"), TEXT("Somebody drew this one. Keeps it with yours, to race on or to change."), [this] {
+			if (const dh::port::GuestSession* Still = Net().Visiting())
+			{
+				FString Key;
+				DHTracks::Save(Still->plan().own, Key);
+			}
+		}));
+	}
 	if (Host)
 	{
 		AddPlanRows(Page, [this] { return LobbyPage(); });
@@ -740,6 +783,11 @@ FDHMenuPage ADHGameMode::PausePage()
 		Page.Rows.Add(Action(TEXT("Leave"), bSettled ? Takings() : FString(TEXT("Back to the garage without a prize. The fee is gone, and the car stays as it is now.")), [this] { LeaveEvent(); }));
 		return Page;
 	}
+	if (Trying())
+	{
+		Page.Under = TEXT("A test drive on ") + DHTracks::Name(Session->Drawing->It.track());
+		Page.Rows.Add(Action(TEXT("Back to the drawing board"), TEXT("F5 does it too, while you drive."), [this] { EndTry(); }));
+	}
 	Page.Rows.Add(Action(TEXT("Start over"), TEXT("Everybody back on the grid, all cars repaired."), [this] {
 		if (OnTheHill() || Laps() > 0)
 		{
@@ -751,7 +799,11 @@ FDHMenuPage ADHGameMode::PausePage()
 			LoadAgain(TEXT("Loading..."));
 		}
 	}));
-	Page.Rows.Add(Action(TEXT("Settings"), AboutSettings, [this] { Menu->Show(SettingsPage([this] { Menu->Show(PausePage(), 2); })); }));
+	Page.Rows.Add(Action(TEXT("Settings"), AboutSettings, [this, Row = Page.Rows.Num()] { Menu->Show(SettingsPage([this, Row] { Menu->Show(PausePage(), Row); })); }));
+	if (Trying())
+	{
+		return Page;
+	}
 	Page.Rows.Add(Action(TEXT("Main menu"), TEXT("Another car, another track."), [this] {
 		Session->bInMenu = true;
 		LoadAgain(TEXT("Loading..."));
@@ -840,6 +892,7 @@ void ADHGameMode::RunMenu()
 		Showroom->LookIn(Menu->RowName() == DriverRow);
 		Showroom->LookAtTyres(Menu->RowName() == ADHShowroom::TyresRow || Menu->Title() == ADHShowroom::TyresTitle);
 	}
+	RunBoard();
 	if (FramesToLoad > 0 && --FramesToLoad == 0)
 	{
 		UGameplayStatics::OpenLevel(this, FName(*GetWorld()->GetOutermost()->GetName()));
@@ -852,7 +905,12 @@ void ADHGameMode::EndPlay(const EEndPlayReason::Type Reason)
 	{
 		Settle(0, true);  // the window was closed
 	}
+	if (Reason != EEndPlayReason::LevelTransition)
+	{
+		KeepBoard();
+	}
 	CloseMenu();
+	Board.Reset();
 	Contacts.Stop();
 	Super::EndPlay(Reason);
 }

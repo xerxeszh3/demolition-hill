@@ -25,12 +25,15 @@
 #include "DHControls.h"
 #include "DHNet.h"
 #include "DHPicture.h"
+#include "DHTrackMap.h"
+#include "DHTracks.h"
 #include "DemolitionHill.h"
 
-int32 FDHChoices::UsualLaps(int32 Circuit)
+void FDHChoices::TakeUsualLaps()
 {
-	const dh::port::OvalTrack On = Circuit == 0 ? dh::port::OvalTrack::county_loop() : Circuit == 2 ? dh::port::OvalTrack::figure_eight() : Circuit == 3 ? dh::port::OvalTrack::road_course() : dh::port::OvalTrack();
-	return dh::port::Arcade::laps_for(On.lap_length());
+	const DHTracks::FEntry* Own = DHTracks::Find(Drawn);
+	const dh::port::OvalTrack On = Own ? dh::port::OvalTrack::own(Own->Track) : Circuit == 0 ? dh::port::OvalTrack::county_loop() : Circuit == 2 ? dh::port::OvalTrack::figure_eight() : Circuit == 3 ? dh::port::OvalTrack::road_course() : dh::port::OvalTrack();
+	ArcadeLaps = dh::port::Arcade::laps_for(On.lap_length());
 }
 
 void FDHChoices::Clamp()
@@ -48,6 +51,8 @@ void FDHChoices::Clamp()
 	Laps = FMath::Clamp(Laps, 1, MostLaps);
 	Circuit = FMath::Clamp(Circuit, 0, Circuits - 1);
 	ArcadeLaps = FMath::Clamp(ArcadeLaps, 1, MostLaps);
+	const DHTracks::FEntry* Own = DHTracks::Find(Drawn);
+	Drawn = Own && Own->Trouble.IsEmpty() ? Own->Key : FString();  // its file may be gone by now
 	Name = UTF8_TO_TCHAR(dh::port::clean_name(TCHAR_TO_UTF8(*Name)).c_str());
 	Address = Address.Left(24);
 }
@@ -321,7 +326,14 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	if (FParse::Value(Line, TEXT("-circuit="), Choices.Circuit))
 	{
 		Choices.Clamp();
-		Choices.ArcadeLaps = FDHChoices::UsualLaps(Choices.Circuit);
+		Choices.Drawn.Reset();
+		Choices.TakeUsualLaps();
+	}
+	if (FParse::Value(Line, TEXT("-drawn="), Choices.Drawn))
+	{
+		Choices.Game = int32(Choices.Arcade() ? EDHGame::Arcade : EDHGame::Race);
+		Choices.Clamp();
+		Choices.TakeUsualLaps();
 	}
 	int32 Laps = 0;
 	const bool bAlone = Choices.Racing() || FParse::Param(Line, TEXT("slide")) || FParse::Param(Line, TEXT("crash"));
@@ -343,6 +355,8 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 		bInMenu &= !FParse::Param(Line, Straight);
 	}
 	bInMenu &= Laps <= 0;
+	FString Track;
+	bInMenu &= !FParse::Value(Line, TEXT("-drawn="), Track);
 	Net = MakeShared<FDHNet>();
 	const dh::port::Look Look{Choices.Car, Choices.Paint, Choices.Person, Choices.Tyres};
 	FString Where;
@@ -425,9 +439,26 @@ FDHChoices UDHSession::Playing() const
 		It.Laps = Event->laps;
 		It.Bots = In.rivals;
 		It.Rough = In.skill < 0.4 ? 1 : 2;
+		It.Drawn.Reset();
 		It.Clamp();
 	}
+	else if (bTrying)
+	{
+		It.Game = int32(EDHGame::Race);
+		It.Laps = 0;  // for as long as you like
+		It.Bots = 5;
+	}
 	return It;
+}
+
+dh::port::OwnTrack UDHSession::On() const
+{
+	if (bTrying && Drawing)
+	{
+		return Drawing->It.track();
+	}
+	const DHTracks::FEntry* Own = !Event && Choices.OnDrawn() ? DHTracks::Find(Choices.Drawn) : nullptr;
+	return Own ? Own->Track : dh::port::OwnTrack();
 }
 
 void UDHSession::Remember() const

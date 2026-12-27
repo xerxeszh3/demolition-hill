@@ -50,6 +50,7 @@ namespace
 	{
 		int32 Size = 0;
 		TArray<FColor> Near, Far, Slope;
+		std::shared_ptr<const dh::port::Road> Of;  // the drawn one
 	};
 	FMaps Kept[Land::kLands];
 
@@ -174,9 +175,10 @@ void ADHLand::MakeMaps(const Land& There)
 {
 	FMaps& Maps = Kept[There.which()];
 	const int32 Size = UDHUserSettings::OnDeck() ? 1024 : 2048;
-	if (Maps.Size != Size)
+	if (Maps.Size != Size || Maps.Of != There.track().made)
 	{
 		Maps.Size = Size;
+		Maps.Of = There.track().made;
 		for (TArray<FColor>* Each : {&Maps.Near, &Maps.Far, &Maps.Slope})
 		{
 			Each->SetNumUninitialized(Size * Size);

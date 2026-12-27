@@ -108,10 +108,16 @@ double to_box(double x, double z, double from_x, double to_x, double from_z, dou
 }  // namespace
 
 Scenery Land::scenery_of(const OvalTrack& track) {
+    if (track.made) {
+        return static_cast<Scenery>(track.made->scenery());
+    }
     return track.arena ? Scenery::Harbour : track.road && track.circuit == Road::kCourse ? Scenery::Mountains : track.eight ? Scenery::Desert : Scenery::Farmland;
 }
 
 Vec3 Land::wheel(const OvalTrack& track) {
+    if (track.made) {
+        return track.made->wheel();
+    }
     if (track.road) {
         // In the crook of the track, on either of them.
         return track.circuit == Road::kCounty ? Vec3{-12.0, 0.0, -116.0} : Vec3{-34.0, 0.0, -66.0};
@@ -119,9 +125,11 @@ Vec3 Land::wheel(const OvalTrack& track) {
     return {0.0, 0.0, -track.reach_ahead() - 45.0};
 }
 
-double Land::parking() const {
-    // The arena and the road course have a stand on this side.
-    return (track_.road ? track_.point_at(0.0).x : track_.turn_radius) + track_.track_width * 0.5 + (track_.arena || track_.road ? 22.0 : 14.0);
+double Land::parking(const OvalTrack& track) {
+    // The arena and the roads have a stand on this side. One that's drawn may
+    // come further out than its first straight.
+    const double edge = track.made ? track.made->furthest_right() : track.road ? track.point_at(0.0).x : track.turn_radius;
+    return edge + track.track_width * 0.5 + (track.arena || track.road ? 22.0 : 14.0);
 }
 
 Land::Land(const OvalTrack& track) : track_(track), scenery_(scenery_of(track)), stands_(track.stands()) {
@@ -131,7 +139,7 @@ Land::Land(const OvalTrack& track) : track_(track), scenery_(scenery_of(track)),
         most = std::max(most, std::hypot(at.x, at.z) + track_.track_width * 0.5 + 20.0);
     }
     if (has_wheel()) {
-        most = std::max(most, -wheel().z + 20.0);
+        most = std::max(most, (track_.made ? std::hypot(wheel().x, wheel().z) : -wheel().z) + 20.0);
     }
     level_ = most + 15.0;
     switch (scenery_) {
@@ -142,13 +150,20 @@ Land::Land(const OvalTrack& track) : track_(track), scenery_(scenery_of(track)),
     }
 }
 
+// How much further out things are than where they were put for the tracks that
+// come with the game: whatever's drawn may be a good deal larger.
+double Land::further() const {
+    constexpr double kUsual[] = {290.0, 0.0, 150.0, 0.0};
+    return track_.made ? std::max(level_ - kUsual[static_cast<int>(scenery_)], 0.0) : 0.0;
+}
+
 double Land::to_sea(double x, double z) const {
     return kCoast - (x * kSunset.x + z * kSunset.z);
 }
 
 double Land::lake(double x, double z) const {
     // Long side across the way one looks at it, with bays.
-    const double ahead = (x * kSunset.x + z * kSunset.z - 560.0) / 200.0;
+    const double ahead = (x * kSunset.x + z * kSunset.z - 560.0 - further()) / 200.0;
     const double across = (x * -kSunset.z + z * kSunset.x) / 330.0;
     return std::hypot(ahead, across) + (rolling(x, z, 130.0, 3, 41) - 0.5) * 0.5;
 }
@@ -210,7 +225,7 @@ double Land::room(double x, double z) const {
         least = std::min(least, to_box(in.x, in.z, track_.track_width * 0.5, track_.track_width * 0.5 + 12.0, -stand.length * 0.5 - 1.0, stand.length * 0.5 + 1.0));
     }
     if (has_wheel()) {
-        least = std::min(least, std::hypot(std::max(std::abs(x) - 17.0, 0.0), std::max(std::abs(z - wheel().z) - 4.0, 0.0)));
+        least = std::min(least, std::hypot(std::max(std::abs(x - wheel().x) - 17.0, 0.0), std::max(std::abs(z - wheel().z) - 4.0, 0.0)));
     }
     return std::max(least, 0.0);
 }
@@ -352,7 +367,23 @@ void Land::farmland() {
     };
     // The long circuit goes round one of them, and further out than the oval.
     const bool county = track_.road;
-    if (county) {
+    const double more = further();
+    const auto out = [more](double x, double z) {
+        const double share = 1.0 + more / std::hypot(x, z);
+        return Vec3{x * share, 0.0, z * share};
+    };
+    const auto farm_out = [&](double x, double z, double yaw, int paint) {
+        const Vec3 at = out(x, z);
+        farm(at.x, at.z, yaw, paint);
+    };
+    if (track_.made) {
+        if (track_.made->has_yard()) {
+            farm(track_.made->yard().x, track_.made->yard().z, 0.5, 0);
+        }
+        farm_out(388.0, 150.0, -0.3, 1);
+        farm_out(-150.0, 372.0, 1.2, 0);
+        farm_out(-372.0, -148.0, 0.8, 1);
+    } else if (county) {
         farm(-104.0, 2.0, 0.5, 0);
         farm(388.0, 118.0, -0.3, 1);
         farm(-150.0, 372.0, 1.2, 0);
@@ -362,12 +393,12 @@ void Land::farmland() {
         farm(255.0, 105.0, -0.3, 1);
         farm(-120.0, 330.0, 1.2, 0);
     }
-    farm(150.0, -430.0, 0.9, 1);
-    farm(560.0, -220.0, 0.2, 0);
-    farm(-640.0, 210.0, -0.6, 0);
-    const double tower = county ? 306.0 : 196.0;
-    put(Thing::WaterTower, tower, -150.0, 0.0, {9.0, 34.0, 9.0});
-    yard(tower, -150.0, 9.0);
+    farm_out(150.0, -430.0, 0.9, 1);
+    farm_out(560.0, -220.0, 0.2, 0);
+    farm_out(-640.0, 210.0, -0.6, 0);
+    const Vec3 tower = out(county ? 306.0 : 196.0, track_.made ? -170.0 : -150.0);
+    put(Thing::WaterTower, tower.x, tower.z, 0.0, {9.0, 34.0, 9.0});
+    yard(tower.x, tower.z, 9.0);
     poles();
 
     const auto woods = [this](double x, double z) { return rolling(x, z, 520.0, 3, 63) > 0.63 && std::hypot(x, z) > level_ + 160.0; };
@@ -400,7 +431,7 @@ void Land::farmland() {
         const std::uint32_t which = field(x, z, edge);
         return std::hypot(x, z) > level_ + 45.0 ? static_cast<int>(which % 6U) : -1;
     };
-    scatter(2.6, level_, 460.0, 113, [&](double x, double z, double chance, std::uint32_t roll) {
+    scatter(2.6, level_, 460.0 + more, 113, [&](double x, double z, double chance, std::uint32_t roll) {
         double edge = 0.0;
         if (crop(x, z, edge) == 2 && edge > 6.0 && !woods(x, z) && !taken(x, z, 2.0)) {
             put(Thing::Corn, x, z, 0.2, {1.0, 0.85 + 0.3 * chance, 1.0}, static_cast<int>(roll % 2U), unit(roll));
@@ -426,13 +457,15 @@ void Land::desert() {
             items_.back().at.y += 0.98 * k;
         }
     };
-    for (int j = -34; j <= 34; ++j) {
-        for (int i = -16; i <= 16; ++i) {
+    constexpr double kAsFar = 40.0;  // m from a drawn track: they'd be too many
+    const int across = track_.made ? static_cast<int>(level_ / 9.0) : 16, along = track_.made ? static_cast<int>(level_ / 5.3) : 34;
+    for (int j = -along; j <= along; ++j) {
+        for (int i = -across; i <= across; ++i) {
             const double x = i * 9.0 + (i > 0 ? 3.0 : -3.0), z = j * 5.3;
             const double r = std::hypot(x, z), space = room(x, z);
             const std::uint32_t roll = dice(i, j, 201);
             const bool inside = track_.coords({x, 0.0, z}).lateral * track_.side(track_.coords({x, 0.0, z}).along) < 0.0;
-            if (r > level_ - 8.0 || space < (inside ? 6.0 : 23.0) || (j % 7 == 0) || unit(roll) > (inside ? 0.55 : 0.8) || off_the_road(x, z) < 9.0) {
+            if (r > level_ - 8.0 || (track_.made && space > kAsFar) || space < (inside ? 6.0 : 23.0) || (j % 7 == 0) || unit(roll) > (inside ? 0.55 : 0.8) || off_the_road(x, z) < 9.0) {
                 continue;
             }
             pile(x, z, 0.0, mix(roll), inside ? 2 : 4);
@@ -487,7 +520,11 @@ void Land::desert() {
 }
 
 void Land::mountains() {
-    const auto cabin = [this](double x, double z, double yaw, int kind) {
+    const double more = further();
+    const auto cabin = [this, more](double x, double z, double yaw, int kind) {
+        const double share = 1.0 + more / std::hypot(x, z);
+        x *= share;
+        z *= share;
         yard(x, z, 9.0);
         put(Thing::Cabin, x, z, yaw, {6.5, 5.2, 8.5}, kind);
     };
@@ -520,7 +557,7 @@ void Land::mountains() {
             put(Thing::Boulder, x, z, unit(roll) * 2.0 * kPi, {size, size * 0.8, size}, static_cast<int>(roll % 3U), unit(mix(roll + 5U)));
         }
     });
-    scatter(6.0, 60.0, 330.0, 317, [&](double x, double z, double chance, std::uint32_t roll) {
+    scatter(6.0, 60.0, 330.0 + more, 317, [&](double x, double z, double chance, std::uint32_t roll) {
         if (chance < 0.2 && height(x, z) > 0.0 && lake(x, z) > 1.3 && !taken(x, z, 1.0)) {
             const double size = 0.4 + 0.5 * unit(mix(roll));
             put(Thing::Shrub, x, z, unit(roll) * 2.0 * kPi, {size, size, size}, static_cast<int>(roll % 2U), unit(mix(roll + 5U)));

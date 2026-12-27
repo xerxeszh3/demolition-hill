@@ -13,6 +13,7 @@
 #include "Engine/SkyLight.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -47,6 +48,8 @@
 #include "DHSpray.h"
 #include "DHSnowfall.h"
 #include "DHTrack.h"
+#include "DHTrackMap.h"
+#include "DHTracks.h"
 #include "DHTrailer.h"
 #include "DemolitionHill.h"
 
@@ -107,6 +110,7 @@ void ADHGameMode::StartPlay()
 		Chosen.Time = Round.plan.time;
 		Chosen.Weather = Round.plan.weather;
 		Chosen.Game = int32(Round.plan.arcade ? EDHGame::Arcade : Round.plan.hill ? EDHGame::Hill : Round.plan.eight ? EDHGame::Eight : Round.plan.derby ? EDHGame::Derby : Round.plan.road ? EDHGame::Road : EDHGame::Race);
+		Chosen.Drawn.Reset();
 		Chosen.Circuit = Round.plan.county ? 0 : Round.plan.eight ? 2 : Round.plan.road ? 3 : 1;
 		Chosen.Laps = Chosen.ArcadeLaps = Round.plan.laps;
 		Chosen.Bots = int32(Round.cars.size()) - 1;
@@ -129,6 +133,12 @@ void ADHGameMode::StartPlay()
 	const bool bArcade = !bShow && !bShowOff && !bRunAmok && Chosen.Arcade();
 	const auto On = static_cast<dh::vehicle::Paving>(FMath::Clamp(Paving, 0, 2));
 	dh::port::OvalTrack Shape = bDerby ? dh::port::OvalTrack::derby_arena(On) : Chosen.Eight() && !bShow ? dh::port::OvalTrack::figure_eight(On) : Chosen.Road() && !bShow ? dh::port::OvalTrack::road_course(On) : Chosen.County() && !bShow ? dh::port::OvalTrack::county_loop(On) : dh::port::OvalTrack();
+	const dh::port::OwnTrack Own = bShow || bShowOff || bRunAmok ? dh::port::OwnTrack() : bOnline ? Net().Round->plan.own : Session->On();
+	if (Own.any())
+	{
+		Shape = dh::port::OvalTrack::own(Own, On);
+		bOnDrawn = Shape.made != nullptr;
+	}
 	Shape.paving = On;
 	Shape.raining = dh::port::rains(Weather, On);
 	UKismetMaterialLibrary::SetScalarParameterValue(World, LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/Art/Materials/Weather.Weather")), TEXT("Wet"), Shape.raining ? 1.0f : 0.0f);
@@ -189,6 +199,13 @@ void ADHGameMode::StartPlay()
 			const int32 Row = Session->MenuRow;
 			OpenMenu(Net().Online() ? LobbyPage() : TogetherPage(), Row);
 		}
+		else if (Session->bAtBoard && Session->Drawing)
+		{
+			Session->bAtBoard = false;
+			DHTracks::Look();
+			OpenMenu(MainPage());
+			OpenBoard(Session->Drawing.ToSharedRef());
+		}
 		else if (Session->bInGarage)
 		{
 			Session->bInGarage = false;
@@ -197,6 +214,8 @@ void ADHGameMode::StartPlay()
 		}
 		else
 		{
+			DHTracks::Look();  // there may be new ones
+			Session->Choices.Clamp();
 			OpenMenu(MainPage(), Session->MenuRow);
 		}
 	}
@@ -391,6 +410,11 @@ void ADHGameMode::NewRound()
 	Field->Seed = uint32(FMath::Rand()) + 1u;
 	Field->bNewRound = true;
 	RestartFor = 0.0f;
+}
+
+bool ADHGameMode::Trying() const
+{
+	return !Session->bInMenu && Session->bTrying;
 }
 
 bool ADHGameMode::RoundOver() const
@@ -609,6 +633,11 @@ void ADHGameMode::Tick(float DeltaSeconds)
 		&& (Player->WasInputKeyJustPressed(EKeys::Escape) || Player->WasInputKeyJustPressed(EKeys::Gamepad_Special_Left) || (bStart && !bAgain)))
 	{
 		Pause();
+		return;
+	}
+	if (Trying() && FramesToLoad == 0 && Player && !MenuIsUp() && Player->WasInputKeyJustPressed(EKeys::F5))
+	{
+		EndTry();
 		return;
 	}
 	if ((Trailer || Field->bDerby || Laps() > 0) && Player && !MenuIsUp() && !(Online() && IsGuest()) && FramesToLoad == 0 && (Player->WasInputKeyJustPressed(EKeys::Enter) || bStart))
@@ -1035,6 +1064,12 @@ void ADHGameMode::Finish(FString Report)
 	const TCHAR* const PartNames[] = {TEXT("game"), TEXT("drawing"), TEXT("driver"), TEXT("graphics")};
 	const UDHUserSettings* Settings = UDHUserSettings::Get();
 	Report += FString::Printf(TEXT("picture: %s, resolution %d, %lld frames by FSR %s, rays %d, less delay %d (%s)\n"), Settings->UpscalerNow() == EDHUpscaler::Fsr ? *DHPicture::Fsr() : Settings->UpscalerNow() == EDHUpscaler::Taa ? TEXT("TAA") : TEXT("TSR"), Settings->Resolution(), DHPicture::FsrFrames(), *DHPicture::FsrTrouble(), Settings->bRays, Settings->LessDelay, *UDHUserSettings::DelayCutter());
+	double Gap = 0.0;
+	for (const ADHTrack* Track : TActorRange<ADHTrack>(GetWorld()))
+	{
+		Gap = FMath::Max(Gap, Track->WorstGap());
+	}
+	Report += FString::Printf(TEXT("%s, at most %.2f m apart\n"), Gap < 0.2 ? TEXT("the road's solid where it's drawn") : TEXT("FAILED: the road isn't solid where it's drawn"), Gap);
 	Report += TEXT("of which, median and 99th:");
 	for (int32 i = 0; i < UE_ARRAY_COUNT(PartNames); ++i)
 	{

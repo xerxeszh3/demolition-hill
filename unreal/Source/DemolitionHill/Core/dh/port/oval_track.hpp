@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <memory>
 #include <vector>
 
 #include "dh/port/vec.hpp"
@@ -16,6 +17,8 @@ struct TrackCoords {
 };
 
 struct TrackGround;
+struct OwnTrack;
+class Road;
 
 // The shape of the oval: two straights joined by banked half circles, run
 // counter-clockwise. The same maths as game/scripts/track/oval_track.gd.
@@ -37,10 +40,15 @@ public:
     // The long one of the arcade races: a road too, only another and wider.
     static OvalTrack county_loop(vehicle::Paving paving = vehicle::Paving::Clay);
 
+    // One that somebody has drawn (own_track.hpp). If it can't be raced it's the road course.
+    static OvalTrack own(const OwnTrack& drawn, vehicle::Paving paving = vehicle::Paving::Clay);
+
     bool eight = false;
     bool arena = false;
     bool road = false;
     int circuit = 0;  // which one, see Road::course
+    std::shared_ptr<const Road> made;  // unless it's a drawn one: then this
+    const Road& course() const;
     vehicle::Paving paving = vehicle::Paving::Clay;
     bool raining = false;  // not on snow
     double straight_length = 100.0;

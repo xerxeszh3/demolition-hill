@@ -34,6 +34,8 @@ public:
 	void AddMark(const dh::port::TrackCoords& From, const dh::port::TrackCoords& To, const dh::port::TyreMark& Mark);
 	/** Draws the marks added since last time into the map the materials read. */
 	void FlushMarks();
+	/** For tests: how far what's solid is from the road that's drawn, m, at worst; a wall standing on the road counts. */
+	double WorstGap() const;
 
 private:
 	/** How wide and long that map is, m. */

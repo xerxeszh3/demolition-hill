@@ -167,6 +167,30 @@ void ADHTrack::Build(const dh::port::OvalTrack& Shape)
 	}
 }
 
+double ADHTrack::WorstGap() const
+{
+	constexpr double Step = 3.0;
+	constexpr double Missing = 1000.0;
+	const FCollisionQueryParams How(NAME_None, true);
+	double Worst = 0.0;
+	for (double Along = 0.0; Along < Oval.lap_length(); Along += Step)
+	{
+		for (const double Share : {-0.4, 0.0, 0.4})
+		{
+			const FVector At = DHConvert::Position(Oval.point_at(Along, Share * Oval.track_width));
+			const FVector From = At + FVector(0.0, 0.0, 1000.0);
+			const FVector To = At - FVector(0.0, 0.0, 200.0);
+			FHitResult Hit;
+			Worst = FMath::Max(Worst, Surface->LineTraceComponent(Hit, From, To, How) ? FMath::Abs(Hit.ImpactPoint.Z - At.Z) * 0.01 : Missing);
+			if (Walls->LineTraceComponent(Hit, From, To, How))
+			{
+				Worst = FMath::Max(Worst, FMath::Abs(Hit.ImpactPoint.Z - At.Z) * 0.01);
+			}
+		}
+	}
+	return Worst;
+}
+
 FVector2D ADHTrack::Extent() const
 {
 	return Oval.arena ? FVector2D(2.0 * Oval.track_width, 2.0 * Oval.track_width + Oval.straight_length) : FVector2D(Oval.track_width, Oval.lap_length());

@@ -27,6 +27,8 @@ class ADHSound;
 class ADHTrack;
 class ADHTrailer;
 class FDHNet;
+class SDHTrackMap;
+struct FDHDrawing;
 class SDHMenu;
 class UDHSession;
 struct FDHCrashes;
@@ -45,7 +47,7 @@ struct FPostProcessSettings;
  * (7 without it), -race (no trailer, just a race), -eight (on the figure
  * eight), -road (on the road course), -derby (the last one running wins),
  * -arcade (a race with crates to smash; -circuit=0..3 has it on the long loop, the oval,
- * the figure eight or the road course, and -items with -test goes through what's in them, with -closeup from close by), -frail=N (every knock costs so
+ * the figure eight or the road course; -drawn=NAME has it, or a plain race, on a track that was drawn, and -items with -test goes through what's in them, with -closeup from close by), -frail=N (every knock costs so
  * much more, for quick tests), -laps=1..50 (of the race), -day (the fair is at night otherwise), -drive (your car
  * drives itself), -test=N (drives itself for N laps, writes down how it went
  * and the frame rate, takes pictures and quits; alone unless -bots says so.
@@ -110,6 +112,9 @@ public:
 	/** The points so far, with others. */
 	FString Score() const;
 
+	/** A test drive on what's on the drawing board. */
+	bool Trying() const;
+
 	/** One of a career's events: no second try, and the damage stays. */
 	bool InCareer() const;
 	/** Whose league it is, and what there's to win. */
@@ -173,6 +178,26 @@ private:
 	bool bSettled = false;
 	FString Won_;
 	bool bKept = true;  // the career, in its file
+
+	// DHTrackEditor.cpp
+	/** bSure: the next press deletes it. */
+	FDHMenuPage TracksPage(const FString& Said = FString(), bool bSure = false);
+	FDHMenuPage BoardPage();
+	void TakeTrack(const FString& Key);
+	void OpenBoard(const TSharedRef<FDHDrawing>& Drawing);
+	void SaveTrack();
+	void LeaveBoard();
+	void TryTrack();
+	void EndTry();
+	void KeepBoard();
+	void RunBoard();
+	TSharedPtr<SDHTrackMap> Board;
+	bool bOnDrawn = false;  // this level's track is one
+	FString LookingAt;  // on the list
+	dh::port::OwnTrack KeptDraft;
+	double KeptAt = 0.0;
+	double AskedAt = -100.0;  // whether to drop it
+	int32 TracksRow = 0;  // of the main menu
 
 	// DHMenuPages.cpp
 	FDHMenuPage MainPage();

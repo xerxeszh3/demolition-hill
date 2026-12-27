@@ -65,22 +65,61 @@ bool read(Reader& in, Look& look) {
     return true;
 }
 
+void write(Writer& w, const OwnTrack& track) {
+    w.text(track.name, kMostNameBytes);
+    for (const int each : {track.width, track.banking, track.scenery, track.start, static_cast<int>(track.corners.size())}) {
+        w.u8(static_cast<std::uint8_t>(each));
+    }
+    for (const OwnTrack::Corner& each : track.corners) {
+        w.u16(static_cast<std::uint16_t>(each.x + OwnTrack::kReach));
+        w.u16(static_cast<std::uint16_t>(each.z + OwnTrack::kReach));
+        w.u8(static_cast<std::uint8_t>(each.radius));
+    }
+}
+bool read(Reader& in, OwnTrack& track) {
+    std::uint8_t width = 0, banking = 0, scenery = 0, start = 0, count = 0;
+    if (!in.text(track.name, kMostNameBytes) || !in.u8(width) || !in.u8(banking) || !in.u8(scenery) || !in.u8(start) || !in.u8(count) || count > OwnTrack::kMostCorners) {
+        return false;
+    }
+    track.width = width;
+    track.banking = banking;
+    track.scenery = scenery;
+    track.start = start;
+    track.corners.assign(count, {});
+    for (OwnTrack::Corner& each : track.corners) {
+        std::uint16_t x = 0, z = 0;
+        std::uint8_t radius = 0;
+        if (!in.u16(x) || !in.u16(z) || !in.u8(radius)) {
+            return false;
+        }
+        each = {x - OwnTrack::kReach, z - OwnTrack::kReach, radius};
+    }
+    track.name = clean_name(track.name);
+    OwnTrack tidy = track;
+    tidy.tidy();
+    // Only what can be raced: what's wrong with it is for whoever drew it.
+    return tidy == track && look_over(track).good();
+}
+
 void write(Writer& w, const Plan& plan) {
-    w.u8(static_cast<std::uint8_t>((plan.hill ? 1 : 0) | (plan.eight ? 2 : 0) | (plan.derby ? 4 : 0) | (plan.road ? 8 : 0) | (plan.county ? 16 : 0) | (plan.arcade ? 32 : 0)));
+    w.u8(static_cast<std::uint8_t>((plan.hill ? 1 : 0) | (plan.eight ? 2 : 0) | (plan.derby ? 4 : 0) | (plan.road ? 8 : 0) | (plan.county ? 16 : 0) | (plan.arcade ? 32 : 0) | (plan.own.any() ? 64 : 0)));
     w.u8(static_cast<std::uint8_t>(plan.time));
     w.u8(static_cast<std::uint8_t>(plan.weather));
     w.u8(static_cast<std::uint8_t>(plan.paving));
     w.u8(static_cast<std::uint8_t>(plan.laps));
     w.u8(static_cast<std::uint8_t>(plan.bots));
+    if (plan.own.any()) {
+        write(w, plan.own);
+    }
 }
 bool read(Reader& in, Plan& plan) {
     std::uint8_t bits = 0, time = 0, weather = 0, paving = 0, laps = 0, bots = 0;
-    if (!in.u8(bits) || !in.u8(time) || !in.u8(weather) || !in.u8(paving) || !in.u8(laps) || !in.u8(bots) || bits > 63 || std::popcount(bits & 31u) > 1 || ((bits & 32) != 0 && (bits & 5) != 0) ||
+    if (!in.u8(bits) || !in.u8(time) || !in.u8(weather) || !in.u8(paving) || !in.u8(laps) || !in.u8(bots) || bits > 127 || std::popcount(bits & 95u) > 1 || ((bits & 32) != 0 && (bits & 5) != 0) ||
         time >= static_cast<int>(Daytime::Count) || weather >= static_cast<int>(Weather::Count) || paving > 2 || laps < 1 || bots >= kMostCars) {
         return false;
     }
-    plan = {(bits & 1) != 0, time, paving, laps, bots, (bits & 2) != 0, (bits & 4) != 0, weather, (bits & 8) != 0, (bits & 16) != 0, (bits & 32) != 0};
-    return true;
+    plan = {(bits & 1) != 0, time, paving, laps, bots, (bits & 2) != 0, (bits & 4) != 0, weather, (bits & 8) != 0, (bits & 16) != 0, (bits & 32) != 0, {}};
+    return (bits & 64) == 0 || read(in, plan.own);
 }
 
 }  // namespace

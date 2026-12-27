@@ -223,7 +223,7 @@ void ADHFair::BuildTowers()
 {
 	const double Outside = Oval.track_width * 0.5 + 7.0;
 	const std::vector<dh::port::OvalTrack::Loop> Loops = Oval.loops(Oval.track_width * 0.5);
-	const int32 Count = Oval.arena ? 2 * UE_ARRAY_COUNT(ArenaTowers) : Oval.circuit == dh::port::Road::kCounty ? LongTowerCount : TowerCount;
+	const int32 Count = Oval.arena ? 2 * UE_ARRAY_COUNT(ArenaTowers) : Oval.made ? FMath::Clamp(FMath::RoundToInt32(Oval.lap_length() / 110.0), 8, 22) : Oval.circuit == dh::port::Road::kCounty ? LongTowerCount : TowerCount;
 	const int32 Each = Count / int32(Loops.size());
 	for (int32 i = 0; i < Count; ++i)
 	{
@@ -469,7 +469,8 @@ void ADHFair::Cheer(float DeltaSeconds)
 
 FVector ADHFair::BeforeStand(double Along, double Away, double High) const
 {
-	return DHConvert::Position(Oval.stands()[0].at.to_world({Oval.track_width * 0.5 + 3.0 - Away, High, Along}));
+	const std::vector<dh::port::OvalTrack::Stand> Stands = Oval.stands();
+	return DHConvert::Position((Stands.empty() ? Oval.pose_at(0.0) : Stands[0].at).to_world({Oval.track_width * 0.5 + 3.0 - Away, High, Along}));
 }
 
 // --- Food booths ----------------------------------------------------------------
@@ -480,7 +481,10 @@ void ADHFair::BuildBooths()
 	constexpr int32 Count = 5;
 	constexpr int32 Stripes = 9;
 	const FLinearColor Signs[Count] = {{1.0f, 0.1f, 0.05f}, {1.0f, 0.65f, 0.05f}, {0.1f, 0.55f, 1.0f}, {0.8f, 0.12f, 1.0f}, {0.15f, 1.0f, 0.15f}};
-	const dh::port::OvalTrack::Turn Last = Oval.turns().back();
+	// To the left, so that it's the outside of the lap too: past a bend to the right there may be more of the road.
+	const std::vector<dh::port::OvalTrack::Turn> Turns = Oval.turns();
+	const auto Left = Oval.made ? std::find_if(Turns.rbegin(), Turns.rend(), [](const dh::port::OvalTrack::Turn& Each) { return Each.side > 0.0; }) : Turns.rbegin();
+	const dh::port::OvalTrack::Turn Last = Left != Turns.rend() ? *Left : Turns.back();
 	const double Around = FMath::Min(Last.length, UE_DOUBLE_PI * Last.radius);  // its middle half circle, if it's more
 	const double TurnStart = Last.from + (Last.length - Around) * 0.5;
 	for (int32 i = 0; i < Count; ++i)
@@ -602,8 +606,7 @@ void ADHFair::BuildParking()
 	TArray<FTransform> Bodies[UE_ARRAY_COUNT(Styles)][PaintCount];
 	TArray<FTransform> Wheels;
 	FRandomStream Dice(2024);
-	// The arena and the road course have a stand on this side.
-	const double Out = (Oval.road ? Oval.point_at(0.0).x : Oval.turn_radius) + Oval.track_width * 0.5 + (Oval.arena || Oval.road ? 22.0 : 14.0);
+	const double Out = dh::port::Land::parking(Oval);
 	for (int32 Row = 0; Row < 4; ++Row)
 	{
 		for (int32 i = 0; i < 22; ++i)

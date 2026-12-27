@@ -43,9 +43,11 @@ public:
 
     static Scenery scenery_of(const OvalTrack& track);
     Scenery scenery() const { return scenery_; }
-    // Which of them all it is: there are two in farmland.
-    static constexpr int kLands = 5;
-    int which() const { return scenery_ == Scenery::Farmland && track_.road ? kLands - 1 : static_cast<int>(scenery_); }
+    // Which of them all it is: there are two in farmland, and the last is round
+    // whatever somebody has drawn.
+    static constexpr int kLands = 6;
+    const OvalTrack& track() const { return track_; }
+    int which() const { return track_.made ? kLands - 1 : scenery_ == Scenery::Farmland && track_.road ? kLands - 2 : static_cast<int>(scenery_); }
 
     // Everything that has to do with the race stands on level ground, this far
     // from the middle.
@@ -65,7 +67,8 @@ public:
     static constexpr int kParkingRows = 4;
     static constexpr double kParkingRow = 7.0;
     static constexpr double kParkingFrom = -47.0, kParkingTo = 27.0;  // z
-    double parking() const;
+    static double parking(const OvalTrack& track);
+    double parking() const { return parking(track_); }
 
     // m from there to the nearest thing of the fair's, the track included.
     double room(double x, double z) const;
@@ -82,6 +85,7 @@ private:
     double raw_height(double x, double z) const;
     // Of the field it's in: which, and m to its edge.
     std::uint32_t field(double x, double z, double& edge) const;
+    double further() const;
     double to_sea(double x, double z) const;  // m, below 0 it is the sea
     double lake(double x, double z) const;    // below 1 inside it
     bool taken(double x, double z, double radius) const;

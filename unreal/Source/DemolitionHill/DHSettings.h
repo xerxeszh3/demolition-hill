@@ -8,6 +8,7 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 
 #include "dh/port/career.hpp"
+#include "dh/port/own_track.hpp"
 
 #include "DHSettings.generated.h"
 
@@ -59,6 +60,8 @@ struct FDHChoices
 	UPROPERTY()
 	int32 ArcadeLaps = 3;
 	UPROPERTY()
+	FString Drawn;  // the track of a race or an arcade race, if it isn't one of the above: see DHTracks
+	UPROPERTY()
 	FString Name = TEXT("Driver");  // what others see
 	UPROPERTY()
 	FString Address;  // of the game last joined
@@ -69,15 +72,17 @@ struct FDHChoices
 	bool Hill() const { return Game == int32(EDHGame::Hill); }
 	static constexpr int32 Circuits = 4;
 	bool Arcade() const { return Game == int32(EDHGame::Arcade); }
-	bool County() const { return Arcade() && Circuit == 0; }
-	bool Eight() const { return Game == int32(EDHGame::Eight) || (Arcade() && Circuit == 2); }
+	/** On a track that somebody has drawn. */
+	bool OnDrawn() const { return (Arcade() || Game == int32(EDHGame::Race)) && !Drawn.IsEmpty(); }
+	bool County() const { return Arcade() && !OnDrawn() && Circuit == 0; }
+	bool Eight() const { return Game == int32(EDHGame::Eight) || (Arcade() && !OnDrawn() && Circuit == 2); }
 	bool Derby() const { return Game == int32(EDHGame::Derby); }
-	bool Road() const { return Game == int32(EDHGame::Road) || (Arcade() && Circuit == 3); }
+	bool Road() const { return Game == int32(EDHGame::Road) || (Arcade() && !OnDrawn() && Circuit == 3); }
 	/** Whoever has gone round often enough wins it. */
 	bool Racing() const { return Game == int32(EDHGame::Race) || Eight() || Road() || Arcade(); }
 	int32 RaceLaps() const { return Arcade() ? ArcadeLaps : Laps; }
-	/** How many laps make an arcade race of the usual length. */
-	static int32 UsualLaps(int32 Circuit);
+	/** As many laps as make an arcade race of the usual length on its circuit. */
+	void TakeUsualLaps();
 	void Clamp();
 
 	struct FPaint
@@ -203,6 +208,7 @@ public:
 };
 
 class FDHNet;
+struct FDHDrawing;
 
 /** What lasts from one level to the next: whether we're in the menu, and what's to be played. */
 UCLASS()
@@ -232,6 +238,12 @@ public:
 	/** The career's event that's on, if any. */
 	TOptional<dh::port::CareerEvent> Event;
 	bool bInGarage = false;  // the menu opens there
+	/** On the drawing board, from when it's opened till it's left, test drives and all. */
+	TSharedPtr<FDHDrawing> Drawing;
+	bool bTrying = false;   // it's being driven
+	bool bAtBoard = false;  // the menu opens there
+	/** The drawn track to play on, or none. */
+	dh::port::OwnTrack On() const;
 	/** The round to play: the event's, or as chosen. */
 	FDHChoices Playing() const;
 

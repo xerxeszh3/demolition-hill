@@ -306,7 +306,12 @@ void SDHMenu::Construct(const FArguments& Args)
 				]
 			]
 		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f)
+		[
+			SAssignNew(Beside, SBox)
+		]
 	];
+	Beside->SetVisibility(EVisibility::SelfHitTestInvisible);
 }
 
 void SDHMenu::Show(const FDHMenuPage& NewPage, int32 Row)
@@ -329,6 +334,7 @@ void SDHMenu::Show(const FDHMenuPage& NewPage, int32 Row)
 		}
 	}
 	NoteRoom->SetHeightOverride(NoteHigh);
+	Beside->SetContent(Page.Beside ? Page.Beside.ToSharedRef() : SNullWidget::NullWidget);
 	Heading->SetText(FText::FromString(Page.Title));
 	Under->SetText(FText::FromString(Page.Under));
 	Reading->ClearChildren();
@@ -564,6 +570,14 @@ FReply SDHMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 	if (Spelling() && SpellKey(Key))
 	{
 		return FReply::Handled();
+	}
+	if (Page.Shortcut)
+	{
+		const TFunction<bool(const FKeyEvent&)> Shortcut = Page.Shortcut;  // it may put another page in place of this one
+		if (Shortcut(Event))
+		{
+			return FReply::Handled();
+		}
 	}
 	if (Page.Rows.IsValidIndex(Selected) && Page.Rows[Selected].Type)
 	{
