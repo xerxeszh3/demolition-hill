@@ -48,8 +48,23 @@ int32 FDHChoices::Job() const
 	return DHMods::Find(dh::port::ModKind::Paint, PaintJob);
 }
 
+dh::port::GearSet FDHChoices::Bolted() const
+{
+	dh::port::GearSet Out = dh::port::kNoGear;
+	for (int32 i = 0; i < FMath::Min(Gear.Num(), dh::port::kMounts); ++i)
+	{
+		Out[i] = DHMods::Find(dh::port::ModKind::Gear, Gear[i]);
+	}
+	return Out;
+}
+
 void FDHChoices::Clamp()
 {
+	Gear.SetNum(dh::port::kMounts);
+	for (FString& Each : Gear)
+	{
+		Each = Each.Left(int32(dh::port::kMostModId));
+	}
 	// What a mod brought stays chosen while it's switched off.
 	ModCar = ModCar.Left(int32(dh::port::kMostModId));
 	PaintJob = PaintJob.Left(int32(dh::port::kMostModId));
@@ -336,6 +351,19 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	FParse::Value(Line, TEXT("-modcar="), Choices.ModCar);
 	FParse::Value(Line, TEXT("-job="), Choices.PaintJob);
 	FParse::Value(Line, TEXT("-number="), Choices.Number);
+	if (FString Wanted; FParse::Value(Line, TEXT("-gear="), Wanted, false))
+	{
+		Choices.Clamp();
+		TArray<FString> Ids;
+		Wanted.ParseIntoArray(Ids, TEXT(","));
+		for (const FString& Id : Ids)
+		{
+			if (const dh::port::Gear* It = dh::port::gear(DHMods::Find(dh::port::ModKind::Gear, Id)))
+			{
+				Choices.Gear[int32(It->mount)] = Id;
+			}
+		}
+	}
 	FParse::Value(Line, TEXT("-driver="), Choices.Person);
 	FParse::Value(Line, TEXT("-tyres="), Choices.Tyres);
 	FParse::Value(Line, TEXT("-paving="), Choices.Paving);
@@ -457,6 +485,7 @@ FDHChoices UDHSession::Playing() const
 		It.Car = int32(Mine->car()->style);
 		It.ModCar.Reset();
 		It.PaintJob.Reset();
+		It.Gear.Reset();
 		It.Paint = Mine->car()->paint;
 		It.Paving = Event->paving;
 		It.Time = Event->time;

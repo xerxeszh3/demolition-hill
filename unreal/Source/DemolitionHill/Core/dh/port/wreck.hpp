@@ -162,6 +162,12 @@ private:
     std::vector<Impact> impacts_;
     std::vector<Impact> told_;
     std::vector<Impact> marks_;  // since it was whole
+    // What's bolted on helps no more once it's gone.
+    struct Help {
+        std::size_t piece = 0;
+        double power = 1.0, grip = 1.0;
+    };
+    std::vector<Help> helps_;
     bool follows_ = false;
     std::vector<int> broken_;
     std::vector<Vec3> dragging_;

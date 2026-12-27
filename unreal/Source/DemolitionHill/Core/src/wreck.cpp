@@ -3,9 +3,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 
+#include "dh/port/gear.hpp"
 #include "dh/port/mods.hpp"
 
 namespace dh::port {
@@ -147,7 +149,13 @@ Wreck::Wreck(const CarSetup& car, BodyStyle style, std::uint32_t seed) : fragili
         size.wheel_z = car.params.wheelbase * 0.5;
         model_ = damage::DamageModel(size);
     }
-    for (const PieceSpec& spec : car.indestructible ? std::vector<PieceSpec>() : pieces_of(style)) {
+    std::vector<PieceSpec> all;
+    if (!car.indestructible) {
+        all = pieces_of(style);
+        const std::vector<PieceSpec> bolted = gear_pieces(car);
+        all.insert(all.end(), bolted.begin(), bolted.end());
+    }
+    for (const PieceSpec& spec : all) {
         Piece piece;
         piece.spec = spec;
         const std::uint32_t own = seed * 31u + static_cast<std::uint32_t>(pieces_.size()) * 977u;
@@ -169,6 +177,16 @@ Wreck::Wreck(const CarSetup& car, BodyStyle style, std::uint32_t seed) : fragili
         piece.ajar = s.lift ? 0.06 + 0.22 * (jitter + 0.5) : 0.0;
         piece.phase = jitter * 40.0;
         pieces_.push_back(piece);
+    }
+    for (const GearOn& on : gear_on(car)) {
+        const Gear& it = *gear(on.number);
+        const std::string_view with = on.rides != nullptr ? on.rides : on.own;
+        const double share = on.mount == Mount::Sides ? 0.5 : 1.0;
+        for (std::size_t i = 0; i < pieces_.size(); ++i) {
+            if (with == pieces_[i].spec.name) {
+                helps_.push_back({i, std::pow(std::max(it.power, 1.0), share), std::pow(std::max(it.grip, 1.0), share)});
+            }
+        }
     }
 }
 
@@ -485,6 +503,14 @@ vehicle::HandlingModifiers Wreck::handling() const {
         out.grip[i] = now.wheel_grip[i];
     }
     out.steer_offset = now.steer_pull;
+    for (const Help& help : helps_) {
+        if (pieces_[help.piece].state == State::Gone) {
+            out.engine_power /= help.power;
+            for (double& grip : out.grip) {
+                grip /= help.grip;
+            }
+        }
+    }
     return out;
 }
 

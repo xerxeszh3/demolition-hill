@@ -314,7 +314,14 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 	FRandomStream Fancy(int32(Field->Seed) ^ 0x5eed);
 	const TArray<DHMods::FThing> Jobs = DHMods::PaintJobs();
 	const TArray<DHMods::FThing> ModCars = Given || bCareer ? TArray<DHMods::FThing>() : DHMods::Cars();
-	constexpr float HaveJobs = 0.35f, BringMods = 0.25f;
+	constexpr float HaveJobs = 0.35f, BringMods = 0.25f, HaveGear = 0.14f;  // of each mount
+	int32 FirstGear = INDEX_NONE;
+	FParse::Value(FCommandLine::Get(), TEXT("-gears="), FirstGear);  // for pictures of them all
+	TArray<TArray<DHMods::FThing>> Gear;
+	for (int32 i = 0; i < dh::port::kMounts; ++i)
+	{
+		Gear.Add(DHMods::Gear(static_cast<dh::port::Mount>(i)));
+	}
 	// Behind the menu it's all bots.
 	std::vector<int> Taken;
 	if (Given)
@@ -344,6 +351,19 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 		ADHCar* New = GetWorld()->SpawnActorDeferred<ADHCar>(ADHCar::StaticClass(), Places[i], nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		const bool bBot = i != Me || Session->bInMenu;
 		New->bArcade = bArcade;
+		if (!bBot)
+		{
+			New->Bolted = Given ? dh::port::kNoGear : Chosen.Bolted();
+		}
+		else if (!Given && !bCareer)
+		{
+			for (int32 k = 0; k < dh::port::kMounts; ++k)
+			{
+				const bool bHas = Fancy.FRand() < HaveGear;
+				const int32 Its = Fancy.RandRange(0, Gear[k].Num() - 1);
+				New->Bolted[k] = TestLaps > 0 && FirstGear >= 0 ? Gear[k][(FirstGear + i - 1) % Gear[k].Num()].Number : bHas ? Gear[k][Its].Number : INDEX_NONE;
+			}
+		}
 		if (Given)
 		{
 			const bool bElsewhere = !Field->bGuest && (*Given)[i].player > 0;
@@ -387,6 +407,10 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 		{
 			const int32 Its = Fancy.RandRange(0, Jobs.Num() - 1);
 			New->Decorate(Jobs[Its].Number, Fancy.RandRange(1, FDHChoices::MostNumber));
+		}
+		else
+		{
+			New->Decorate(INDEX_NONE, Fancy.RandRange(1, FDHChoices::MostNumber));  // it may have a board for it
 		}
 		if (bBot)
 		{
@@ -775,7 +799,9 @@ void ADHGameMode::RunLineUp()
 		bAimed = true;
 		TakePicture(*FString::Printf(TEXT("%02d.png"), LookedInto));
 	}
-	if (Elapsed < 1.0 || (LookedInto >= 0 && Elapsed < AimedAt + Each))
+	double First = 1.0;
+	FParse::Value(FCommandLine::Get(), TEXT("-after="), First);  // s, when there's something left of them to see
+	if (Elapsed < First || (LookedInto >= 0 && Elapsed < AimedAt + Each))
 	{
 		return;
 	}

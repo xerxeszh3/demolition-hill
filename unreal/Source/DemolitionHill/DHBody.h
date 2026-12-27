@@ -6,6 +6,7 @@
 
 #include "dh/port/car_specs.hpp"
 #include "dh/port/chassis.hpp"
+#include "dh/port/gear.hpp"
 
 class UBoxComponent;
 class UMeshComponent;
@@ -20,6 +21,8 @@ namespace DHBody
 	UStaticMesh* Mesh(const FString& Name, bool bNeeded = true);
 	/** A part of that car, "" its body or "_Glass" its windows. One of a mod's car is stretched to its size (dh::port::BodyFit). */
 	UStaticMesh* Mesh(const dh::port::CarSetup& Car, const FString& Part, bool bNeeded = true);
+	/** Something bolted on it, in the car's meshes' space, on a car with that number. */
+	UStaticMesh* GearMesh(const dh::port::CarSetup& Car, const dh::port::GearOn& On, int32 Number);
 	/** Its wheel, the plain one if it has none of its own; bOwn says which. */
 	UStaticMesh* WheelMesh(const dh::port::CarSetup& Car, bool& bOwn);
 	/** How much bigger than that its wheels are, in the mesh's space. */

@@ -90,12 +90,13 @@ void ADHShowroom::Open(bool bNight)
 	}
 }
 
-void ADHShowroom::Show(int32 Style, const FLinearColor& Paint, int32 Person, int32 Tyres, const dh::port::Wear& Wear, int32 Job, int32 Number)
+void ADHShowroom::Show(int32 Style, const FLinearColor& Paint, int32 Person, int32 Tyres, const dh::port::Wear& Wear, int32 Job, int32 Number, const dh::port::GearSet& Gear)
 {
 	const auto Same = [](const dh::port::Wear& A, const dh::port::Wear& B) {
 		return A.health == B.health && A.lost == B.lost && std::equal(A.marks.begin(), A.marks.end(), B.marks.begin(), B.marks.end(), [](const dh::port::Impact& P, const dh::port::Impact& Q) { return P.impulse == Q.impulse && P.point.x == Q.point.x && P.point.z == Q.point.z; });
 	};
-	const bool bNew = Shown != Style;
+	const bool bShowsNumber = std::any_of(Gear.begin(), Gear.end(), [](int Each) { return dh::port::gear(Each) && dh::port::gear(Each)->numbered; });
+	const bool bNew = Shown != Style || Bolted != Gear || (bShowsNumber && Numbered != Number);
 	if (Shown != Style || Sitting != Person)
 	{
 		Sitting = Person;
@@ -118,9 +119,10 @@ void ADHShowroom::Show(int32 Style, const FLinearColor& Paint, int32 Person, int
 		Occupant->RegisterComponent();
 		Occupant->Sit(Person, dh::port::seat_of(static_cast<dh::port::BodyStyle>(Style)));
 	}
-	if (Shown != Style)
+	if (bNew)
 	{
 		Shown = Style;
+		Bolted = Gear;
 		if (Body)
 		{
 			TArray<USceneComponent*> Old;
@@ -138,11 +140,12 @@ void ADHShowroom::Show(int32 Style, const FLinearColor& Paint, int32 Person, int
 		Wheels.Reset();
 		Straight.Reset();
 
-		const dh::port::CarSetup Spec = dh::port::car_setup(static_cast<dh::port::BodyStyle>(Style));
+		dh::port::CarSetup Spec = dh::port::car_setup(static_cast<dh::port::BodyStyle>(Style));
+		dh::port::bolt_on(Spec, Gear);
 		Body = NewObject<UDHBodywork>(this);
 		Body->SetupAttachment(Stand);
 		Body->RegisterComponent();
-		Body->Build(Spec, Style, uint32(Style * 101 + 7));  // the same as the player's own
+		Body->Build(Spec, Style, uint32(Style * 101 + 7), Number);  // the same as the player's own
 
 		// Standing on its springs, on flat ground.
 		dh::port::Chassis Chassis(Spec.params);

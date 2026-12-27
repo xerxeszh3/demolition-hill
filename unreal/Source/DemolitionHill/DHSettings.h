@@ -44,6 +44,8 @@ struct FDHChoices
 	UPROPERTY()
 	int32 Number = 7;  // that some paint jobs show
 	UPROPERTY()
+	TArray<FString> Gear;  // bolted on, by id, one for each dh::port::Mount; none may be empty
+	UPROPERTY()
 	int32 Person = 1;  // dh::port::person
 	UPROPERTY()
 	int32 Tyres = 0;  // dh::port::Tyres
@@ -78,6 +80,7 @@ struct FDHChoices
 	/** The car as today's number (dh/port/mods.hpp), and the paint job, or -1. */
 	int32 Style() const;
 	int32 Job() const;
+	dh::port::GearSet Bolted() const;
 	static constexpr int32 MostNumber = 99;
 
 	bool Hill() const { return Game == int32(EDHGame::Hill); }

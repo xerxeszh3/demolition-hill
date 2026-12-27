@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <initializer_list>
 
 #include "dh/port/vec.hpp"
@@ -35,11 +36,18 @@ struct BodyFit {
 };
 constexpr double kBeltLine = 0.33;  // m
 
+// What's bolted on it: for each Mount the number of a Gear, or -1 (dh/port/gear.hpp).
+constexpr int kMounts = 6;
+using GearSet = std::array<int, kMounts>;
+constexpr GearSet kNoGear{-1, -1, -1, -1, -1, -1};
+
 // What a body style weighs and what goes with that (game/scripts/vehicle/car_specs.gd).
 struct CarSetup {
     const char* name = "";
     const char* body = "";      // whose parts it's put together from
     BodyFit fit;
+    int built_on = 0;           // BodyStyle
+    GearSet gear = kNoGear;
     double mass = 1900.0;       // kg
     Vec3 center_of_mass;        // from the body's origin, m
     ColliderBox lower = kLowerBox;

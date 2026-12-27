@@ -105,6 +105,7 @@ CarSetup godot_setup(BodyStyle style) {
     const double share = spec.mass / kStandardMass;
     CarSetup car;
     car.name = car.body = spec.name;
+    car.built_on = static_cast<int>(&spec - kSpecs);
     car.mass = spec.mass;
     car.center_of_mass = {0.0, spec.height, (0.5 - spec.nose) * car.params.wheelbase};
     car.set_inertia({car.lower, car.cabin});

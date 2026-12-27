@@ -235,14 +235,18 @@ namespace
 		TEXT("key Right"), TEXT("is job 7"), TEXT("wait 1.2"), TEXT("shot 03-dots"),
 		TEXT("key Right"), TEXT("is job 8"), TEXT("wait 1.2"), TEXT("shot 03-hauling"),
 		TEXT("key Right"), TEXT("is job 9"), TEXT("wait 1.2"), TEXT("shot 03-sunset"),
+		// and something bolted on everywhere
+		TEXT("is bolted 0"), TEXT("to Roof"), TEXT("key Left"), TEXT("is gear0 example-mod/last-cone"), TEXT("wait 1.2"), TEXT("shot 03-cone"), TEXT("key Left"), TEXT("is gear0 shark-fin"), TEXT("key Left"), TEXT("is gear0 number-board"), TEXT("wait 0.5"), TEXT("shot 03-board"), TEXT("key Right"), TEXT("key Right"),
+		TEXT("to Hood"), TEXT("key Right"), TEXT("is gear1 scoop"), TEXT("to Trunk"), TEXT("key Right"), TEXT("is gear2 ironing-board"), TEXT("to Front"), TEXT("key Left"), TEXT("is gear3 moustache"), TEXT("to Rear"), TEXT("key Right"), TEXT("is gear4 wide-load"), TEXT("to Sides"), TEXT("key Right"), TEXT("is gear5 oars"), TEXT("is bolted 6"),
+		TEXT("wait 1.5"), TEXT("shot 03-bolted"), TEXT("to Hood"), TEXT("key Left"), TEXT("is bolted 5"), TEXT("to Paint job"),
 		// other bodies, and what's no good
 		TEXT("oddmods"), TEXT("key Escape"), TEXT("to Mods"), TEXT("key Enter"), TEXT("is page MODS"), TEXT("is mods 4"), TEXT("is modcars 6"), TEXT("is jobs 12"), TEXT("is modtroubles 5"), TEXT("wait 0.3"), TEXT("shot 04-odd"),
 		TEXT("key Escape"), TEXT("to Car"), TEXT("key Left"), TEXT("is modcar odd/tiny"), TEXT("wait 1.5"), TEXT("shot 05-tiny"), TEXT("key Left"), TEXT("is modcar odd/plain"), TEXT("key Left"), TEXT("is modcar odd/monster"), TEXT("wait 1.5"), TEXT("shot 05-monster"),
 		TEXT("key Left"), TEXT("is modcar odd/long"), TEXT("wait 1.5"), TEXT("shot 05-long"), TEXT("key Left"), TEXT("is modcar odd/bus"), TEXT("wait 1.5"), TEXT("shot 05-bus"), TEXT("key Left"), TEXT("is modcar example-mod/whippy"),
 		// a race in it; then it's switched off, and there again once it's on
-		TEXT("to Start"), TEXT("key Enter"), TEXT("wait 1"), TEXT("until menu 0"), TEXT("until held 0"), TEXT("is odd 1"), TEXT("is wears 9"), TEXT("wait 3"), TEXT("shot 06-racing"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("to Main menu"), TEXT("key Enter"), TEXT("wait 1"), TEXT("until menu 1"), TEXT("until page DEMO HILL"), TEXT("wait 3"),
+		TEXT("to Start"), TEXT("key Enter"), TEXT("wait 1"), TEXT("until menu 0"), TEXT("until held 0"), TEXT("is odd 1"), TEXT("is wears 9"), TEXT("is bolted 5"), TEXT("wait 3"), TEXT("shot 06-racing"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("to Main menu"), TEXT("key Enter"), TEXT("wait 1"), TEXT("until menu 1"), TEXT("until page DEMO HILL"), TEXT("wait 3"),
 		TEXT("is modcar example-mod/whippy"), TEXT("reload"), TEXT("is modcar example-mod/whippy"), TEXT("is number 5"),
-		TEXT("to Mods"), TEXT("key Enter"), TEXT("to Example mod"), TEXT("key Right"), TEXT("is modcars 5"), TEXT("is jobs 11"), TEXT("is odd 0"), TEXT("is modcar example-mod/whippy"), TEXT("wait 1.5"), TEXT("shot 07-off"), TEXT("reload"), TEXT("is odd 0"), TEXT("to Example mod"), TEXT("key Right"), TEXT("is odd 1"), TEXT("is modcars 6"),
+		TEXT("to Mods"), TEXT("key Enter"), TEXT("to Example mod"), TEXT("key Right"), TEXT("is modcars 5"), TEXT("is jobs 11"), TEXT("is odd 0"), TEXT("is bolted 4"), TEXT("is modcar example-mod/whippy"), TEXT("wait 1.5"), TEXT("shot 07-off"), TEXT("reload"), TEXT("is odd 0"), TEXT("to Example mod"), TEXT("key Right"), TEXT("is odd 1"), TEXT("is bolted 5"), TEXT("is modcars 6"),
 		TEXT("key Escape"), TEXT("is page DEMO HILL"),
 	};
 	constexpr double MostPatience = 90.0;  // s
@@ -261,6 +265,9 @@ namespace
 	TArray<FVector2D> Spots;
 	int32 Wrong = 0;
 }
+
+/** How many mounts have something on them. */
+static int64 CountOn(const dh::port::GearSet& Set) { return std::count_if(Set.begin(), Set.end(), [](int Each) { return Each >= 0; }); }
 
 FString ADHGameMode::TestValue(const FString& Of) const
 {
@@ -290,6 +297,11 @@ FString ADHGameMode::TestValue(const FString& Of) const
 	if (Of == TEXT("modcar") || Of == TEXT("worn"))
 	{
 		return Of == TEXT("modcar") ? It.ModCar : It.PaintJob;
+	}
+	if (Of.StartsWith(TEXT("gear")))
+	{
+		const int32 Which = FCString::Atoi(*Of.Mid(4));
+		return It.Gear.IsValidIndex(Which) ? It.Gear[Which] : FString();
 	}
 	const auto InMods = [](TFunctionRef<int32(const DHMods::FMod&)> Each) {
 		int32 All = 0;
@@ -341,6 +353,7 @@ FString ADHGameMode::TestValue(const FString& Of) const
 		: Of == TEXT("odd") ? int32(Session->bInMenu ? It.Style() >= int32(dh::port::BodyStyle::Count) : Cars[0]->Style() >= int32(dh::port::BodyStyle::Count))
 		: Of == TEXT("job") ? It.Job()
 		: Of == TEXT("wears") ? Cars[0]->PaintJob()
+		: Of == TEXT("bolted") ? int32(CountOn(Session->bInMenu ? It.Bolted() : Cars[0]->Bolted))
 		: Of == TEXT("number") ? It.Number
 		: Of == TEXT("mods") ? DHMods::All().Num()
 		: Of == TEXT("modcars") ? DHMods::Cars().Num()

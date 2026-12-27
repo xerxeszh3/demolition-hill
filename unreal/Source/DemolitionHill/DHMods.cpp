@@ -192,12 +192,7 @@ namespace
 			}
 			return;
 		}
-		if (Kind == TEXT("accessories"))
-		{
-			Mod.Notes.Add(File + TEXT(": this game has nowhere to put accessories yet"));
-			return;
-		}
-		const ModKind What = Kind == TEXT("cars") ? ModKind::Car : ModKind::Paint;
+		const ModKind What = Kind == TEXT("cars") ? ModKind::Car : Kind == TEXT("accessories") ? ModKind::Gear : ModKind::Paint;
 		dh::port::Troubles Troubles;
 		const int32 Number = dh::port::admit(What, TCHAR_TO_UTF8(*Id), Recipe, Troubles);
 		for (const std::string& Each : Troubles)
@@ -209,9 +204,9 @@ namespace
 			return;
 		}
 		Mod.Things.Add({What, Id, Number});
-		if (const dh::port::ModCar* Car = dh::port::mod_car(Number); Car && What == ModKind::Car)
+		if (What != ModKind::Paint)
 		{
-			for (const std::string& Each : Car->notes)
+			for (const std::string& Each : What == ModKind::Car ? dh::port::mod_car(Number)->notes : dh::port::gear(Number)->notes)
 			{
 				Mod.Notes.Add(File + TEXT(": ") + Text(Each));
 			}
@@ -369,7 +364,7 @@ namespace
     "name": "Example mod",
     "version": "1",
     "author": "Demolition Hill",
-    "about": "A van that's sold its last cone, and what it was painted with."
+    "about": "A van that's sold its last cone, what it was painted with, and the cone."
 }
 )");
 	const TCHAR* const ExampleCar = TEXT(R"({
@@ -382,6 +377,27 @@ namespace
     "size": {"length": 5.1, "width": 1.9, "wheel_radius": 0.32},
     "shape": {"cabin": {"height": 1.25}},
     "drive": {"mass": 2050, "power": 0.8, "body": 0.9, "lean": 0.8, "height": 0.14}
+}
+)");
+	const TCHAR* const ExampleGear = TEXT(R"({
+    "comment": "Drawn from the middle of the roof in metres: x to the right, y up, z to the back. There are boxes, balls, cylinders, pipes, plates and text, matte, chrome, lamp or paint, which is the colour of the car.",
+    "name": "Last cone",
+    "mount": "roof",
+    "about": "It isn't melting. It's fibreglass.",
+    "price": 65,
+    "effect": {"weight": 18, "drag": 0.1},
+    "loosens": 50,
+    "parts": [
+        {"is": "box", "at": [0, 0.02, 0], "size": [0.34, 0.05, 0.34], "color": "#3a3a3a"},
+        {"is": "cylinder", "at": [0, 0.37, 0], "radius": 0.05, "top": 0.19, "height": 0.7, "color": "#c98a3d"},
+        {"is": "cylinder", "at": [0, 0.73, 0], "radius": 0.2, "top": 0.215, "height": 0.06, "color": "#b5762d"},
+        {"is": "ball", "at": [0, 0.82, 0], "size": [0.44, 0.24, 0.44], "color": "#fff7e6"},
+        {"is": "ball", "at": [0, 0.95, 0], "size": [0.32, 0.2, 0.32], "color": "#fff7e6"},
+        {"is": "ball", "at": [0, 1.06, 0], "size": [0.18, 0.18, 0.18], "color": "#fff7e6"},
+        {"is": "cylinder", "at": [0.12, 1.08, 0.04], "turn": [0, 0, -25], "radius": 0.035, "height": 0.34, "color": "#5b3118"},
+        {"is": "pipe", "points": [[0.5, 0, 0.5], [0.08, 0.3, 0.08]], "radius": 0.012, "look": "chrome", "mirror": true},
+        {"is": "pipe", "points": [[0.5, 0, -0.5], [0.08, 0.3, -0.08]], "radius": 0.012, "look": "chrome", "mirror": true}
+    ]
 }
 )");
 	const TCHAR* const ExamplePaint = TEXT(R"({
@@ -476,7 +492,7 @@ void DHMods::Switch(const FString& Key, bool bOn)
 FString DHMods::AddExample()
 {
 	const FString To = Folder() / ExampleKey;
-	const TPair<const TCHAR*, const TCHAR*> Files[] = {{TEXT("mod.json"), ExampleMod}, {TEXT("cars/whippy.json"), ExampleCar}, {TEXT("paint/ninety-nine.json"), ExamplePaint}};
+	const TPair<const TCHAR*, const TCHAR*> Files[] = {{TEXT("mod.json"), ExampleMod}, {TEXT("cars/whippy.json"), ExampleCar}, {TEXT("paint/ninety-nine.json"), ExamplePaint}, {TEXT("accessories/last-cone.json"), ExampleGear}};
 	for (const auto& [Name, What] : Files)
 	{
 		const FString File = To / Name;
@@ -526,13 +542,40 @@ TArray<DHMods::FThing> DHMods::PaintJobs()
 	return Out;
 }
 
+TArray<DHMods::FThing> DHMods::Gear(dh::port::Mount Mount)
+{
+	TArray<FThing> Out;
+	for (int32 i = 0; i < dh::port::own_gear(); ++i)
+	{
+		if (dh::port::gear(i)->mount == Mount)
+		{
+			Out.Add({ModKind::Gear, Text(dh::port::gear(i)->id), i});
+		}
+	}
+	for (const FMod& Mod : All())
+	{
+		for (const FThing& Each : Mod.Things)
+		{
+			if (Mod.bOn && Each.Kind == ModKind::Gear && dh::port::gear(Each.Number)->mount == Mount)
+			{
+				Out.Add(Each);
+			}
+		}
+	}
+	return Out;
+}
+
 int32 DHMods::Find(ModKind Kind, const FString& Id)
 {
 	if (Id.IsEmpty())
 	{
 		return INDEX_NONE;
 	}
-	const TArray<FThing> Any = Kind == ModKind::Car ? Cars() : PaintJobs();
+	TArray<FThing> Any = Kind == ModKind::Car ? Cars() : Kind == ModKind::Paint ? PaintJobs() : TArray<FThing>();
+	for (int32 i = 0; Kind == ModKind::Gear && i < dh::port::kMounts; ++i)
+	{
+		Any.Append(Gear(static_cast<dh::port::Mount>(i)));
+	}
 	const FThing* It = Any.FindByPredicate([&](const FThing& Each) { return Each.Id == Id; });
 	return It ? It->Number : INDEX_NONE;
 }

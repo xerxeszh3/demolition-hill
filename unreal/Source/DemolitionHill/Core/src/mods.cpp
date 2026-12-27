@@ -12,6 +12,7 @@
 #include <string_view>
 #include <unordered_map>
 
+#include "dh/port/gear.hpp"
 #include "dh/port/json.hpp"
 
 namespace dh::port {
@@ -115,7 +116,7 @@ struct Numbers {
     }
 };
 template <std::size_t N>
-Numbers numbers_in(const Json& from, const char* where, const Range (&ranges)[N], Troubles& troubles, const char* yes_or_no = nullptr) {
+Numbers numbers_in(const Json& from, const char* where, const Range (&ranges)[N], Troubles& troubles, const char* yes_or_no = nullptr, const char* what = "a car") {
     Numbers out;
     const Json* const section = from.find(where);
     if (section == nullptr) {
@@ -139,7 +140,7 @@ Numbers numbers_in(const Json& from, const char* where, const Range (&ranges)[N]
         }
         const auto range = std::find_if(std::begin(ranges), std::end(ranges), [&](const Range& each) { return key == each.key; });
         if (range == std::end(ranges)) {
-            troubles.push_back(quoted(name) + " isn't something a car has");
+            troubles.push_back(quoted(name) + " isn't something " + what + " has");
         } else if (!value.is_number() || value.number < range->low || value.number > range->high) {
             troubles.push_back(quoted(name) + " must be a number from " + said(range->low) + " to " + said(range->high));
         } else {
@@ -564,6 +565,188 @@ bool read_paint(const std::string& text, PaintJob& job, Troubles& troubles) {
     return troubles.empty();
 }
 
+// --- Accessories --------------------------------------------------------------------
+
+constexpr double kGearReach = 8.0;              // m from its mount
+constexpr std::size_t kMostCorners = 24000;     // of all its parts
+constexpr Range kEffects[] = {{"weight", 0.0, 10000.0}, {"power", 0.0, 50.0}, {"grip", 0.1, 10.0}, {"drag", 0.0, 20.0}, {"body", 0.1, 10.0}};
+const char* const kMountKeys[] = {"roof", "hood", "trunk", "front", "rear", "sides"};
+const char* const kLookKeys[] = {"matte", "chrome", "paint", "lamp"};
+
+bool point_in(const Json& from, double reach, Vec3& to) {
+    if (!from.is_list() || from.items.size() != 3) {
+        return false;
+    }
+    for (const Json& each : from.items) {
+        if (!each.is_number() || !(std::abs(each.number) <= reach)) {
+            return false;
+        }
+    }
+    to = {from.items[0].number, from.items[1].number, from.items[2].number};
+    return true;
+}
+
+struct GearKind {
+    const char* name;
+    GearPart::Is is;
+    std::vector<std::string> needs, may;
+};
+const std::vector<GearKind>& gear_kinds() {
+    using Is = GearPart::Is;
+    static const std::vector<GearKind> all = {{"box", Is::Box, {"size"}, {"at", "turn"}}, {"ball", Is::Ball, {"size"}, {"at", "turn"}},
+        {"cylinder", Is::Cylinder, {"radius", "height"}, {"top", "at", "turn"}}, {"pipe", Is::Pipe, {"points", "radius"}, {}},
+        {"plate", Is::Plate, {"points"}, {"thick"}}, {"text", Is::Text, {"say", "height"}, {"at", "turn"}}};
+    return all;
+}
+
+GearPart read_gear_part(const Json& from, const std::string& where, Troubles& troubles) {
+    GearPart part;
+    const Json* const is = from.is_map() ? from.find("is") : nullptr;
+    const auto& kinds = gear_kinds();
+    const auto kind = std::find_if(kinds.begin(), kinds.end(), [&](const GearKind& each) { return is != nullptr && is->is_text() && is->text == each.name; });
+    if (kind == kinds.end()) {
+        std::vector<std::string> names;
+        for (const GearKind& each : kinds) {
+            names.emplace_back(each.name);
+        }
+        troubles.push_back(where + " needs an \"is\": " + listed(names));
+        return part;
+    }
+    part.is = kind->is;
+    const std::string at = where + " (" + kind->name + ")";
+    for (const std::string& key : kind->needs) {
+        if (from.find(key) == nullptr) {
+            troubles.push_back(at + " needs \"" + key + "\"");
+        }
+    }
+    if (const Json* const look = from.find("look")) {
+        const auto one = std::find_if(std::begin(kLookKeys), std::end(kLookKeys), [&](const char* each) { return look->is_text() && look->text == each; });
+        if (one == std::end(kLookKeys)) {
+            troubles.push_back(at + ": \"look\" must be one of: " + listed(kLookKeys));
+        } else {
+            part.look = static_cast<GearLook>(one - std::begin(kLookKeys));
+        }
+    }
+    constexpr Rgba kPlain[] = {{42, 42, 42, 255}, {200, 200, 204, 255}, {255, 255, 255, 255}, {255, 176, 32, 255}};
+    part.color = kPlain[static_cast<std::size_t>(part.look)];
+    double glow = 0.6;
+    const auto among = [](const std::vector<std::string>& list, const std::string& key) { return std::find(list.begin(), list.end(), key) != list.end(); };
+    for (std::size_t i = 0; i < from.keys.size() && troubles.size() < kMostTroubles; ++i) {
+        const std::string& key = from.keys[i];
+        const Json& value = from.items[i];
+        if (key == "is" || key == "comment" || key == "look") {
+            continue;
+        }
+        if (!among(kind->needs, key) && !among(kind->may, key) && key != "color" && key != "glow" && key != "mirror") {
+            troubles.push_back(at + " can't have " + quoted(key));
+            continue;
+        }
+        const auto within = [&](double low, double high, double& to) {
+            to = value.number;
+            return value.is_number() && value.number >= low && value.number <= high;
+        };
+        bool fine = true;
+        if (key == "at") {
+            fine = point_in(value, kGearReach, part.at);
+        } else if (key == "turn") {
+            fine = point_in(value, 3600.0, part.turn);
+            part.turn = part.turn * (kPi / 180.0);
+        } else if (key == "size") {
+            fine = point_in(value, kGearReach, part.size) && std::min({part.size.x, part.size.y, part.size.z}) >= 0.002;
+        } else if (key == "radius") {
+            fine = within(0.002, 3.0, part.radius);
+        } else if (key == "thick") {
+            fine = within(0.002, 3.0, part.thick);
+        } else if (key == "top") {
+            fine = within(0.0, 3.0, part.top);
+        } else if (key == "height") {
+            fine = within(0.002, kGearReach, part.height);
+        } else if (key == "points") {
+            fine = value.is_list() && value.items.size() >= (part.is == GearPart::Is::Pipe ? 2U : 3U) && value.items.size() <= kMostPoints;
+            for (std::size_t k = 0; fine && k < value.items.size(); ++k) {
+                fine = point_in(value.items[k], kGearReach, part.points.emplace_back()) && (k == 0 || (part.points[k] - part.points[k - 1]).length() > 0.001);
+            }
+        } else if (key == "say") {
+            part.say = value.is_text() ? clean_text(value.text, kMostSay) : "";
+            fine = !part.say.empty();
+        } else if (key == "color") {
+            fine = value.is_text() && read_color(value.text, part.color);
+        } else if (key == "glow") {
+            fine = within(0.0, 1.0, glow);
+        } else if (key == "mirror") {
+            fine = value.is == Json::Is::Bool;
+            part.mirror = value.yes;
+        }
+        if (!fine) {
+            troubles.push_back(at + ": \"" + key + "\" can't be " + (value.is_text() ? quoted(value.text) : value.is_number() ? said(value.number) : "that"));
+        }
+    }
+    part.color.a = part.look == GearLook::Lamp ? static_cast<std::uint8_t>(std::lround(std::clamp(glow, 0.0, 1.0) * 255.0)) : 255;
+    return part;
+}
+
+bool read_gear(const std::string& text, Gear& it, Troubles& troubles) {
+    Json all;
+    if (!begin(text, all, troubles)) {
+        return false;
+    }
+    only(all, {"name", "mount", "about", "price", "parts", "effect", "loosens", "drops", "stretch", "model", "comment"}, "an accessory", troubles);
+    it.name = text_in(all, "name", kMostModName);
+    if (it.name.empty()) {
+        troubles.push_back("the accessory needs a \"name\"");
+    }
+    it.about = text_in(all, "about", kMostAbout);
+    it.price = price_in(all, it.price, 0.0, 1e6, troubles);
+    const Json* const mount = all.find("mount");
+    const auto place = std::find_if(std::begin(kMountKeys), std::end(kMountKeys), [&](const char* each) { return mount != nullptr && mount->is_text() && mount->text == each; });
+    if (place == std::end(kMountKeys)) {
+        troubles.push_back("\"mount\" must be one of: " + listed(kMountKeys));
+    } else {
+        it.mount = static_cast<Mount>(place - std::begin(kMountKeys));
+    }
+    const Numbers effect = numbers_in(all, "effect", kEffects, troubles, nullptr, "an accessory");
+    it.weight = effect.or_else("weight", 0.0);
+    it.power = effect.or_else("power", 1.0);
+    it.grip = effect.or_else("grip", 1.0);
+    it.drag = effect.or_else("drag", 0.0);
+    it.body = effect.or_else("body", 1.0);
+    for (const auto& [key, to] : {std::pair{"loosens", &it.loosens}, {"drops", &it.drops}}) {
+        if (const Json* const value = all.find(key)) {
+            if (!value->is_number() || value->number < 0.0 || value->number > 100.0) {
+                troubles.push_back(quoted(key) + " must be a number from 0 to 100");
+            } else {
+                *to = value->number;
+            }
+        }
+    }
+    if (const Json* const stretch = all.find("stretch")) {
+        if (stretch->is != Json::Is::Bool) {
+            troubles.push_back("\"stretch\" must be true or false");
+        }
+        it.stretch = stretch->yes;
+    }
+    const Json* const parts = all.find("parts");
+    if (all.find("model") != nullptr) {
+        if (parts == nullptr) {
+            troubles.push_back("it's only a model, and this game can't show those: it needs \"parts\" as well");
+            return false;
+        }
+        it.notes.push_back("its model isn't shown, but its parts are");
+    }
+    if (parts == nullptr || !parts->is_list() || parts->items.empty() || parts->items.size() > kMostParts) {
+        troubles.push_back("\"parts\" must be a list of 1 to " + std::to_string(kMostParts) + " parts");
+    } else {
+        for (std::size_t i = 0; i < parts->items.size() && troubles.size() < kMostTroubles; ++i) {
+            it.parts.push_back(read_gear_part(parts->items[i], "part " + std::to_string(i + 1), troubles));
+            it.numbered = it.numbered || it.parts.back().say.find("{number}") != std::string::npos;
+        }
+    }
+    if (troubles.empty() && shape_of(it, car_setup(BodyStyle::Sedan), {}, 88).corners() > kMostCorners) {
+        troubles.push_back("it's made of too much: leave out some parts, or some of the letters");
+    }
+    return troubles.empty();
+}
+
 // --- All there are ----------------------------------------------------------------
 
 ModKey sum_of(ModKind kind, const std::string& id, const std::string& text) {
@@ -641,6 +824,9 @@ struct OwnJob {
 constexpr OwnJob kOwnJobs[] = {
 #include "paint_jobs.inc"
 };
+constexpr OwnJob kOwnGear[] = {
+#include "gear.inc"
+};
 
 Shelf<ModCar>& cars() {
     static Shelf<ModCar> all(ModKind::Car);
@@ -652,6 +838,19 @@ Shelf<PaintJob>& jobs() {
         for (const OwnJob& each : kOwnJobs) {
             Troubles troubles;
             all.admit(each.id, each.text, troubles, read_paint);
+        }
+        return true;
+    }();
+    static_cast<void>(filled);
+    return all;
+}
+
+Shelf<Gear>& gears() {
+    static Shelf<Gear> all(ModKind::Gear);
+    static const bool filled = [] {
+        for (const OwnJob& each : kOwnGear) {
+            Troubles troubles;
+            all.admit(each.id, each.text, troubles, read_gear);
         }
         return true;
     }();
@@ -705,6 +904,9 @@ int admit_paint(const std::string& id, const std::string& text, Troubles& troubl
 
 const ModCar* mod_car(int style) { return style < kOurStyles ? nullptr : cars().get(style - kOurStyles); }
 const PaintJob* paint_job(int number) { return number < 0 ? nullptr : jobs().get(number); }
+int admit_gear(const std::string& id, const std::string& text, Troubles& troubles) { return gears().admit(id, text, troubles, read_gear); }
+const Gear* gear(int number) { return number < 0 ? nullptr : gears().get(number); }
+int own_gear() { return static_cast<int>(std::size(kOwnGear)); }
 int own_paint_jobs() { return static_cast<int>(std::size(kOwnJobs)); }
 
 BodyStyle built_on(BodyStyle style) {
@@ -714,10 +916,10 @@ BodyStyle built_on(BodyStyle style) {
     return static_cast<int>(style) >= 0 && static_cast<int>(style) < kOurStyles ? style : BodyStyle::Sedan;
 }
 
-ModKey key_of(ModKind kind, int number) { return kind == ModKind::Car ? cars().key(number - kOurStyles) : jobs().key(number); }
+ModKey key_of(ModKind kind, int number) { return kind == ModKind::Car ? cars().key(number - kOurStyles) : kind == ModKind::Gear ? gears().key(number) : jobs().key(number); }
 
 int find_mod(ModKind kind, ModKey key) {
-    const int number = kind == ModKind::Car ? cars().find(key) : jobs().find(key);
+    const int number = kind == ModKind::Car ? cars().find(key) : kind == ModKind::Gear ? gears().find(key) : jobs().find(key);
     return number < 0 ? -1 : kind == ModKind::Car ? kOurStyles + number : number;
 }
 
@@ -730,11 +932,11 @@ bool recipe_of(ModKind kind, int number, std::string& id, std::string& text) {
         text = it->text;
         return true;
     };
-    return kind == ModKind::Car ? give(mod_car(number)) : give(paint_job(number));
+    return kind == ModKind::Car ? give(mod_car(number)) : kind == ModKind::Gear ? give(gear(number)) : give(paint_job(number));
 }
 
 int admit(ModKind kind, const std::string& id, const std::string& text, Troubles& troubles) {
-    return kind == ModKind::Car ? admit_car(id, text, troubles) : admit_paint(id, text, troubles);
+    return kind == ModKind::Car ? admit_car(id, text, troubles) : kind == ModKind::Gear ? admit_gear(id, text, troubles) : admit_paint(id, text, troubles);
 }
 
 std::string tidy_id(const std::string& raw) {

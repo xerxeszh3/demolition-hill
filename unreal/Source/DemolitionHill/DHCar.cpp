@@ -167,7 +167,9 @@ ADHCar::ADHCar()
 void ADHCar::Setup(const ADHTrack* Track, int32 Style, EDHDriver Driving)
 {
 	Style_ = Style;
-	Setup(Track, dh::port::car_setup(static_cast<dh::port::BodyStyle>(Style)), Driving);
+	dh::port::CarSetup What = dh::port::car_setup(static_cast<dh::port::BodyStyle>(Style));
+	dh::port::bolt_on(What, Bolted);
+	Setup(Track, What, Driving);
 }
 
 void ADHCar::SetupTruck(const ADHTrack* Track)
@@ -534,7 +536,7 @@ void ADHCar::Wear(float DeltaSeconds, const dh::port::SprayCar& Now, dh::port::S
 void ADHCar::BeginPlay()
 {
 	Super::BeginPlay();
-	Body->Build(Spec, Style_, uint32(Style_ * 101 + FieldIndex * 13 + 7));
+	Body->Build(Spec, Style_, uint32(Style_ * 101 + FieldIndex * 13 + 7), Number);
 	if (bUsed)
 	{
 		Body->Wear(Began);

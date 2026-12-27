@@ -30,6 +30,31 @@ UStaticMesh* DHBody::Mesh(const FString& Name, bool bNeeded)
 
 namespace
 {
+	/** Slots go by their ImportedMaterialSlotNames. */
+	UStaticMesh* Finished(FMeshDescription& Mesh, const TArray<FStaticMaterial>& Slots, const FString& Name)
+	{
+		UStaticMesh* Made = NewObject<UStaticMesh>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UStaticMesh::StaticClass(), FName(*Name)), RF_Transient);
+		Made->bAllowCPUAccess = true;  // it bends as well
+		Made->SetStaticMaterials(Slots);
+		UStaticMesh::FBuildMeshDescriptionsParams How;
+		How.bFastBuild = true;
+		How.bAllowCpuAccess = true;
+		How.bCommitMeshDescription = false;
+		How.bMarkPackageDirty = false;
+		Made->BuildFromMeshDescriptions({&Mesh}, How);
+		return Made;
+	}
+
+	FString SizeOf(const dh::port::BodyFit& Fit)
+	{
+		FString Key = FString::Printf(TEXT("%.4f %.4f %.4f"), Fit.wide, Fit.high, Fit.wheel);
+		for (const double To : Fit.to)
+		{
+			Key += FString::Printf(TEXT(" %.4f"), To);
+		}
+		return Key;
+	}
+
 	UStaticMesh* Stretched(const UStaticMesh* From, const dh::port::BodyFit& Fit, const FString& Name)
 	{
 		const FStaticMeshRenderData* Data = From->GetRenderData();
@@ -104,17 +129,83 @@ namespace
 				}
 			}
 		}
-		UStaticMesh* Made = NewObject<UStaticMesh>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UStaticMesh::StaticClass(), FName(*Name)), RF_Transient);
-		Made->bAllowCPUAccess = true;  // it bends as well
-		Made->SetStaticMaterials(Slots);
-		UStaticMesh::FBuildMeshDescriptionsParams How;
-		How.bFastBuild = true;
-		How.bAllowCpuAccess = true;
-		How.bCommitMeshDescription = false;
-		How.bMarkPackageDirty = false;
-		Made->BuildFromMeshDescriptions({&Mesh}, How);
-		return Made;
+		return Finished(Mesh, Slots, Name);
 	}
+
+	/** Colours reach the materials as they are, so they have to be linear already. */
+	FVector4f Linear(const dh::port::Rgba& Color)
+	{
+		const FLinearColor Real(FColor(Color.r, Color.g, Color.b));
+		const auto Byte = [](float Share) { return uint8(FMath::Clamp(FMath::RoundToInt(Share * 255.0f), 0, 255)); };
+		return FVector4f(FLinearColor(FColor(Byte(Real.R), Byte(Real.G), Byte(Real.B), Color.a)));
+	}
+
+	UStaticMesh* Assembled(const dh::port::GearShape& Shape, const FString& Name)
+	{
+		using dh::port::GearLook;
+		const TPair<const TCHAR*, const TCHAR*> Looks[] = {{TEXT("Trim"), TEXT("M_CarTrim")}, {TEXT("Chrome"), TEXT("M_CarChrome")}, {TEXT("Paint"), TEXT("M_CarPaint")}, {TEXT("Lamps"), TEXT("M_CarLamps")}};
+		static_assert(UE_ARRAY_COUNT(Looks) == int32(GearLook::Count));
+		FMeshDescription Mesh;
+		FStaticMeshAttributes All(Mesh);
+		All.Register();
+		All.GetVertexInstanceUVs().SetNumChannels(1);
+		TVertexAttributesRef<FVector3f> At = All.GetVertexPositions();
+		TVertexInstanceAttributesRef<FVector3f> Normals = All.GetVertexInstanceNormals(), Tangents = All.GetVertexInstanceTangents();
+		TVertexInstanceAttributesRef<float> Signs = All.GetVertexInstanceBinormalSigns();
+		TVertexInstanceAttributesRef<FVector4f> Tints = All.GetVertexInstanceColors();
+		TArray<FStaticMaterial> Slots;
+		for (int32 Look = 0; Look < int32(GearLook::Count); ++Look)
+		{
+			const dh::port::GearSkin& Skin = Shape.skins[Look];
+			if (Skin.triangles.empty())
+			{
+				continue;
+			}
+			const FString Path = FString::Printf(TEXT("/Game/Art/Materials/%s.%s"), Looks[Look].Value, Looks[Look].Value);
+			UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, *Path);
+			Slots.Add(FStaticMaterial(Material, Looks[Look].Key, Looks[Look].Key));
+			const FPolygonGroupID Group = Mesh.CreatePolygonGroup();
+			All.GetPolygonGroupMaterialSlotNames()[Group] = Looks[Look].Key;
+			TArray<FVertexInstanceID> Corners;
+			Corners.Reserve(int32(Skin.points.size()));
+			for (size_t i = 0; i < Skin.points.size(); ++i)
+			{
+				const Vec3& P = Skin.points[i];
+				const Vec3& N = Skin.normals[i];
+				const FVertexID Corner = Mesh.CreateVertex();
+				const FVertexInstanceID Its = Corners.Add_GetRef(Mesh.CreateVertexInstance(Corner));
+				At[Corner] = FVector3f(FVector(P.x, P.z, P.y) * 100.0);
+				const FVector Normal(N.x, N.z, N.y);
+				Normals[Its] = FVector3f(Normal);
+				Tangents[Its] = FVector3f(FVector::CrossProduct(FMath::Abs(Normal.Z) < 0.9 ? FVector::UpVector : FVector::ForwardVector, Normal).GetSafeNormal());
+				Signs[Its] = 1.0f;
+				Tints[Its] = Linear(Skin.colors[i]);
+			}
+			for (size_t i = 0; i + 2 < Skin.triangles.size(); i += 3)
+			{
+				const FVertexInstanceID Three[] = {Corners[Skin.triangles[i]], Corners[Skin.triangles[i + 1]], Corners[Skin.triangles[i + 2]]};
+				Mesh.CreateTriangle(Group, Three);
+			}
+		}
+		return Slots.IsEmpty() ? nullptr : Finished(Mesh, Slots, Name);
+	}
+}
+
+UStaticMesh* DHBody::GearMesh(const dh::port::CarSetup& Car, const dh::port::GearOn& On, int32 Number)
+{
+	const dh::port::Gear* It = dh::port::gear(On.number);
+	if (!It)
+	{
+		return nullptr;
+	}
+	static TMap<FString, TWeakObjectPtr<UStaticMesh>> Made;
+	const FString Key = FString::Printf(TEXT("%d %d %d %d %s"), On.number, int32(On.left), Car.built_on, It->numbered ? Number : 0, *SizeOf(Car.fit));
+	TWeakObjectPtr<UStaticMesh>& Its = Made.FindOrAdd(Key);
+	if (!Its.IsValid())
+	{
+		Its = Assembled(dh::port::shape_of(Car, On, Number), FString::Printf(TEXT("Gear%d_%08x"), On.number, GetTypeHash(Key)));
+	}
+	return Its.Get();
 }
 
 UStaticMesh* DHBody::Mesh(const dh::port::CarSetup& Car, const FString& Part, bool bNeeded)
@@ -127,11 +218,7 @@ UStaticMesh* DHBody::Mesh(const dh::port::CarSetup& Car, const FString& Part, bo
 	}
 	// As long as there's a car that has it: they're big.
 	static TMap<FString, TWeakObjectPtr<UStaticMesh>> Made;
-	FString Key = FString::Printf(TEXT("%s %.4f %.4f"), *Name, Car.fit.wide, Car.fit.high);
-	for (const double To : Car.fit.to)
-	{
-		Key += FString::Printf(TEXT(" %.4f"), To);
-	}
+	const FString Key = Name + TEXT(" ") + SizeOf(Car.fit);
 	TWeakObjectPtr<UStaticMesh>& Its = Made.FindOrAdd(Key);
 	if (!Its.IsValid())
 	{

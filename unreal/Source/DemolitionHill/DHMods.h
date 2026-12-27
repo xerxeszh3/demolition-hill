@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 
+#include "dh/port/gear.hpp"
 #include "dh/port/mods.hpp"
 #include "dh/port/own_track.hpp"
 
@@ -11,7 +12,7 @@ class UTexture2D;
 /**
  * What players have added to the game: each mod a folder, a .zip or a single
  * .json in one place. They're the mods of Jim Smith's Demolition Hill
- * (docs/MODDING.md there): cars, paint jobs and tracks. What of them this game
+ * (docs/MODDING.md there): cars, paint jobs, accessories and tracks. What of them this game
  * can't do is said in its Notes.
  */
 namespace DHMods
@@ -45,6 +46,8 @@ namespace DHMods
 	TArray<FThing> Cars();
 	/** Those that come with the game first. */
 	TArray<FThing> PaintJobs();
+	/** That go there, those that come with the game first. */
+	TArray<FThing> Gear(dh::port::Mount Mount);
 	/** What goes by that name and may be used, or -1. */
 	int32 Find(dh::port::ModKind Kind, const FString& Id);
 

@@ -8,6 +8,7 @@
 #include <fstream>
 #include <string>
 
+#include "dh/port/gear.hpp"
 #include "dh/port/json.hpp"
 #include "dh/port/mods.hpp"
 #include "dh/port/paint_sheet.hpp"
@@ -416,6 +417,192 @@ std::vector<std::uint8_t> zip_of(const std::vector<std::pair<std::string, std::s
     return out;
 }
 
+// --- Accessories ----------------------------------------------------------------------
+
+// Its triangles face outward, their corners are where they should be, and it
+// sits on the car.
+void whole(const GearShape& shape, const CarSetup& car, const std::string& what) {
+    double volume = 0.0;
+    std::size_t wrong = 0, all = 0;
+    for (const GearSkin& skin : shape.skins) {
+        check(skin.points.size() == skin.normals.size() && skin.points.size() == skin.colors.size() && skin.triangles.size() % 3 == 0, what + ": as many of each");
+        for (std::size_t i = 0; i + 2 < skin.triangles.size(); i += 3) {
+            const auto at = [&](std::size_t k) { return static_cast<std::size_t>(skin.triangles[i + k]); };
+            const Vec3 &a = skin.points[at(0)], &b = skin.points[at(1)], &c = skin.points[at(2)];
+            const Vec3 face = (b - a).cross(c - a);
+            volume += a.dot(b.cross(c)) / 6.0;
+            const Vec3 n = skin.normals[at(0)] + skin.normals[at(1)] + skin.normals[at(2)];
+            if (face.length() > 1e-8) {
+                ++all;
+                wrong += face.dot(n) < 0.0 ? 1 : 0;
+            }
+        }
+        for (const Vec3& n : skin.normals) {
+            check(std::abs(n.length() - 1.0) < 1e-6, what + ": a normal of " + std::to_string(n.length()));
+        }
+    }
+    check(all > 0 && wrong * 200 < all, what + ": " + std::to_string(wrong) + " of " + std::to_string(all) + " triangles face the wrong way");
+    check(volume > 1e-4 && volume < 1.0, what + ": it takes up " + std::to_string(volume) + " m3");
+    const double wide = car.lower.size.x * 0.5 + 0.45, half = car.lower.size.z * 0.5 + 0.8;
+    check(shape.low.x > -wide && shape.high.x < wide && shape.low.z > -half && shape.high.z < half && shape.low.y > -0.75 && shape.high.y < 3.0, what + ": it's off the car");
+}
+
+void test_gear() {
+    check(own_gear() >= 12, "some come with the game");
+    GearSet every = kNoGear;
+    for (int i = 0; i < own_gear(); ++i) {
+        const Gear& it = *gear(i);
+        check(it.notes.empty() && !it.about.empty(), it.id + " is as good as it gets");
+        every[static_cast<std::size_t>(it.mount)] = i;
+        std::string id, text;
+        check(recipe_of(ModKind::Gear, i, id, text) && id == it.id && find_mod(ModKind::Gear, key_of(ModKind::Gear, i)) == i, "its key finds " + it.id);
+        for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
+            GearSet set = kNoGear;
+            set[static_cast<std::size_t>(it.mount)] = i;
+            CarSetup car = car_setup(static_cast<BodyStyle>(style));
+            const CarSetup plain = car;
+            bolt_on(car, set);
+            const std::vector<GearOn> on = gear_on(car);
+            check(on.size() == (it.mount == Mount::Sides ? 2U : 1U), it.id + " is on the " + car.name);
+            for (const GearOn& each : on) {
+                const GearShape shape = shape_of(car, each, 88);
+                whole(shape, car, it.id + " on the " + car.name);
+                check(shape.corners() < 9000, it.id + " has " + std::to_string(shape.corners()) + " corners");
+            }
+            check(std::abs(car.mass - plain.mass - it.weight) < 1e-9 && car.params.engine.torque_scale >= plain.params.engine.torque_scale, "what it weighs");
+            check(std::abs(ride_height(car) - ride_height(plain)) < 0.05, "how high it stands");
+        }
+    }
+    for (const int number : every) {
+        check(number >= 0, "one for every mount");
+    }
+
+    // Everything at once, and driven.
+    Troubles troubles;
+    const int heavy = admit_gear("heavy", R"({"name":"Safe","mount":"roof","effect":{"weight":10000,"power":50,"grip":10,"drag":3,"body":0.1},"parts":[{"is":"box","size":[1,1,1]}]})", troubles);
+    check(heavy >= 0 && effect_of(*gear(heavy)) == "+10000 kg, +4900% power, +900% grip, -90% body strength, more drag", "what a safe does: " + effect_of(*gear(heavy)));
+    for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
+        CarSetup car = car_setup(static_cast<BodyStyle>(style));
+        const double was = car.mass;
+        GearSet set = every;
+        set[0] = heavy;
+        bolt_on(car, set);
+        check(car.mass <= was * 2.0 + 1e-6 && car.inertia_yy * car.inertia_zz > car.inertia_yz * car.inertia_yz, "a load it can carry");
+        check(std::abs(ride_height(car) - ride_height(car_setup(static_cast<BodyStyle>(style)))) < 0.08, "it still stands");
+    }
+    const CarSetup wrong = [&] {
+        CarSetup car = car_setup(BodyStyle::Sedan);
+        bolt_on(car, {every[1], every[0], 9999, -5, every[5], every[4]});
+        return car;
+    }();
+    check(wrong.gear == kNoGear && wrong.mass == car_setup(BodyStyle::Sedan).mass, "what isn't for that mount");
+
+    // What's gone helps no more, and comes back with a repair.
+    CarSetup car = car_setup(BodyStyle::Hatch);
+    int scoop = -1, board = -1;
+    for (int i = 0; i < own_gear(); ++i) {
+        scoop = gear(i)->id == "scoop" ? i : scoop;
+        board = gear(i)->id == "ironing-board" ? i : board;
+    }
+    bolt_on(car, {every[0], scoop, board, -1, -1, every[5]});
+    Wreck wreck(car, BodyStyle::Hatch, 7);
+    const std::size_t count = pieces_of(BodyStyle::Hatch).size();
+    check(wreck.pieces().size() == count + 4, "its loose pieces");
+    check(std::string(wreck.pieces()[count].spec.name) == "GearRoof" && std::string(wreck.pieces()[count + 1].spec.name) == "GearTrunk" && wreck.pieces()[count + 1].spec.hinge.y > 0.6, "a hatch has it on the back of the roof");
+    check(wreck.handling().engine_power == 1.0 && wreck.handling().grip[0] == 1.0, "as new");
+    Wear worn;
+    for (std::size_t i = 0; i < wreck.pieces().size(); ++i) {
+        worn.lost |= std::string(wreck.pieces()[i].spec.name) == "HoodPanel" || std::string(wreck.pieces()[i].spec.name) == "GearTrunk" ? 1U << i : 0U;
+    }
+    wreck.wear(worn);
+    check(std::abs(wreck.handling().engine_power * gear(scoop)->power - 1.0) < 1e-9 && std::abs(wreck.handling().grip[2] * gear(board)->grip - 1.0) < 1e-9, "a scoop that's gone");
+    wreck.repair();
+    check(wreck.handling().engine_power == 1.0, "and back");
+
+    // The left one is the right one in a mirror, but its letters aren't.
+    const int sign = admit_gear("sign", R"({"name":"Sign","mount":"sides","stretch":true,"parts":[{"is":"text","say":"L{number}","height":0.3,"turn":[0,90,0],"at":[0.1,0,0.4],"mirror":false},{"is":"cylinder","radius":0.1,"top":0,"height":0.4,"at":[0.2,0,-0.4]},{"is":"pipe","radius":0.03,"points":[[0,0,0],[0.3,0,0],[0.3,0.3,0],[0.3,0.3,0.3]]},{"is":"plate","points":[[0.1,0,0],[0.1,0.4,0],[0.1,0.4,0.4],[0.1,0.2,0.1],[0.1,0,0.4]],"thick":0.02}]})", troubles);
+    check(sign >= 0, "a sign");
+    if (sign >= 0) {
+        CarSetup signed_ = car_setup(BodyStyle::Sedan);
+        bolt_on(signed_, {-1, -1, -1, -1, -1, sign});
+        const auto on = gear_on(signed_);
+        const GearShape left = shape_of(signed_, on[0], 7), right = shape_of(signed_, on[1], 7);
+        whole(left, signed_, "the left sign");
+        whole(right, signed_, "the right sign");
+        check(std::abs(left.low.x + right.high.x) < 1e-6 && std::abs(left.low.z - right.low.z) < 1e-6, "one each side");
+        // The L has more of itself where it starts: ahead on the left, seen from there, behind on the right.
+        CarSetup letters = car_setup(BodyStyle::Sedan);
+        const int l = admit_gear("l", R"({"name":"L","mount":"sides","parts":[{"is":"text","say":"L","height":0.5,"turn":[0,90,0],"at":[0.1,0,0]}]})", troubles);
+        bolt_on(letters, {-1, -1, -1, -1, -1, l});
+        for (const GearOn& each : gear_on(letters)) {
+            double high = 0.0;
+            int tall = 0;
+            const GearShape shape = shape_of(letters, each, 7);
+            const GearSkin& skin = shape.skins[0];
+            double top = -10.0;
+            for (const Vec3& p : skin.points) {
+                top = std::max(top, p.y);
+            }
+            for (const Vec3& p : skin.points) {
+                if (p.y > top - 0.05) {
+                    high += p.z;
+                    ++tall;
+                }
+            }
+            check(tall > 0 && (each.left ? high < 0.0 : high > 0.0), "an L the right way round, not " + std::to_string(tall) + " at " + std::to_string(high));
+        }
+    }
+
+    // Any car, any of them.
+    Dice dice{77};
+    for (int i = 0; i < 300; ++i) {
+        const int style = std::min(static_cast<int>(dice.roll(0.0, 60.0)), 200);
+        CarSetup any = car_setup(static_cast<BodyStyle>(style));
+        GearSet set;
+        for (int& each : set) {
+            each = static_cast<int>(dice.roll(-1.0, own_gear() + 1.0));
+        }
+        for (int k = 0; k < own_gear(); ++k) {
+            if (dice.roll(0.0, 1.0) < 0.5) {
+                set[static_cast<std::size_t>(gear(k)->mount)] = k;
+            }
+        }
+        bolt_on(any, set);
+        for (const GearOn& each : gear_on(any)) {
+            whole(shape_of(any, each, 99), any, gear(each.number)->id + " on style " + std::to_string(style));
+        }
+        check(Wreck(any, static_cast<BodyStyle>(style), 3).pieces().size() < 32, "a bit for each piece");
+    }
+}
+
+void test_bad_gear() {
+    const auto with = [](const std::string& part) { return R"({"name":"X","mount":"roof","parts":[)" + part + "]}"; };
+    turned_down(ModKind::Gear, R"({"mount":"roof","parts":[{"is":"box","size":[1,1,1]}]})", "needs a \"name\"");
+    turned_down(ModKind::Gear, R"({"name":"X","mount":"door","parts":[{"is":"box","size":[1,1,1]}]})", "\"mount\" must be one of: roof");
+    turned_down(ModKind::Gear, R"({"name":"X","mount":"roof","model":"x.glb"})", "only a model");
+    turned_down(ModKind::Gear, R"({"name":"X","mount":"roof","parts":[]})", "1 to 200 parts");
+    turned_down(ModKind::Gear, R"({"name":"X","mount":"roof","loosens":101,"parts":[{"is":"box","size":[1,1,1]}]})", "\"loosens\" must be");
+    turned_down(ModKind::Gear, R"({"name":"X","mount":"roof","stretch":1,"parts":[{"is":"box","size":[1,1,1]}]})", "\"stretch\"");
+    turned_down(ModKind::Gear, R"({"name":"X","mount":"roof","effect":{"speed":3},"parts":[{"is":"box","size":[1,1,1]}]})", "isn't something an accessory has");
+    turned_down(ModKind::Gear, R"({"name":"X","mount":"roof","effect":{"power":51},"parts":[{"is":"box","size":[1,1,1]}]})", "from 0 to 50");
+    turned_down(ModKind::Gear, with(R"({"is":"cone"})"), "needs an \"is\"");
+    turned_down(ModKind::Gear, with(R"({"is":"box"})"), "needs \"size\"");
+    turned_down(ModKind::Gear, with(R"({"is":"box","size":[1,0,1]})"), "\"size\" can't be");
+    turned_down(ModKind::Gear, with(R"({"is":"box","size":[1,1,1],"radius":2})"), "can't have \"radius\"");
+    turned_down(ModKind::Gear, with(R"({"is":"box","size":[1,1,1],"at":[9,0,0]})"), "\"at\" can't be");
+    turned_down(ModKind::Gear, with(R"({"is":"box","size":[1,1,1],"look":"gold"})"), "\"look\" must be one of");
+    turned_down(ModKind::Gear, with(R"({"is":"pipe","radius":0.1,"points":[[0,0,0],[0,0,0]]})"), "\"points\" can't be");
+    turned_down(ModKind::Gear, with(R"({"is":"text","say":"","height":0.1})"), "\"say\" can't be");
+    std::string many;
+    for (int i = 0; i < 200; ++i) {
+        many += std::string(i > 0 ? "," : "") + R"({"is":"ball","size":[1,1,1],"mirror":true})";
+    }
+    turned_down(ModKind::Gear, with(many), "made of too much");
+    Troubles troubles;
+    const int both = admit_gear("both", R"({"name":"X","mount":"roof","model":"x.glb","parts":[{"is":"box","size":[1,1,1]}]})", troubles);
+    check(both >= 0 && gear(both)->notes.size() == 1, "a model with parts");
+}
+
 void test_zip() {
     std::vector<ZipEntry> files;
     std::string trouble;
@@ -450,6 +637,8 @@ int main(int count, char** words) {
     test_sheets(count > 1 ? words[1] : nullptr);
     test_cars();
     test_any_car();
+    test_gear();
+    test_bad_gear();
     test_bad_recipes();
     std::printf(failures ? "%d failures\n" : "ok\n", failures);
     return failures ? 1 : 0;

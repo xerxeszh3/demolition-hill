@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "DHBodywork.h"
 
+#include <algorithm>
+#include <string_view>
+
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -144,10 +147,11 @@ FDHPart* UDHBodywork::AddPart(const dh::port::CarSetup& Car, const FString& Name
 {
 	const bool bGlass = Name.EndsWith(TEXT("_Glass"));
 	UStaticMesh* From = DHBody::Mesh(Car, Name, Piece == INDEX_NONE && bBends && !bGlass);
-	if (!From)
-	{
-		return nullptr;
-	}
+	return From ? &AddPart(From, Piece, bBends, bGlass) : nullptr;
+}
+
+FDHPart& UDHBodywork::AddPart(UStaticMesh* From, int32 Piece, bool bBends, bool bGlass)
+{
 	FDHPart& Part = Parts.AddDefaulted_GetRef();
 	Part.Piece = Piece;
 	Part.Whole = NewObject<UStaticMeshComponent>(GetOwner());
@@ -171,7 +175,7 @@ FDHPart* UDHBodywork::AddPart(const dh::port::CarSetup& Car, const FString& Name
 	{
 		Part.Shape = ReadShape(From);
 	}
-	return &Part;
+	return Part;
 }
 
 void UDHBodywork::AddWindows(const dh::port::CarSetup& Car, const FString& Name, int32 Piece, bool bBreaks, uint32 Seed)
@@ -183,7 +187,7 @@ void UDHBodywork::AddWindows(const dh::port::CarSetup& Car, const FString& Name,
 	}
 }
 
-void UDHBodywork::Build(const dh::port::CarSetup& Car, int32 Style, uint32 Seed)
+void UDHBodywork::Build(const dh::port::CarSetup& Car, int32 Style, uint32 Seed, int32 Number)
 {
 	Dice.Initialize(int32(Seed));
 	Wreck = dh::port::Wreck(Car, static_cast<dh::port::BodyStyle>(Style), Seed);
@@ -200,7 +204,18 @@ void UDHBodywork::Build(const dh::port::CarSetup& Car, int32 Style, uint32 Seed)
 	{
 		AddPart(Car, FString(TEXT("_")) + UTF8_TO_TCHAR(Wreck.pieces()[i].spec.name), i, true);
 	}
-	// After all that, so that a piece itself is found before its windows.
+	// After all that, so that a piece itself is found before its windows and what's on it.
+	for (const dh::port::GearOn& On : dh::port::gear_on(Car))
+	{
+		UStaticMesh* From = DHBody::GearMesh(Car, On, Number);
+		const std::vector<dh::port::Wreck::Piece>& Pieces = Wreck.pieces();
+		const std::string_view With = On.rides ? On.rides : On.own;
+		const auto Its = std::find_if(Pieces.begin(), Pieces.end(), [With](const dh::port::Wreck::Piece& Each) { return With == Each.spec.name; });
+		if (From)
+		{
+			AddPart(From, Its == Pieces.end() ? INDEX_NONE : int32(Its - Pieces.begin()), true, false).bGear = true;
+		}
+	}
 	AddWindows(Car, TEXT("_Glass"), INDEX_NONE, !Car.indestructible, Seed);
 	for (int32 i = 0; i < int32(Wreck.pieces().size()); ++i)
 	{
@@ -336,15 +351,19 @@ void UDHBodywork::Paint(const FLinearColor& Color)
 void UDHBodywork::Decorate(int32 Job, int32 Number)
 {
 	const auto Put = [this](const FLinearColor& Where) {
-		for (UMaterialInstanceDynamic* Skin : Skins)
+		for (const FDHPart& Part : Parts)
 		{
-			if (Skin)
+			for (int32 Slot = 0; !Part.bGear && Slot < Part.Skins.Num(); ++Slot)
 			{
-				if (Art)
+				UMaterialInstanceDynamic* Skin = Part.Skins[Slot];
+				if (Skin && Art)
 				{
 					Skin->SetTextureParameterValue(TEXT("Art"), Art);
 				}
-				Skin->SetVectorParameterValue(TEXT("Place"), Where);
+				if (Skin)
+				{
+					Skin->SetVectorParameterValue(TEXT("Place"), Where);
+				}
 			}
 		}
 	};
@@ -381,6 +400,10 @@ TArray<FVector> UDHBodywork::FindLamps(bool bBehind)
 	int32 Count[2] = {0, 0}, Most[2] = {0, 0};
 	for (const FDHPart& Part : Parts)
 	{
+		if (Part.bGear)
+		{
+			continue;
+		}
 		const int32 Before[2] = {Count[0], Count[1]};
 		const TSharedPtr<const FDHPartShape> Shape = Part.Shape ? Part.Shape : ReadShape(Part.Whole->GetStaticMesh());
 		for (const FDHPartShape::FSection& Section : Shape->Sections)
@@ -430,7 +453,7 @@ void UDHBodywork::Shine(const FLinearColor& Burn)
 		{
 			if (UMaterialInstanceDynamic* Skin = Cast<UMaterialInstanceDynamic>(Part.Whole->GetMaterial(Slot)))
 			{
-				Skin->SetVectorParameterValue(TEXT("Burn"), bGone ? FLinearColor::Transparent : Burn);
+				Skin->SetVectorParameterValue(TEXT("Burn"), bGone ? FLinearColor::Transparent : Part.bGear ? FLinearColor::White : Burn);
 			}
 		}
 	}
@@ -523,12 +546,15 @@ void UDHBodywork::Step(float DeltaSeconds, const dh::port::SprayCar& Trace, dh::
 	}
 	for (const int Index : Wreck.broken_off())
 	{
-		if (FDHPart* Part = Parts.FindByPredicate([Index](const FDHPart& P) { return P.Piece == Index; }))
-		{
-			BreakOff(*Part, Trace);
-		}
+		FDHPart* const First = Parts.FindByPredicate([Index](const FDHPart& P) { return P.Piece == Index; });
+		ADHDebris* const Fallen = First ? BreakOff(*First, Trace) : nullptr;
 		for (FDHPart& Part : Parts)
 		{
+			if (Part.Piece == Index && Part.bGear && &Part != First)
+			{
+				Settle(Part);
+				(Part.Bent ? static_cast<UPrimitiveComponent*>(Part.Bent) : static_cast<UPrimitiveComponent*>(Part.Whole))->AttachToComponent(Fallen->GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
+			}
 			if (Part.Piece == Index && Part.Panes)
 			{
 				Shatter(Part, Part.Panes->smash(), Trace, Spray);
@@ -696,10 +722,8 @@ void UDHBodywork::Show(FDHPart& Part)
 	}
 }
 
-void UDHBodywork::BreakOff(FDHPart& Part, const dh::port::SprayCar& Trace)
+void UDHBodywork::Settle(FDHPart& Part)
 {
-	++Lost;
-	// It keeps the shape the last hit gave it.
 	if (Part.bWorking)
 	{
 		Part.Work.Wait();
@@ -710,6 +734,13 @@ void UDHBodywork::BreakOff(FDHPart& Part, const dh::port::SprayCar& Trace)
 		}
 	}
 	Part.Waiting.clear();
+}
+
+ADHDebris* UDHBodywork::BreakOff(FDHPart& Part, const dh::port::SprayCar& Trace)
+{
+	++Lost;
+	// It keeps the shape the last hit gave it.
+	Settle(Part);
 	const dh::port::PieceSpec& Spec = Wreck.pieces()[Part.Piece].spec;
 	const Vec3 Out = Trace.pose.turn(Vec3{Spec.hinge.x, 0.0, Spec.hinge.z}.normalized());
 	const Vec3 Speed = Trace.velocity + Out * Dice.FRandRange(1.0f, 2.5f) + Vec3{0.0, Dice.FRandRange(0.5f, 1.5f), 0.0};
@@ -739,6 +770,7 @@ void UDHBodywork::BreakOff(FDHPart& Part, const dh::port::SprayCar& Trace)
 		All[0]->Destroy();
 		All.RemoveAt(0);
 	}
+	return Fallen;
 }
 
 bool UDHBodywork::CatchUp(uint8 Repairs)

@@ -6,48 +6,15 @@
 #include <cmath>
 #include <cstddef>
 
+#include "dh/port/letters.hpp"
+
 namespace dh::port {
 namespace {
-
-constexpr int kFonts = 2;
-constexpr int kFirstLetter = 32, kLetters = 95;
-constexpr int kLetterTall = 1000;
-const std::vector<int> kOutlines[kFonts] = {
-#include "letters.inc"
-};
 
 constexpr double kEdge = 0.14;       // of an outlined letter's height, each side
 constexpr int kLooks = 4;            // rows looked at in each row of dots
 constexpr int kDiscCorners = 72, kEndCorners = 16;
 constexpr int kMostChecksLong = 256, kMostChecksHigh = 64;
-
-struct Letter {
-    double wide = 0.0;  // of its height
-    std::vector<std::vector<Flat>> loops;  // y up
-};
-const Letter& letter(int font, char which) {
-    static const auto all = [] {
-        std::array<std::array<Letter, kLetters>, kFonts> out;
-        for (int f = 0; f < kFonts; ++f) {
-            std::size_t i = 0;
-            const std::vector<int>& from = kOutlines[f];
-            for (Letter& each : out[static_cast<std::size_t>(f)]) {
-                each.wide = static_cast<double>(from[i++]) / kLetterTall;
-                each.loops.resize(static_cast<std::size_t>(from[i++]));
-                for (auto& loop : each.loops) {
-                    loop.resize(static_cast<std::size_t>(from[i++]));
-                    for (Flat& corner : loop) {
-                        corner.x = static_cast<double>(from[i++]) / kLetterTall;
-                        corner.y = static_cast<double>(from[i++]) / kLetterTall;
-                    }
-                }
-            }
-        }
-        return out;
-    }();
-    const int index = static_cast<int>(static_cast<unsigned char>(which)) - kFirstLetter;
-    return all[static_cast<std::size_t>(std::clamp(font, 0, kFonts - 1))][static_cast<std::size_t>(index >= 0 && index < kLetters ? index : '?' - kFirstLetter)];
-}
 
 // Out of one flat space into another.
 struct Turn {

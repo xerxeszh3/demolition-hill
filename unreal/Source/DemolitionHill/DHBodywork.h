@@ -55,6 +55,7 @@ struct FDHPart
 	TSharedPtr<dh::port::Sheet> Metal;
 	TSharedPtr<dh::port::Glazing> Panes;  // if it's windows
 	bool bPanesChanged = false;
+	bool bGear = false;  // bolted on
 	std::vector<dh::port::Dent> Waiting;
 	// Dents aren't there at once: where its corners go (mesh space, cm), how far
 	// they still were from there when they set out, and how long ago that was.
@@ -93,7 +94,8 @@ class UDHBodywork : public USceneComponent
 	GENERATED_BODY()
 
 public:
-	void Build(const dh::port::CarSetup& Car, int32 Style, uint32 Seed);
+	/** Number: what accessories show that have the car's on them. */
+	void Build(const dh::port::CarSetup& Car, int32 Style, uint32 Seed, int32 Number = 0);
 	void Paint(const FLinearColor& Color);
 	/** A paint job over that (dh::port::paint_job), or none, for a car with that number. It's there a moment later. */
 	void Decorate(int32 Job, int32 Number);
@@ -146,6 +148,9 @@ private:
 	TArray<FVector> FindLamps(bool bBehind);
 	/** What the part's called after its car: "_Glass" and so on, "" for the shell. */
 	FDHPart* AddPart(const dh::port::CarSetup& Car, const FString& Name, int32 Piece, bool bBends);
+	FDHPart& AddPart(UStaticMesh* From, int32 Piece, bool bBends, bool bGlass);
+	/** Whatever's still being bent is done, and to be seen. */
+	void Settle(FDHPart& Part);
 	void AddWindows(const dh::port::CarSetup& Car, const FString& Name, int32 Piece, bool bBreaks, uint32 Seed);
 	/** Panes of it that cracked or broke. */
 	void Shatter(FDHPart& Part, const std::vector<int>& Which, const dh::port::SprayCar& Trace, dh::port::Spray* Spray);
@@ -155,7 +160,7 @@ private:
 	void WarmUp();
 	/** Takes its latest dents a bit further. */
 	void Fold(FDHPart& Part, double DeltaSeconds);
-	void BreakOff(FDHPart& Part, const dh::port::SprayCar& Trace);
+	ADHDebris* BreakOff(FDHPart& Part, const dh::port::SprayCar& Trace);
 
 	UPROPERTY()
 	TArray<FDHPart> Parts;

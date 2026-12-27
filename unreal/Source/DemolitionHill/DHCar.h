@@ -216,6 +216,8 @@ public:
 	/** Before BeginPlay: a paint job over that, and its number. */
 	void Decorate(int32 Job_, int32 Number_) { Job = Job_; Number = Number_; }
 	int32 PaintJob() const { return Job; }
+	/** Before Setup: what's bolted on. */
+	dh::port::GearSet Bolted = dh::port::kNoGear;
 	/** How much higher off the ground it stands than ours do, in m. After Setup. */
 	double Taller() const { return dh::port::ride_height(Spec) - dh::port::kRideHeight; }
 	/** Before BeginPlay: what it has been through already. */

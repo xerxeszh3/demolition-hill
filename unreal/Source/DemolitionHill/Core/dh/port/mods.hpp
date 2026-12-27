@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Cars and paint jobs that players have made: a little JSON each, in the
+// Cars, paint jobs and accessories that players have made: a little JSON each, in the
 // format of Jim Smith's Demolition Hill (docs/MODDING.md there; the reading and
-// its limits follow his car_catalog.gd and paint_catalog.gd), so that a mod
+// its limits follow his car_catalog.gd, paint_catalog.gd and accessory_catalog.gd), so that a mod
 // for his game does for this one too. What only his has, a shape or a driven
 // front axle, is left out and said so.
 //
-// They're numbered as they turn up: jobs from 0, cars on from the last
+// They're numbered as they turn up: jobs and accessories from 0, cars on from the last
 // BodyStyle, so that whatever takes a style takes them. Those numbers mean
 // nothing on another computer or tomorrow; a ModKey does.
 #pragma once
@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "dh/port/car_specs.hpp"
+#include "dh/port/letters.hpp"
 
 namespace dh::port {
 
@@ -24,7 +25,7 @@ constexpr int kMostModName = 32, kMostAbout = 160;  // letters
 constexpr std::size_t kMostModId = 80;      // bytes
 
 using ModKey = std::uint64_t;  // of what a recipe says; 0 is none
-enum class ModKind : int { Car, Paint, Count };
+enum class ModKind : int { Car, Paint, Gear, Count };  // Gear: dh/port/gear.hpp
 
 struct Rgba {
     std::uint8_t r = 255, g = 255, b = 255, a = 255;
@@ -32,10 +33,6 @@ struct Rgba {
 };
 // "#rrggbb", "#rrggbbaa", "#rgb" or a name like "white".
 bool read_color(const std::string& from, Rgba& to);
-
-struct Flat {
-    double x = 0.0, y = 0.0;
-};
 
 // Drawn for a sedan, kPaintLong by kPaintHigh by kPaintWide, and stretched to
 // every other car. On its sides x is from the nose and y up from the sill; on

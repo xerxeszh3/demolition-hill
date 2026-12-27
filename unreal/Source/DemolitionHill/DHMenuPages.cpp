@@ -89,7 +89,7 @@ namespace
 		TEXT("#Track editor"),
 		TEXT("The idea, the scenery to put down and the tracks' files follow the track editor of Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
 		TEXT("#Mods and paint jobs"),
-		TEXT("The idea, the files of a mod and how a paint job goes round a car follow the mods of Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
+		TEXT("The idea, the files of a mod, how a paint job goes round a car and how accessories are put together and come loose follow the mods of Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
 		TEXT("#Joining by code"),
 		TEXT("Follows Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill. It runs on iroh by n0, inc. (MIT or Apache 2.0) and its public servers - iroh.computer"),
 		TEXT("#Engines"),
@@ -165,13 +165,13 @@ FDHMenuPage ADHGameMode::MainPage()
 void ADHGameMode::ShowChosen()
 {
 	const FDHChoices& Now = Session->Choices;
-	Showroom->Show(Now.Style(), FDHChoices::Paints()[Now.Paint].Color, Now.Person, Now.Tyres, dh::port::Wear(), Now.Job(), Now.Number);
+	Showroom->Show(Now.Style(), FDHChoices::Paints()[Now.Paint].Color, Now.Person, Now.Tyres, dh::port::Wear(), Now.Job(), Now.Number, Now.Bolted());
 }
 
 void ADHGameMode::AddShopRows(FDHMenuPage& Page, TFunction<FDHMenuPage()> Again)
 {
-	Page.Rows.Add(Action(TEXT("Body shop"), TEXT("Paint jobs, and the number on your car."), [this, Again, Row = Page.Rows.Num()] { Menu->Show(ShopPage([this, Again, Row] { Menu->Show(Again(), Row); })); }));
-	Page.Rows.Add(Action(TEXT("Mods"), TEXT("Cars, paint jobs and tracks that players have made, and how to make your own."), [this, Again, Row = Page.Rows.Num()] {
+	Page.Rows.Add(Action(TEXT("Body shop"), TEXT("Paint jobs, the number on your car, and things to bolt on it."), [this, Again, Row = Page.Rows.Num()] { Menu->Show(ShopPage([this, Again, Row] { Menu->Show(Again(), Row); })); }));
+	Page.Rows.Add(Action(TEXT("Mods"), TEXT("Cars, paint jobs, accessories and tracks that players have made, and how to make your own."), [this, Again, Row = Page.Rows.Num()] {
 		DHMods::Look();
 		Menu->Show(ModsPage([this, Again, Row] { Menu->Show(Again(), Row); }));
 	}));
@@ -203,10 +203,36 @@ FDHMenuPage ADHGameMode::ShopPage(TFunction<void()> Back)
 		Changed();
 		Menu->Show(ShopPage(Back), Menu->Row());  // each has something to say for itself
 	}));
-	Page.Rows.Add(Choice(TEXT("Number"), TEXT("Some paint jobs show it."), [&It] { return FString::FromInt(It.Number); }, [&It, Changed](int32 By) {
+	Page.Rows.Add(Choice(TEXT("Number"), TEXT("Some paint jobs show it, and so does the board for the roof."), [&It] { return FString::FromInt(It.Number); }, [&It, Changed](int32 By) {
 		It.Number = 1 + Around(It.Number - 1, By, FDHChoices::MostNumber);
 		Changed();
 	}));
+	It.Gear.SetNum(dh::port::kMounts);
+	const TCHAR* const Nothing[] = {TEXT("On the roof, till the car's on it."), TEXT("On the hood. It goes where the hood goes."), TEXT("On the trunk, or the back of the roof where there's no such thing."), TEXT("On the front bumper, and part of it from then on."),
+		TEXT("On the back bumper, for whoever's behind you."), TEXT("One on each side, between the wheels.")};
+	static_assert(UE_ARRAY_COUNT(Nothing) == dh::port::kMounts);
+	for (int32 i = 0; i < dh::port::kMounts; ++i)
+	{
+		const auto Its = [&It, i] { return dh::port::gear(DHMods::Find(dh::port::ModKind::Gear, It.Gear[i])); };
+		FString Note = Nothing[i];
+		if (const dh::port::Gear* On = Its())
+		{
+			const FString About = UTF8_TO_TCHAR(On->about.c_str()), Does = UTF8_TO_TCHAR(dh::port::effect_of(*On).c_str());
+			Note = About + (About.IsEmpty() || Does.IsEmpty() ? TEXT("") : TEXT(" ")) + (Does.IsEmpty() ? FString() : Does + TEXT("."));
+			Note = Note.IsEmpty() ? FString(Nothing[i]) : Note;
+		}
+		Page.Rows.Add(Choice(UTF8_TO_TCHAR(dh::port::mount_name(static_cast<dh::port::Mount>(i))), *Note, [Its] {
+			const dh::port::Gear* On = Its();
+			return On ? FString(UTF8_TO_TCHAR(On->name.c_str())) : FString(TEXT("Nothing"));
+		}, [this, &It, i, Changed, Back](int32 By) {
+			const TArray<DHMods::FThing> All = DHMods::Gear(static_cast<dh::port::Mount>(i));
+			const int32 At = All.IndexOfByPredicate([&](const DHMods::FThing& Each) { return Each.Id == It.Gear[i]; });
+			const int32 Next = Around(At + 1, By, All.Num() + 1) - 1;
+			It.Gear[i] = Next < 0 ? FString() : All[Next].Id;
+			Changed();
+			Menu->Show(ShopPage(Back), Menu->Row());
+		}));
+	}
 	Page.Back = Back;
 	Page.Rows.Add(Action(TEXT("Back"), FString(), Back));
 	return Page;
@@ -250,7 +276,7 @@ FDHMenuPage ADHGameMode::ModsPage(TFunction<void()> Back, const FString& Said)
 	for (int32 i = 0; i < FMath::Min(All.Num(), MostRows); ++i)
 	{
 		const DHMods::FMod& Each = All[i];
-		int32 Count[2] = {0, 0};
+		int32 Count[int32(dh::port::ModKind::Count)] = {};
 		for (const DHMods::FThing& Thing : Each.Things)
 		{
 			++Count[int32(Thing.Kind)];
@@ -262,6 +288,7 @@ FDHMenuPage ADHGameMode::ModsPage(TFunction<void()> Back, const FString& Said)
 		};
 		Some(Count[0], TEXT("car"), TEXT("cars"));
 		Some(Count[1], TEXT("paint job"), TEXT("paint jobs"));
+		Some(Count[2], TEXT("accessory"), TEXT("accessories"));
 		Some(Tracks, TEXT("track"), TEXT("tracks"));
 		FString Note = Has.IsEmpty() ? FString(TEXT("Nothing in it can be used.")) : Has + TEXT(".");
 		Note += Each.Author.IsEmpty() ? FString() : TEXT(" By ") + Each.Author + TEXT(".");
@@ -274,7 +301,7 @@ FDHMenuPage ADHGameMode::ModsPage(TFunction<void()> Back, const FString& Said)
 			Again();
 		}));
 	}
-	Page.Rows.Add(Action(TEXT("Add an example"), TEXT("Puts a small mod in your folder, a car and a paint job, to use as it is or to take apart and make your own from."), [Again] {
+	Page.Rows.Add(Action(TEXT("Add an example"), TEXT("Puts a small mod in your folder, a car, a paint job and an accessory, to use as it is or to take apart and make your own from."), [Again] {
 		const FString Trouble = DHMods::AddExample();
 		Again(Trouble.IsEmpty() ? FString(TEXT("The example is in your folder")) : Trouble);
 	}));
