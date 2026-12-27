@@ -60,7 +60,7 @@ double wobble(std::uint32_t seed, double t) {
 
 CarSetup truck_setup(vehicle::Paving paving) {
     CarSetup truck;
-    truck.name = "Truck";
+    truck.name = truck.body = "Truck";
     truck.mass = 4000.0;
     truck.center_of_mass = {0.0, -0.1, 0.3};
     truck.lower = {{0.0, 0.0, 0.0}, {2.05, 0.8, 5.9}};

@@ -12,6 +12,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
+#include "DHMods.h"
 #include "DHSettings.h"
 #include "DemolitionHill.h"
 
@@ -295,6 +296,12 @@ FString DHTracks::Folder()
 	return FPaths::ProjectSavedDir() / (UDHUserSettings::Testing() ? TEXT("Test") / FPaths::MakeValidFileName(Name) / TEXT("Tracks") : FString(TEXT("Tracks")));
 }
 
+bool DHTracks::Read(const FString& Text, OwnTrack& Track)
+{
+	TSharedPtr<FJsonObject> It;
+	return FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), It) && It && ReadTrack(*It, Track);
+}
+
 FString DHTracks::Name(const OwnTrack& Track)
 {
 	return UTF8_TO_TCHAR(Track.name.c_str());
@@ -339,6 +346,17 @@ const TArray<DHTracks::FEntry>& DHTracks::All()
 		}
 	}
 	Entries.StableSort([](const FEntry& A, const FEntry& B) { return Name(A.Track) < Name(B.Track); });
+	for (const DHMods::FMod& Mod : DHMods::All())
+	{
+		for (const TPair<FString, OwnTrack>& Each : Mod.Tracks)
+		{
+			if (Mod.bOn && Entries.Num() < MostFiles)
+			{
+				Add(TEXT("*") + Each.Key, Each.Value);
+				Entries.Last().Mod = Mod.Name;
+			}
+		}
+	}
 	for (const OwnTrack& Each : OwnTrack::examples())
 	{
 		Add(TEXT("*") + Name(Each), Each);

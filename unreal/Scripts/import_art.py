@@ -489,6 +489,7 @@ float3 dustColor = lerp(float3(0.26, 0.19, 0.13), float3(0.6, 0.64, 0.7), Dirt.a
 // Whatever was on it before the snow is still mud.
 float3 mudColor = lerp(float3(0.10, 0.065, 0.04), float3(0.58, 0.62, 0.69), Dirt.a * max(splat, saturate(Dirt.r * 1.5)));
 float3 color = %(base)s;
+%(art)s
 %(treads)s
 // Damage: x bent (paint crazes, then flakes off), y rubbed bare along the side.
 float2 hurt = Hurt * Worn;
@@ -520,6 +521,26 @@ Metal = max(max(%(metal)s, studs), bare * 0.6) * (1.0 - max(mud, dust * 0.5));
 return color;
 """
 
+
+# A paint job, wrapped round the car from a flat sheet that DHMods draws: its
+# left side, right side and top (dh/port/paint_sheet.hpp, which has the same
+# shares; after car_paint.gdshaderinc of Jim Smith's Demolition Hill). Place:
+# how long the car is, where its top is, how high it is, and how wide, in metres.
+ART = """
+if (Place.w > 0.0)
+{
+    float along = p.y / Place.x + 0.5;
+    float down = clamp((Place.y - p.z) / Place.z, 0.004, 0.996);
+    float across = clamp(p.x / Place.w + 0.5, 0.004, 0.996);
+    bool onSide = abs(Normal.x) > 0.55;
+    float2 at = onSide ? float2(along, (down + (p.x > 0.0 ? 1.0 : 0.0)) * 0.31) : float2(along, 0.62 + across * 0.38);
+    // Slopes from before the choice, or there's a line where it changes.
+    float2 dx = onSide ? float2(ddx(along), ddx(down) * 0.31) : float2(ddx(along), ddx(across) * 0.38);
+    float2 dy = onSide ? float2(ddy(along), ddy(down) * 0.31) : float2(ddy(along), ddy(across) * 0.38);
+    float4 art = Texture2DSampleGrad(Art, ArtSampler, clamp(at, 0.001, 0.999), dx, dy);
+    color = lerp(color, art.rgb * Color.rgb, art.a);
+}
+"""
 
 # A car's window: a little green, dusty, muddy, and cracked from a point on
 # (UDHBodywork::Show): Crack how badly, From where we are from it, in metres.
@@ -1076,6 +1097,14 @@ def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb 
     graph.feed("Hurt", graph.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1))
     graph.feed("Worn", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Worn", default_value=0.0))
     graph.feed("Scars", graph.node(unreal.MaterialExpressionConstant, r=scars))
+    if coat:
+        graph.feed("Place", graph.node(unreal.MaterialExpressionVectorParameter, parameter_name="Place", default_value=unreal.LinearColor(0, 0, 0, 0)), "RGBA")
+        turned = graph.node(unreal.MaterialExpressionTransform, transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_WORLD,
+                            transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_LOCAL)
+        if not mel.connect_material_expressions(graph.node(unreal.MaterialExpressionVertexNormalWS), "", turned, ""):
+            problems.append(name + ": which way it faces isn't connected")
+        graph.feed("Normal", turned)
+        graph.textures(Art=unreal.load_asset("/Engine/EngineResources/DefaultTexture"))
     if treads:
         graph.feed("Tread", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Tread", default_value=0.0))
         graph.feed("Depth", graph.node(unreal.MaterialExpressionPixelDepth))
@@ -1088,7 +1117,7 @@ def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb 
     if cut_out:
         outputs["Mask"] = (F1, P.MP_OPACITY_MASK)
     return graph.finish(PAINT % {
-        "treads": TREADS if treads else "float studs = 0.0, groove = 1.0;", "rough": rough, "metal": metal, "dust": dust, "base": base, "coated": "1.0" if coat else "0.0",
+        "treads": TREADS if treads else "float studs = 0.0, groove = 1.0;", "art": ART if coat else "", "rough": rough, "metal": metal, "dust": dust, "base": base, "coated": "1.0" if coat else "0.0",
         "coat": "Coat = (1.0 - max(mud, dust)) * (1.0 - max(bare, crazed * 0.6)) * (1.0 - inside); CoatRough = 0.08 + dust * 0.4;" if coat else "Mask = TEX(BaseC, UV).a > 0.4 ? 1.0 : 0.0;" if cut_out else "",
     }, outputs)
 
@@ -1691,6 +1720,8 @@ def main():
     elif "-onlyland" in unreal.SystemLibrary.get_command_line():
         sky()
         landscape(unreal.load_asset("/Game/Art/Textures/T_Noise"))
+    elif "-onlycars" in unreal.SystemLibrary.get_command_line():
+        cars(unreal.load_asset("/Game/Art/Textures/T_Noise"))
     elif "-onlyarcade" in unreal.SystemLibrary.get_command_line():
         arcade(unreal.load_asset("/Game/Art/Textures/T_Noise"))
     else:
@@ -1743,7 +1774,11 @@ def everything():
     crowd()
     landscape(noise, sets)
     arcade(noise)
+    cars(noise)
+    copy_sounds()
 
+
+def cars(noise):
     color = unreal.LinearColor
     slots = dict(car_slots(noise), **trailer_slots(noise), **{
         "Paint": car_part("M_CarPaint", noise, color(0.42, 0.045, 0.03), "0.38", "0.25", "1.0", coat=True),
@@ -1758,7 +1793,6 @@ def everything():
     })
     import_clod()
     import_cars(slots)
-    copy_sounds()
 
 
 main()

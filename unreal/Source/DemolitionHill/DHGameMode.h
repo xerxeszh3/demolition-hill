@@ -212,6 +212,13 @@ private:
 	FDHMenuPage LobbyPage();
 	/** The car and its paint, for any page that has them. */
 	void AddCarRows(FDHMenuPage& Page);
+	/** The body shop and the mods, on the page that Again makes. */
+	void AddShopRows(FDHMenuPage& Page, TFunction<FDHMenuPage()> Again);
+	/** Paint jobs and the like. */
+	FDHMenuPage ShopPage(TFunction<void()> Back);
+	FDHMenuPage ModsPage(TFunction<void()> Back, const FString& Said = FString());
+	/** The car as it's chosen, on its stand. */
+	void ShowChosen();
 	/** What's to be played. */
 	void AddPlanRows(FDHMenuPage& Page, TFunction<FDHMenuPage()> Again);
 	/** Keeps the lobby up to date, and the list of games. */

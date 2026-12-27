@@ -18,6 +18,12 @@ namespace DHBody
 	inline const FQuat MeshTurn(FVector::UpVector, UE_DOUBLE_HALF_PI);
 
 	UStaticMesh* Mesh(const FString& Name, bool bNeeded = true);
+	/** A part of that car, "" its body or "_Glass" its windows. One of a mod's car is stretched to its size (dh::port::BodyFit). */
+	UStaticMesh* Mesh(const dh::port::CarSetup& Car, const FString& Part, bool bNeeded = true);
+	/** Its wheel, the plain one if it has none of its own; bOwn says which. */
+	UStaticMesh* WheelMesh(const dh::port::CarSetup& Car, bool& bOwn);
+	/** How much bigger than that its wheels are, in the mesh's space. */
+	FVector WheelSize(const dh::port::CarSetup& Car);
 	void Shape(UBoxComponent* Box, const dh::port::ColliderBox& As);
 
 	/** Lets the first box, with the others welded to it, move and collide. In BeginPlay. */

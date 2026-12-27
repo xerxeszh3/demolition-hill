@@ -30,7 +30,7 @@ def tidy(points):
 
 def twin_stripes():
     return [part("shape", "top", points=box(0.07, 0, 0.33, 5.4), color=CREAM, mirror=True), part("shape", "top", points=box(0.38, 0, 0.42, 5.4), color=CREAM, mirror=True),
-            part("shape", points=box(0.0, 0.2, 5.4, 0.28), color=CREAM), number("sides", [2.72, 0.52], 0.4), number("top", [0, 3.05], 0.62, BLACK, CREAM)]
+            part("shape", points=box(0.0, 0.55, 5.4, 0.62), color=CREAM), number("sides", [2.72, 0.88], 0.38), number("top", [0, 3.05], 0.62, BLACK, CREAM)]
 
 
 def hot_rod():
@@ -40,7 +40,7 @@ def hot_rod():
         for tip, low, high in ((1.7, 0.10, 0.26), (3.0, 0.28, 0.44), (2.2, 0.46, 0.58), (3.6, 0.60, 0.72), (1.5, 0.74, 0.88)):
             middle, tip = (low + high) / 2, tip + grow
             points += [(tip * 0.45, low - grow * 0.06), (tip * 0.78, middle - 0.035), (tip, middle + 0.03), (tip * 0.72, middle + 0.045 + grow * 0.02), (tip * 0.36, high + grow * 0.06)]
-        return tidy(points + [(0, 0.95 + grow * 0.05)])
+        return tidy([(x, 0.4 + y * 0.85) for x, y in points + [(0, 0.95 + grow * 0.05)]])
 
     def lid(grow):
         side = [(1.05, 0), (0.95, 0.95 + grow), (0.72, 0.62), (0.52, 1.5 + grow), (0.34, 0.75), (0.13, 1.8 + grow), (0, 0.9)]
@@ -53,14 +53,14 @@ def hot_rod():
 
 def big_number():
     out = []
-    for on, at, radius in (("sides", [2.72, 0.44], 0.42), ("top", [0, 3.0], 0.6)):
+    for on, at, radius in (("sides", [2.72, 0.83], 0.32), ("top", [0, 3.0], 0.6)):
         out += [part("disc", on, at=at, radius=radius, color=BLACK), part("disc", on, at=at, radius=radius - 0.03, color=CREAM), part("number", on, at=at, height=radius, color=BLACK)]
     return out
 
 
 def cab():
-    return [part("shape", points=box(0, 0.33, 5.4, 0.63), color=BLACK), part("checks", **{"from": [0, 0.36], "to": [5.4, 0.60], "step": 0.12}, color=GOLD),
-            part("text", say="NO CHANGE GIVEN", at=[2.72, 0.2], height=0.12, color=BLACK, edge=GOLD, font="narrow"),
+    return [part("shape", points=box(0, 0.76, 5.4, 1.06), color=BLACK), part("checks", **{"from": [0, 0.79], "to": [5.4, 1.03], "step": 0.12}, color=GOLD),
+            part("text", say="NO CHANGE GIVEN", at=[2.72, 0.65], height=0.12, color=BLACK, edge=GOLD, font="narrow"),
             part("shape", "top", points=box(-0.75, 2.85, 0.75, 3.35), color=GOLD), part("text", "top", say="TAXI", at=[0, 3.1], height=0.3, color=BLACK)]
 
 
@@ -112,9 +112,9 @@ def polka_dots():
 
 
 def hauling():
-    return [part("shape", points=box(1.35, 0.1, 4.05, 0.74), color=CREAM), part("line", points=box(1.4, 0.14, 4.0, 0.70) + [[1.4, 0.14]], width=0.02, color=RED),
-            part("text", say="HANK'S HAULING", at=[2.7, 0.54], height=0.17, color=RED), part("text", say="IF IT FITS, IT BREAKS", at=[2.7, 0.33], height=0.10, color=BLUE, font="narrow"),
-            part("text", say="est. last Tuesday", at=[2.7, 0.21], height=0.065, color=BLACK, font="narrow"), number("sides", [4.72, 0.6], 0.26),
+    return [part("shape", points=box(1.35, 0.5, 4.05, 1.14), color=CREAM), part("line", points=box(1.4, 0.54, 4.0, 1.10) + [[1.4, 0.54]], width=0.02, color=RED),
+            part("text", say="HANK'S HAULING", at=[2.7, 0.94], height=0.17, color=RED), part("text", say="IF IT FITS, IT BREAKS", at=[2.7, 0.73], height=0.10, color=BLUE, font="narrow"),
+            part("text", say="est. last Tuesday", at=[2.7, 0.61], height=0.065, color=BLACK, font="narrow"), number("sides", [4.72, 0.92], 0.26),
             part("text", "top", say="HANK'S", at=[0, 0.85], height=0.24, color=CREAM, edge=RED), number("top", [0, 3.05], 0.6)]
 
 

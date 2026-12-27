@@ -36,7 +36,13 @@ struct FDHChoices
 	UPROPERTY()
 	int32 Car = 0;  // dh::port::BodyStyle
 	UPROPERTY()
+	FString ModCar;  // ... or a mod's car instead, by its id: see DHMods
+	UPROPERTY()
 	int32 Paint = 0;  // of Paints()
+	UPROPERTY()
+	FString PaintJob;  // over that, by its id, or none
+	UPROPERTY()
+	int32 Number = 7;  // that some paint jobs show
 	UPROPERTY()
 	int32 Person = 1;  // dh::port::person
 	UPROPERTY()
@@ -68,6 +74,11 @@ struct FDHChoices
 
 	/** "+9%": their grip against the all-terrains', where that's what's under them. */
 	static FString TyreGain(int32 Set, int32 Paving, int32 Weather);
+
+	/** The car as today's number (dh/port/mods.hpp), and the paint job, or -1. */
+	int32 Style() const;
+	int32 Job() const;
+	static constexpr int32 MostNumber = 99;
 
 	bool Hill() const { return Game == int32(EDHGame::Hill); }
 	static constexpr int32 Circuits = 4;
@@ -199,6 +210,10 @@ public:
 	bool bDeckReady = false;
 	UPROPERTY(config)
 	TArray<FDHBinding> Bindings;  // one for every EDHAction, in order
+
+	/** Mods that are switched off, by DHMods::FMod::Key. */
+	UPROPERTY(config)
+	TArray<FString> ModsOff;
 
 	UPROPERTY(config)
 	FDHChoices Choices;

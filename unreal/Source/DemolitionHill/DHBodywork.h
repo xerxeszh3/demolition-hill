@@ -21,6 +21,7 @@ class UPrimitiveComponent;
 class UProceduralMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UTexture2D;
 
 /** What a part's mesh holds, read once and shared by every car that has it. */
 struct FDHPartShape
@@ -94,6 +95,8 @@ class UDHBodywork : public USceneComponent
 public:
 	void Build(const dh::port::CarSetup& Car, int32 Style, uint32 Seed);
 	void Paint(const FLinearColor& Color);
+	/** A paint job over that (dh::port::paint_job), or none, for a car with that number. It's there a moment later. */
+	void Decorate(int32 Job, int32 Number);
 	/** R from its own wheels, G thrown at it, A whether that's snow. */
 	void Dirty(const FLinearColor& Dirt);
 	/** Where the headlamps are, left and right, in the car's space (cm). None if it has none. */
@@ -141,8 +144,9 @@ public:
 
 private:
 	TArray<FVector> FindLamps(bool bBehind);
-	FDHPart* AddPart(const FString& Name, int32 Piece, bool bBends);
-	void AddWindows(const FString& Name, int32 Piece, bool bBreaks, uint32 Seed);
+	/** What the part's called after its car: "_Glass" and so on, "" for the shell. */
+	FDHPart* AddPart(const dh::port::CarSetup& Car, const FString& Name, int32 Piece, bool bBends);
+	void AddWindows(const dh::port::CarSetup& Car, const FString& Name, int32 Piece, bool bBreaks, uint32 Seed);
 	/** Panes of it that cracked or broke. */
 	void Shatter(FDHPart& Part, const std::vector<int>& Which, const dh::port::SprayCar& Trace, dh::port::Spray* Spray);
 	void Bend(FDHPart& Part);
@@ -161,6 +165,10 @@ private:
 	TArray<TWeakObjectPtr<ADHDebris>> Debris;
 	UPROPERTY()
 	TObjectPtr<UProceduralMeshComponent> Warming;
+	UPROPERTY()
+	TObjectPtr<UTexture2D> Art;  // the paint job
+	int32 Wearing = 0;  // how often that changed
+	FLinearColor Place = FLinearColor::Transparent;  // ART in import_art.py
 	double Warmed = 0.0;  // s
 
 	dh::port::Wreck Wreck;

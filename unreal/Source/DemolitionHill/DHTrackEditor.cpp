@@ -63,7 +63,7 @@ FDHMenuPage ADHGameMode::TracksPage(const FString& Said, bool bSure)
 	}
 	FDHMenuRow Which;
 	Which.Name = TEXT("Track");
-	Which.Note = It.Ours() ? TEXT("This one comes with the game.") : It.Trouble.IsEmpty() ? TEXT("One of yours, and good to race.") : *(TEXT("It can't be raced yet. ") + It.Trouble);
+	Which.Note = !It.Mod.IsEmpty() ? *FString::Printf(TEXT("This one came with the mod %s. %s"), *It.Mod, *It.Trouble) : It.Ours() ? TEXT("This one comes with the game.") : It.Trouble.IsEmpty() ? TEXT("One of yours, and good to race.") : *(TEXT("It can't be raced yet. ") + It.Trouble);
 	Which.Value = [Name = DHTracks::Name(It.Track)] { return Name; };
 	Which.Step = [this, Again](int32 By) {
 		const TArray<DHTracks::FEntry>& Any = DHTracks::All();

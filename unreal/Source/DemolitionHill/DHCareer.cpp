@@ -121,8 +121,7 @@ FDHMenuPage ADHGameMode::CareerPage()
 		Page.Text.Add((i == 0 ? TEXT("#") : TEXT("")) + Text(It.news[i]));
 	}
 	Page.Back = [this] {
-		const FDHChoices& Now = Session->Choices;
-		Showroom->Show(Now.Car, FDHChoices::Paints()[Now.Paint].Color, Now.Person, Now.Tyres);
+		ShowChosen();
 		Menu->Show(MainPage(), 1);
 	};
 	Page.Rows.Add(Press(TEXT("Events"), TEXT("What's on this week. After every one there's a new week, with other events and other cars for sale."), [this] { Menu->Show(EventsPage()); }));

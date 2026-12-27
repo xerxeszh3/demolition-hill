@@ -28,7 +28,7 @@ constexpr double kLongest = 6.0, kWidest = 2.2;  // m
 constexpr double kOverhang = 0.5;                // m of car beyond both axles together, at least
 constexpr double kMostUneven = 0.15;             // of the wheelbase, that the weight is off the middle
 constexpr double kArch = 0.42;                   // m from the middle of a wheel of ours to where its arch ends
-constexpr double kOurMass = 1900.0, kOurRadius = 0.36, kOurDrag = 0.98, kOurTires = 10.0, kOurFinal = 2.73;
+constexpr double kOurMass = 1900.0, kOurRadius = 0.36, kOurTread = 0.24, kOurDrag = 0.98, kOurTires = 10.0, kOurFinal = 2.73;
 
 const char* const kEngines[] = {"buzzy_four", "worn_four", "straight_six", "holed_six", "stock_v8", "glasspack_v8", "cammed_v8", "open_header_v8"};
 static_assert(std::size(kEngines) == kModEngines);
@@ -225,6 +225,8 @@ void make(ModCar& car, const Base& base, const Numbers& size, const Numbers& dri
     const auto drives = [&](const char* key, double of_base, double otherwise) { return drive.or_else(key, base.mass > 0.0 ? of_base : otherwise); };
 
     it.fit = fit_of(length, width, wheelbase, radius, roof / base.cabin);
+    it.fit.wheel = radius / kOurRadius;
+    it.fit.tread = size.or_else("wheel_width", kOurTread * std::clamp(it.fit.wheel, 0.8, 1.4)) / kOurTread;
     it.lower.size.x = kLowerBox.size.x * width / 2.0;
     it.lower.size.z = kLowerBox.size.z * length / 5.44;
     const Vec3 half = kCabinBox.size * 0.5;
@@ -556,7 +558,7 @@ bool read_paint(const std::string& text, PaintJob& job, Troubles& troubles) {
     } else {
         for (std::size_t i = 0; i < parts->items.size() && troubles.size() < kMostTroubles; ++i) {
             job.parts.push_back(read_part(parts->items[i], "part " + std::to_string(i + 1), troubles));
-            job.numbered = job.numbered || job.parts.back().is == PaintPart::Is::Number;
+            job.numbered = job.numbered || job.parts.back().is == PaintPart::Is::Number || job.parts.back().say.find("{number}") != std::string::npos;
         }
     }
     return troubles.empty();

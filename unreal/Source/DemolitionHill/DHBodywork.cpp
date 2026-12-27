@@ -3,6 +3,7 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
@@ -11,6 +12,7 @@
 #include "DHBody.h"
 #include "DHConvert.h"
 #include "DHCrashes.h"
+#include "DHMods.h"
 #include "DemolitionHill.h"
 
 using dh::damage::Float3;
@@ -33,7 +35,9 @@ namespace
 	TSharedPtr<const FDHPartShape> ReadShape(const UStaticMesh* From)
 	{
 		static TMap<FName, TSharedPtr<const FDHPartShape>> Known;
-		if (const TSharedPtr<const FDHPartShape>* Found = Known.Find(From->GetFName()))
+		// One that's stretched comes and goes, each time with another number behind the same name.
+		const FName Name = From->HasAnyFlags(RF_Transient) ? FName(From->GetFName(), 0) : From->GetFName();
+		if (const TSharedPtr<const FDHPartShape>* Found = Known.Find(Name))
 		{
 			return *Found;
 		}
@@ -76,7 +80,7 @@ namespace
 			Mine.Count = int32(Points.size()) - Mine.First;
 		}
 		Shape->Sheet = std::make_shared<const dh::port::SheetShape>(std::move(Points), std::move(Normals), Triangles);
-		Known.Add(From->GetFName(), Shape);
+		Known.Add(Name, Shape);
 		return Shape;
 	}
 }
@@ -136,10 +140,10 @@ void ADHDebris::Take(UPrimitiveComponent* Part, const TArray<FVector>& Points, c
 	Hull->SetPhysicsAngularVelocityInRadians(Spin);
 }
 
-FDHPart* UDHBodywork::AddPart(const FString& Name, int32 Piece, bool bBends)
+FDHPart* UDHBodywork::AddPart(const dh::port::CarSetup& Car, const FString& Name, int32 Piece, bool bBends)
 {
 	const bool bGlass = Name.EndsWith(TEXT("_Glass"));
-	UStaticMesh* From = DHBody::Mesh(Name, Piece == INDEX_NONE && bBends && !bGlass);
+	UStaticMesh* From = DHBody::Mesh(Car, Name, Piece == INDEX_NONE && bBends && !bGlass);
 	if (!From)
 	{
 		return nullptr;
@@ -170,9 +174,9 @@ FDHPart* UDHBodywork::AddPart(const FString& Name, int32 Piece, bool bBends)
 	return &Part;
 }
 
-void UDHBodywork::AddWindows(const FString& Name, int32 Piece, bool bBreaks, uint32 Seed)
+void UDHBodywork::AddWindows(const dh::port::CarSetup& Car, const FString& Name, int32 Piece, bool bBreaks, uint32 Seed)
 {
-	FDHPart* Part = AddPart(Name, Piece, bBreaks);
+	FDHPart* Part = AddPart(Car, Name, Piece, bBreaks);
 	if (Part && Part->Shape)
 	{
 		Part->Panes = MakeShared<dh::port::Glazing>(*Part->Shape->Sheet, Seed);
@@ -183,19 +187,24 @@ void UDHBodywork::Build(const dh::port::CarSetup& Car, int32 Style, uint32 Seed)
 {
 	Dice.Initialize(int32(Seed));
 	Wreck = dh::port::Wreck(Car, static_cast<dh::port::BodyStyle>(Style), Seed);
-	const FString Name(UTF8_TO_TCHAR(Car.name));
 	Parts.Reserve(int32(Wreck.pieces().size()) + 4);
-	AddPart(Name, INDEX_NONE, !Car.indestructible);
-	AddPart(Name + TEXT("_Inside"), INDEX_NONE, false);
+	AddPart(Car, FString(), INDEX_NONE, !Car.indestructible);
+	if (Parts.Num())
+	{
+		constexpr double Lowest = -0.55;  // m, where the paint jobs' sides begin
+		const double Top = Parts[0].Whole->GetStaticMesh()->GetBoundingBox().Max.Z * 0.01;
+		Place = FLinearColor(float(Car.lower.size.z), float(Top), float(Top - Lowest), float(Car.lower.size.x));
+	}
+	AddPart(Car, TEXT("_Inside"), INDEX_NONE, false);
 	for (int32 i = 0; i < int32(Wreck.pieces().size()); ++i)
 	{
-		AddPart(Name + TEXT("_") + UTF8_TO_TCHAR(Wreck.pieces()[i].spec.name), i, true);
+		AddPart(Car, FString(TEXT("_")) + UTF8_TO_TCHAR(Wreck.pieces()[i].spec.name), i, true);
 	}
 	// After all that, so that a piece itself is found before its windows.
-	AddWindows(Name + TEXT("_Glass"), INDEX_NONE, !Car.indestructible, Seed);
+	AddWindows(Car, TEXT("_Glass"), INDEX_NONE, !Car.indestructible, Seed);
 	for (int32 i = 0; i < int32(Wreck.pieces().size()); ++i)
 	{
-		AddWindows(Name + TEXT("_") + UTF8_TO_TCHAR(Wreck.pieces()[i].spec.name) + TEXT("_Glass"), i, true, Seed + 1);
+		AddWindows(Car, FString(TEXT("_")) + UTF8_TO_TCHAR(Wreck.pieces()[i].spec.name) + TEXT("_Glass"), i, true, Seed + 1);
 	}
 	WarmUp();
 }
@@ -322,6 +331,37 @@ void UDHBodywork::Paint(const FLinearColor& Color)
 			}
 		}
 	}
+}
+
+void UDHBodywork::Decorate(int32 Job, int32 Number)
+{
+	const auto Put = [this](const FLinearColor& Where) {
+		for (UMaterialInstanceDynamic* Skin : Skins)
+		{
+			if (Skin)
+			{
+				if (Art)
+				{
+					Skin->SetTextureParameterValue(TEXT("Art"), Art);
+				}
+				Skin->SetVectorParameterValue(TEXT("Place"), Where);
+			}
+		}
+	};
+	const int32 Which = ++Wearing;
+	if (!dh::port::paint_job(Job))
+	{
+		Put(FLinearColor::Transparent);
+		return;
+	}
+	DHMods::Draw(Job, Number, [Put, Which, Weak = TWeakObjectPtr<UDHBodywork>(this)](UTexture2D* Sheet) {
+		UDHBodywork* Still = Weak.Get();
+		if (Still && Still->Wearing == Which)
+		{
+			Still->Art = Sheet;
+			Put(Still->Place);
+		}
+	});
 }
 
 void UDHBodywork::Dirty(const FLinearColor& Dirt)

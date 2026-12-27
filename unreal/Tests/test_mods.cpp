@@ -14,6 +14,7 @@
 #include "dh/port/people.hpp"
 #include "dh/port/sound.hpp"
 #include "dh/port/wreck.hpp"
+#include "dh/port/zip.hpp"
 #include "test_body.hpp"
 
 using namespace dh::port;
@@ -110,7 +111,7 @@ void drive(int style, bool strict) {
     const std::string who = setup.name;
     TestCar car(static_cast<BodyStyle>(style), kDirt);
     Pose start;
-    start.origin = {0.0, setup.params.wheel_radius + 0.6 - setup.mount_height, 0.0};
+    start.origin = {0.0, ride_height(setup), 0.0};
     car.place(start);
     const auto go = [&](double seconds, double throttle, double brake, double steer) {
         double lean = 1.0;
@@ -135,6 +136,8 @@ void drive(int style, bool strict) {
         down += hit.hit ? 1 : 0;
     }
     check(std::isfinite(speed()) && settled > 0.9 && speed() < (strict ? 0.3 : 5.0) && down == 4, who + " doesn't settle: up " + std::to_string(settled) + ", " + std::to_string(speed()) + " m/s, " + std::to_string(down) + " wheels, " + std::to_string(setup.mass) + " kg, pulls " + std::to_string(pull));
+    const double off = car.body.pose.origin.y - ride_height(setup);
+    check(std::abs(off) < (strict ? 0.08 : 0.2), who + " stands " + std::to_string(off) + " m from where it was put");
     // Clear of the ground, and not on stilts.
     const double clear = car.body.pose.origin.y - 0.35;
     check(clear > -0.05 && (!strict || clear < 1.2), who + "'s floor is " + std::to_string(clear) + " m up");
@@ -387,12 +390,63 @@ void test_sheets(const char* folder) {
     }
 }
 
+// A zip with these files in it, as they are.
+std::vector<std::uint8_t> zip_of(const std::vector<std::pair<std::string, std::string>>& files) {
+    std::vector<std::uint8_t> out, index;
+    const auto put = [](std::vector<std::uint8_t>& to, std::uint32_t value, int bytes) {
+        for (int i = 0; i < bytes; ++i) {
+            to.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+        }
+    };
+    for (const auto& [name, text] : files) {
+        const auto at = static_cast<std::uint32_t>(out.size()), size = static_cast<std::uint32_t>(text.size()), letters = static_cast<std::uint32_t>(name.size());
+        const auto both = [&](std::vector<std::uint8_t>& to) {
+            put(to, 20, 2), put(to, 0, 2), put(to, 0, 2), put(to, 0, 4), put(to, 0, 4), put(to, size, 4), put(to, size, 4), put(to, letters, 2), put(to, 0, 2);
+        };
+        put(out, 0x04034b50, 4), both(out);
+        out.insert(out.end(), name.begin(), name.end());
+        out.insert(out.end(), text.begin(), text.end());
+        put(index, 0x02014b50, 4), put(index, 20, 2), both(index), put(index, 0, 2), put(index, 0, 2), put(index, 0, 2), put(index, 0, 4), put(index, at, 4);
+        index.insert(index.end(), name.begin(), name.end());
+    }
+    const auto from = static_cast<std::uint32_t>(out.size());
+    out.insert(out.end(), index.begin(), index.end());
+    put(out, 0x06054b50, 4), put(out, 0, 4), put(out, static_cast<std::uint32_t>(files.size()), 2), put(out, static_cast<std::uint32_t>(files.size()), 2);
+    put(out, static_cast<std::uint32_t>(index.size()), 4), put(out, from, 4), put(out, 0, 2);
+    return out;
+}
+
+void test_zip() {
+    std::vector<ZipEntry> files;
+    std::string trouble;
+    const auto good = zip_of({{"my mod/mod.json", "{}"}, {"my mod/cars/", ""}, {"my mod\\cars\\a.json", "hello"}, {"../../out.json", "x"}, {"/abs.json", "x"}, {"C:/x.json", "x"}});
+    check(read_zip(good.data(), good.size(), 256, files, trouble) && files.size() == 2, "a zip: " + trouble + std::to_string(files.size()));
+    if (files.size() == 2) {
+        check(files[1].name == "my mod/cars/a.json" && std::string(reinterpret_cast<const char*>(good.data() + files[1].from), files[1].packed) == "hello", "what's in it");
+    }
+    check(!read_zip(good.data(), good.size(), 3, files, trouble), "too many files");
+    check(!read_zip(good.data(), 0, 256, files, trouble) && !read_zip(good.data(), 10, 256, files, trouble) && !read_zip(good.data(), good.size() - 1, 256, files, trouble), "half a zip");
+    Dice dice{9};
+    for (int i = 0; i < 20000; ++i) {
+        auto bad = good;
+        for (int k = 0; k <= i % 4; ++k) {
+            bad[static_cast<std::size_t>(dice.roll(0.0, static_cast<double>(bad.size())))] = static_cast<std::uint8_t>(dice.roll(0.0, 256.0));
+        }
+        if (read_zip(bad.data(), bad.size(), 256, files, trouble)) {
+            for (const ZipEntry& each : files) {
+                check(each.from + each.packed <= bad.size() && ("/" + each.name + "/").find("/../") == std::string::npos, "a file that isn't in the zip");
+            }
+        }
+    }
+}
+
 }  // namespace
 
 int main(int count, char** words) {
     test_json();
     test_colors();
     test_keys();
+    test_zip();
     test_sheets(count > 1 ? words[1] : nullptr);
     test_cars();
     test_any_car();

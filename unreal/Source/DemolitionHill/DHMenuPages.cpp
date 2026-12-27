@@ -6,13 +6,17 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/Paths.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Kismet/GameplayStatics.h"
 #include "UnrealEngine.h"
 
 #include "DHControls.h"
 #include "DHMenu.h"
+#include "DHMods.h"
 #include "DHNet.h"
 #include "DHPicture.h"
 #include "DHSettings.h"
@@ -84,6 +88,8 @@ namespace
 		TEXT("The idea, the items, their rules and the recipes for their noises follow the arcade mode of Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
 		TEXT("#Track editor"),
 		TEXT("The idea, the scenery to put down and the tracks' files follow the track editor of Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
+		TEXT("#Mods and paint jobs"),
+		TEXT("The idea, the files of a mod and how a paint job goes round a car follow the mods of Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
 		TEXT("#Joining by code"),
 		TEXT("Follows Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill. It runs on iroh by n0, inc. (MIT or Apache 2.0) and its public servers - iroh.computer"),
 		TEXT("#Engines"),
@@ -97,6 +103,7 @@ namespace
 		TEXT("AMD FidelityFX Super Resolution and Anti-Lag 2, copyright Advanced Micro Devices, Inc. - gpuopen.com"),
 		TEXT("#Lettering"),
 		TEXT("Racing numbers drawn from Noto Sans by The Noto Project Authors (SIL Open Font License 1.1)"),
+		TEXT("Paint jobs drawn with Alfa Slab One by The Alfa Slab Project Authors and Barlow Condensed by The Barlow Project Authors (both SIL Open Font License 1.1)"),
 		TEXT("#The game"),
 		TEXT("Demolition Hill and its contributors. The code is free software under the GNU General Public License, version 3 or later; our own art is CC BY-SA 4.0."),
 		TEXT("#Unreal Engine"),
@@ -148,9 +155,142 @@ FDHMenuPage ADHGameMode::MainPage()
 		LookingAt = Session->Choices.OnDrawn() ? Session->Choices.Drawn : LookingAt;
 		Menu->Show(TracksPage());
 	}));
+	AddShopRows(Page, [this] { return MainPage(); });
 	Page.Rows.Add(Action(TEXT("Settings"), AboutSettings, [this, Row = Page.Rows.Num()] { Menu->Show(SettingsPage([this, Row] { Menu->Show(MainPage(), Row); })); }));
 	Page.Rows.Add(Action(TEXT("Credits"), TEXT("Whose cars, trailer and noises these are."), [this] { Menu->Show(CreditsPage()); }));
 	Page.Rows.Add(Action(TEXT("Quit"), FString(), [] { FPlatformMisc::RequestExit(false); }));
+	return Page;
+}
+
+void ADHGameMode::ShowChosen()
+{
+	const FDHChoices& Now = Session->Choices;
+	Showroom->Show(Now.Style(), FDHChoices::Paints()[Now.Paint].Color, Now.Person, Now.Tyres, dh::port::Wear(), Now.Job(), Now.Number);
+}
+
+void ADHGameMode::AddShopRows(FDHMenuPage& Page, TFunction<FDHMenuPage()> Again)
+{
+	Page.Rows.Add(Action(TEXT("Body shop"), TEXT("Paint jobs, and the number on your car."), [this, Again, Row = Page.Rows.Num()] { Menu->Show(ShopPage([this, Again, Row] { Menu->Show(Again(), Row); })); }));
+	Page.Rows.Add(Action(TEXT("Mods"), TEXT("Cars, paint jobs and tracks that players have made, and how to make your own."), [this, Again, Row = Page.Rows.Num()] {
+		DHMods::Look();
+		Menu->Show(ModsPage([this, Again, Row] { Menu->Show(Again(), Row); }));
+	}));
+}
+
+FDHMenuPage ADHGameMode::ShopPage(TFunction<void()> Back)
+{
+	FDHMenuPage Page;
+	Page.Title = TEXT("BODY SHOP");
+	Page.Under = TEXT("It'll look good till the first corner");
+	FDHChoices& It = Session->Choices;
+	const auto Changed = [this] {
+		Session->Remember();
+		ShowChosen();
+	};
+	Page.Rows.Add(Choice(TEXT("Paint"), TEXT("What's underneath, and all there is without a paint job."), [&It] { return FString(FDHChoices::Paints()[It.Paint].Name); }, [&It, Changed](int32 By) {
+		It.Paint = Around(It.Paint, By, FDHChoices::Paints().Num());
+		Changed();
+	}));
+	const dh::port::PaintJob* Now = dh::port::paint_job(It.Job());
+	Page.Rows.Add(Choice(TEXT("Paint job"), Now && !Now->about.empty() ? UTF8_TO_TCHAR(Now->about.c_str()) : TEXT("Stripes, flames and worse. Those of your mods come after the ones that everybody has."), [&It] {
+		const dh::port::PaintJob* Its = dh::port::paint_job(It.Job());
+		return Its ? FString(UTF8_TO_TCHAR(Its->name.c_str())) : FString(TEXT("None"));
+	}, [this, &It, Changed, Back](int32 By) {
+		const TArray<DHMods::FThing> All = DHMods::PaintJobs();
+		const int32 At = All.IndexOfByPredicate([&](const DHMods::FThing& Each) { return Each.Id == It.PaintJob; });
+		const int32 Next = Around(At + 1, By, All.Num() + 1) - 1;
+		It.PaintJob = Next < 0 ? FString() : All[Next].Id;
+		Changed();
+		Menu->Show(ShopPage(Back), Menu->Row());  // each has something to say for itself
+	}));
+	Page.Rows.Add(Choice(TEXT("Number"), TEXT("Some paint jobs show it."), [&It] { return FString::FromInt(It.Number); }, [&It, Changed](int32 By) {
+		It.Number = 1 + Around(It.Number - 1, By, FDHChoices::MostNumber);
+		Changed();
+	}));
+	Page.Back = Back;
+	Page.Rows.Add(Action(TEXT("Back"), FString(), Back));
+	return Page;
+}
+
+FDHMenuPage ADHGameMode::ModsPage(TFunction<void()> Back, const FString& Said)
+{
+	constexpr int32 MostRows = 12, MostLines = 9;
+	FDHMenuPage Page;
+	Page.Title = TEXT("MODS");
+	const TArray<DHMods::FMod>& All = DHMods::All();
+	Page.Under = !Said.IsEmpty() ? Said : All.IsEmpty() ? FString(TEXT("There are none yet")) : FString::Printf(TEXT("%d in your folder"), All.Num());
+	const auto Again = [this, Back](const FString& Words = FString()) {
+		Session->Choices.Clamp();
+		ShowChosen();
+		Menu->Show(ModsPage(Back, Words), Menu->Row());
+	};
+	TArray<FString> Lines;
+	for (const DHMods::FMod& Each : All)
+	{
+		for (const TArray<FString>* Some : {&Each.Troubles, &Each.Notes})
+		{
+			for (const FString& Line : *Some)
+			{
+				Lines.Add(Each.Name + TEXT(", ") + Line);
+			}
+		}
+	}
+	if (!Lines.IsEmpty())
+	{
+		Page.Text.Add(TEXT("#Good to know"));
+		for (int32 i = 0; i < FMath::Min(Lines.Num(), MostLines); ++i)
+		{
+			Page.Text.Add(Lines[i]);
+		}
+		if (Lines.Num() > MostLines)
+		{
+			Page.Text.Add(FString::Printf(TEXT("And %d more"), Lines.Num() - MostLines));
+		}
+	}
+	for (int32 i = 0; i < FMath::Min(All.Num(), MostRows); ++i)
+	{
+		const DHMods::FMod& Each = All[i];
+		int32 Count[2] = {0, 0};
+		for (const DHMods::FThing& Thing : Each.Things)
+		{
+			++Count[int32(Thing.Kind)];
+		}
+		const int32 Tracks = Each.Tracks.Num();
+		FString Has;
+		const auto Some = [&Has](int32 Number, const TCHAR* One, const TCHAR* Many) {
+			Has += Number == 0 ? FString() : FString::Printf(TEXT("%s%d %s"), Has.IsEmpty() ? TEXT("") : TEXT(", "), Number, Number == 1 ? One : Many);
+		};
+		Some(Count[0], TEXT("car"), TEXT("cars"));
+		Some(Count[1], TEXT("paint job"), TEXT("paint jobs"));
+		Some(Tracks, TEXT("track"), TEXT("tracks"));
+		FString Note = Has.IsEmpty() ? FString(TEXT("Nothing in it can be used.")) : Has + TEXT(".");
+		Note += Each.Author.IsEmpty() ? FString() : TEXT(" By ") + Each.Author + TEXT(".");
+		Note += Each.About.IsEmpty() ? FString() : TEXT(" ") + Each.About;
+		Page.Rows.Add(Choice(*Each.Name, *Note, [Key = Each.Key] {
+			const DHMods::FMod* Its = DHMods::All().FindByPredicate([&](const DHMods::FMod& Any) { return Any.Key == Key; });
+			return FString(Its && Its->bOn ? TEXT("On") : TEXT("Off"));
+		}, [Again, Key = Each.Key, bOn = Each.bOn](int32) {
+			DHMods::Switch(Key, !bOn);
+			Again();
+		}));
+	}
+	Page.Rows.Add(Action(TEXT("Add an example"), TEXT("Puts a small mod in your folder, a car and a paint job, to use as it is or to take apart and make your own from."), [Again] {
+		const FString Trouble = DHMods::AddExample();
+		Again(Trouble.IsEmpty() ? FString(TEXT("The example is in your folder")) : Trouble);
+	}));
+	if (!UDHUserSettings::OnDeck())
+	{
+		Page.Rows.Add(Action(TEXT("Files"), TEXT("Opens the folder. Put mods there as they come, folders, zips or single files; those for Jim Smith's Demolition Hill work too, as far as this game can."), [] {
+			IFileManager::Get().MakeDirectory(*DHMods::Folder(), true);
+			FPlatformProcess::ExploreFolder(*FPaths::ConvertRelativePathToFull(DHMods::Folder()));
+		}));
+	}
+	Page.Rows.Add(Action(TEXT("Look again"), TEXT("After you've put something there, or changed a file."), [Again] {
+		DHMods::Look();
+		Again();
+	}));
+	Page.Back = Back;
+	Page.Rows.Add(Action(TEXT("Back"), FString(), Back));
 	return Page;
 }
 
@@ -159,14 +299,18 @@ void ADHGameMode::AddCarRows(FDHMenuPage& Page)
 	FDHChoices& It = Session->Choices;
 	const auto Changed = [this] {
 		Session->Remember();
-		const FDHChoices& Now = Session->Choices;
-		Showroom->Show(Now.Car, FDHChoices::Paints()[Now.Paint].Color, Now.Person, Now.Tyres);
+		ShowChosen();
 	};
 	Page.Rows.Add(Choice(TEXT("Car"), TEXT("Heavy ones win the shoving, light ones get there first."), [&It] {
-		const dh::port::CarSetup Spec = dh::port::car_setup(static_cast<dh::port::BodyStyle>(It.Car));
+		const dh::port::CarSetup Spec = dh::port::car_setup(static_cast<dh::port::BodyStyle>(It.Style()));
 		return FString::Printf(TEXT("%s, %.0f kg"), UTF8_TO_TCHAR(Spec.name), Spec.mass);
 	}, [&It, Changed](int32 By) {
-		It.Car = Around(It.Car, By, int32(dh::port::BodyStyle::Count));
+		const TArray<DHMods::FThing> Mods = DHMods::Cars();
+		constexpr int32 Ours = int32(dh::port::BodyStyle::Count);
+		const int32 At = Mods.IndexOfByPredicate([&](const DHMods::FThing& Each) { return Each.Id == It.ModCar; });
+		const int32 Next = Around(At < 0 ? It.Car : Ours + At, By, Ours + Mods.Num());
+		It.ModCar = Next < Ours ? FString() : Mods[Next - Ours].Id;
+		It.Car = Next < Ours ? Next : It.Car;
 		Changed();
 	}));
 	Page.Rows.Add(Choice(TEXT("Paint"), TEXT("It won't stay on for long."), [&It] { return FString(FDHChoices::Paints()[It.Paint].Name); }, [&It, Changed](int32 By) {

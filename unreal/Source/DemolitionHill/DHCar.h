@@ -213,6 +213,11 @@ public:
 	/** Whoever is at the wheel; nobody only while it's being built. */
 	const UDHDriver* AtTheWheel() const { return Occupant; }
 	void Paint(const FLinearColor& Color);
+	/** Before BeginPlay: a paint job over that, and its number. */
+	void Decorate(int32 Job_, int32 Number_) { Job = Job_; Number = Number_; }
+	int32 PaintJob() const { return Job; }
+	/** How much higher off the ground it stands than ours do, in m. After Setup. */
+	double Taller() const { return dh::port::ride_height(Spec) - dh::port::kRideHeight; }
 	/** Before BeginPlay: what it has been through already. */
 	void Used(const dh::port::Wear& Was);
 	/** Where it and its wheels are, for the dirt they throw up. */
@@ -437,6 +442,8 @@ private:
 	dh::port::SprayCar SharedTrace;
 	dh::vehicle::HandlingModifiers Handling;
 	bool bAlive = true;
+	int32 Job = INDEX_NONE;
+	int32 Number = 0;
 	uint8 Repairs = 0;
 	dh::port::Health Health{};
 	std::vector<dh::port::Press> Presses;  // since the last Wear

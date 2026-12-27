@@ -76,7 +76,7 @@ namespace
 	constexpr float TailCandelas = 1.2f, BrakeCandelas = 14.0f, RedReach = 450.0f;
 	constexpr float BrakesLinger = 0.12f;  // s
 
-	constexpr double RideHeight = 0.72;  // m from the ground to the body's origin
+	using dh::port::kRideHeight;  // what Taller() is about
 
 	constexpr double Teleported = 25.0;  // m/s from one frame to the next: that wasn't driving
 	constexpr double WheelsRound = 0.35;  // rad of the front wheels that a driver turns the head for
@@ -92,7 +92,7 @@ dh::port::Pose FDHField::Start(const dh::port::OvalTrack& Oval, int32 Index) con
 	}
 	const dh::port::TrackCoords At = Trailer ? dh::port::hill_slot(Oval, Slot, Count) : dh::port::grid_slot(Oval, Slot, Count);
 	dh::port::Pose Pose = Oval.pose_at(At.along, At.lateral);
-	Pose.origin += Pose.up * RideHeight;
+	Pose.origin += Pose.up * kRideHeight;
 	return Pose;
 }
 
@@ -194,6 +194,12 @@ void ADHCar::Setup(const ADHTrack* Track, const dh::port::CarSetup& What, EDHDri
 	Title = UTF8_TO_TCHAR(Spec.name);
 	DHBody::Shape(Lower, Spec.lower);
 	DHBody::Shape(Cabin, Spec.cabin);
+	if (!Spec.indestructible)
+	{
+		DHBody::Shape(Core, dh::port::core_of(Spec));
+		DHBody::Shape(CoreCabin, dh::port::core_cabin_of(Spec));
+		CoreCabin->SetRelativeLocation(DHConvert::Position(Spec.cabin.center));
+	}
 	Cabin->SetRelativeLocation(DHConvert::Position(Spec.cabin.center));
 	for (UBoxComponent* Box : {Core.Get(), CoreCabin.Get()})
 	{
@@ -213,11 +219,11 @@ void ADHCar::Setup(const ADHTrack* Track, const dh::port::CarSetup& What, EDHDri
 		}
 	}
 	// Some cars come with wheels of their own.
-	UStaticMesh* Own = DHBody::Mesh(FString(UTF8_TO_TCHAR(Spec.name)) + TEXT("_Wheel"), false);
-	bWheelsFaceOut = Own != nullptr;
+	UStaticMesh* Round = DHBody::WheelMesh(Spec, bWheelsFaceOut);
 	for (UStaticMeshComponent* Wheel : Wheels)
 	{
-		Wheel->SetStaticMesh(Own ? Own : DHBody::Mesh(TEXT("Wheel")));
+		Wheel->SetStaticMesh(Round);
+		Wheel->SetRelativeScale3D(DHBody::WheelSize(Spec));
 	}
 }
 
@@ -545,6 +551,7 @@ void ADHCar::BeginPlay()
 	{
 		Body->Paint(Color_);
 	}
+	Body->Decorate(Job, Number);
 	AddHeadlights();
 	if (FParse::Param(FCommandLine::Get(), TEXT("smashed")))
 	{
@@ -675,8 +682,10 @@ dh::port::BodyState ADHCar::Read()
 	return DHBody::Read(Handle);
 }
 
-void ADHCar::Place(const dh::port::Pose& To, bool bNewRound)
+void ADHCar::Place(const dh::port::Pose& Usual, bool bNewRound)
 {
+	dh::port::Pose To = Usual;  // for one of ours
+	To.origin += To.up * Taller();
 	DHBody::Place(Handle, To);
 	if (Field && FieldIndex != INDEX_NONE && Field->Actors.IsValidIndex(FieldIndex) && Field->Actors[FieldIndex] == this)
 	{
@@ -737,7 +746,7 @@ void ADHCar::PutBackOnTrack(const dh::port::TrackCoords& At)
 		Along = dh::port::clear_of_rig(Oval, Along, Rig);
 	}
 	dh::port::Pose Pose = Oval.pose_at(Along, dh::port::clearest_lane(Oval, Along, Others));
-	Pose.origin += Pose.up * RideHeight;
+	Pose.origin += Pose.up * kRideHeight;
 	Place(Pose);
 }
 
@@ -857,12 +866,12 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	{
 		const dh::port::BodyState Deck = Field->Trailer->Now().body;
 		State.pose = Deck.pose;
-		State.pose.origin = Deck.pose.to_world({0.0, dh::port::trailer::kDeckTop + RideHeight, -BoardAt});
+		State.pose.origin = Deck.pose.to_world({0.0, dh::port::trailer::kDeckTop + kRideHeight + Taller(), -BoardAt});
 		if (BoardAt < -dh::port::trailer::kTail)
 		{
 			const dh::port::TrackCoords Behind = Oval.coords(State.pose.origin);
 			State.pose = Oval.pose_at(Behind.along, Behind.lateral);
-			State.pose.origin += State.pose.up * RideHeight;
+			State.pose.origin += State.pose.up * (kRideHeight + Taller());
 		}
 		State.center_of_mass = State.pose.to_world(Spec.center_of_mass);
 		State.linear_velocity = Deck.velocity_at(State.center_of_mass) - State.pose.back * BoardSpeed;
@@ -928,7 +937,7 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 			Rig.truck = Field->Truck->Read();
 			const dh::port::TrackCoords Back = dh::port::back_in_slot(Oval, Rig, Others);
 			dh::port::Pose Pose = Oval.pose_at(Back.along, Back.lateral);
-			Pose.origin += Pose.up * RideHeight;
+			Pose.origin += Pose.up * kRideHeight;
 			Place(Pose);
 			FScopeLock Hold(&Field->Lock);
 			Field->Round.back_in(Oval, FieldIndex, Back.along);

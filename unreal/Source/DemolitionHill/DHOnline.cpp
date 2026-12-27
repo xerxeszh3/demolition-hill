@@ -10,6 +10,8 @@
 
 #include "DHArcade.h"
 #include "DHBodywork.h"
+
+#include "dh/port/mods.hpp"
 #include "DHCar.h"
 #include "DHMenu.h"
 #include "DHNet.h"
@@ -41,7 +43,7 @@ bool ADHGameMode::IsGuest() const
 
 dh::port::Look ADHGameMode::MyLook() const
 {
-	return {Session->Choices.Car, Session->Choices.Paint, Session->Choices.Person, Session->Choices.Tyres};
+	return {int32(dh::port::built_on(static_cast<dh::port::BodyStyle>(Session->Choices.Style()))), Session->Choices.Paint, Session->Choices.Person, Session->Choices.Tyres};
 }
 
 dh::port::Plan ADHGameMode::MyPlan() const

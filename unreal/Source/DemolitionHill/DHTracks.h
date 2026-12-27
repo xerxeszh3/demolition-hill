@@ -19,12 +19,15 @@ namespace DHTracks
 		dh::port::OwnTrack Track;
 		FString Trouble;  // why it can't be raced, or empty
 		bool Ours() const { return Key.StartsWith(TEXT("*")); }
+		FString Mod;  // whose it is, if it came with one: it can't be changed either
 	};
 
 	FString Folder();
 	/** Those with files first, by name. Read once, and again after Look(). */
 	const TArray<FEntry>& All();
 	void Look();
+	/** From what's in a file. */
+	bool Read(const FString& Text, dh::port::OwnTrack& Track);
 	/** By its key. A name will do too, without its spaces, as on the command line. */
 	const FEntry* Find(const FString& Key);
 	FString Name(const dh::port::OwnTrack& Track);

@@ -55,6 +55,15 @@ ColliderBox core_of(const CarSetup& car) {
     return core;
 }
 
+double ride_height(const CarSetup& car) {
+    if (!car.fit.stretched) {
+        return kRideHeight;
+    }
+    const vehicle::SuspensionParams& legs = car.params.suspension;
+    const double sinks = std::min(car.mass * kGravity / 4.0 / legs.spring_rate, legs.travel);
+    return car.params.wheel_radius + legs.rest_length - sinks - car.mount_height + 0.03;
+}
+
 ColliderBox core_cabin_of(const CarSetup& car) {
     ColliderBox core = car.cabin;
     core.size.x = std::min(core_of(car).size.x, car.cabin.size.x);

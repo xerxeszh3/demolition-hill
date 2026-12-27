@@ -23,6 +23,7 @@
 #include "dh/port/session.hpp"
 
 #include "DHControls.h"
+#include "DHMods.h"
 #include "DHNet.h"
 #include "DHPicture.h"
 #include "DHTrackMap.h"
@@ -36,8 +37,23 @@ void FDHChoices::TakeUsualLaps()
 	ArcadeLaps = dh::port::Arcade::laps_for(On.lap_length());
 }
 
+int32 FDHChoices::Style() const
+{
+	const int32 Its = DHMods::Find(dh::port::ModKind::Car, ModCar);
+	return Its < 0 ? Car : Its;
+}
+
+int32 FDHChoices::Job() const
+{
+	return DHMods::Find(dh::port::ModKind::Paint, PaintJob);
+}
+
 void FDHChoices::Clamp()
 {
+	// What a mod brought stays chosen while it's switched off.
+	ModCar = ModCar.Left(int32(dh::port::kMostModId));
+	PaintJob = PaintJob.Left(int32(dh::port::kMostModId));
+	Number = FMath::Clamp(Number, 1, MostNumber);
 	Car = FMath::Clamp(Car, 0, int32(dh::port::BodyStyle::Count) - 1);
 	Paint = FMath::Clamp(Paint, 0, Paints().Num() - 1);
 	Person = FMath::Clamp(Person, 0, dh::port::kPeople - 1);
@@ -127,6 +143,7 @@ void UDHUserSettings::ToDefaults()
 	bMotionBlur = true;
 	bCount = false;
 	Bindings = DHControls::Defaults();
+	ModsOff.Reset();
 	Choices = FDHChoices();
 }
 
@@ -316,6 +333,9 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	UDHUserSettings::Get()->bInside |= FParse::Param(Line, TEXT("inside"));
 	FParse::Value(Line, TEXT("-car="), Choices.Car);
 	FParse::Value(Line, TEXT("-paint="), Choices.Paint);
+	FParse::Value(Line, TEXT("-modcar="), Choices.ModCar);
+	FParse::Value(Line, TEXT("-job="), Choices.PaintJob);
+	FParse::Value(Line, TEXT("-number="), Choices.Number);
 	FParse::Value(Line, TEXT("-driver="), Choices.Person);
 	FParse::Value(Line, TEXT("-tyres="), Choices.Tyres);
 	FParse::Value(Line, TEXT("-paving="), Choices.Paving);
@@ -435,6 +455,8 @@ FDHChoices UDHSession::Playing() const
 		static_assert(int32(dh::port::Contest::Derby) == int32(EDHGame::Derby) && int32(dh::port::Contest::Road) == int32(EDHGame::Road) && int32(dh::port::Contest::Count) == int32(EDHGame::Arcade));
 		const dh::port::League& In = dh::port::league(Event->league);
 		It.Car = int32(Mine->car()->style);
+		It.ModCar.Reset();
+		It.PaintJob.Reset();
 		It.Paint = Mine->car()->paint;
 		It.Paving = Event->paving;
 		It.Time = Event->time;

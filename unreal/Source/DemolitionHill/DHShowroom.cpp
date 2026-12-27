@@ -18,7 +18,7 @@ namespace
 {
 	const FVector Spot(300.0, 60.0, 0.0);  // cm, in the infield
 	constexpr double TableHigh = 18.0;
-	constexpr double RideHeight = 72.0;
+	constexpr double RideHeight = dh::port::kRideHeight * 100.0;
 	constexpr float Turn = 14.0f;  // deg/s
 	// The car on the right, the menu on the left, the fair behind.
 	const FVector From = Spot + FVector(-690.0, 0.0, 165.0);
@@ -90,7 +90,7 @@ void ADHShowroom::Open(bool bNight)
 	}
 }
 
-void ADHShowroom::Show(int32 Style, const FLinearColor& Paint, int32 Person, int32 Tyres, const dh::port::Wear& Wear)
+void ADHShowroom::Show(int32 Style, const FLinearColor& Paint, int32 Person, int32 Tyres, const dh::port::Wear& Wear, int32 Job, int32 Number)
 {
 	const auto Same = [](const dh::port::Wear& A, const dh::port::Wear& B) {
 		return A.health == B.health && A.lost == B.lost && std::equal(A.marks.begin(), A.marks.end(), B.marks.begin(), B.marks.end(), [](const dh::port::Impact& P, const dh::port::Impact& Q) { return P.impulse == Q.impulse && P.point.x == Q.point.x && P.point.z == Q.point.z; });
@@ -148,8 +148,10 @@ void ADHShowroom::Show(int32 Style, const FLinearColor& Paint, int32 Person, int
 		dh::port::Chassis Chassis(Spec.params);
 		Chassis.mount_height = Spec.mount_height;
 		Chassis.axle_offset = Spec.axle_offset;
+		const double High = dh::port::ride_height(Spec);
+		Stand->SetRelativeLocation(Spot + FVector(0.0, 0.0, TableHigh + High * 100.0));
 		dh::port::BodyState Still;
-		Still.pose.origin = {0.0, RideHeight * 0.01, 0.0};
+		Still.pose.origin = {0.0, High, 0.0};
 		Still.center_of_mass = Still.pose.to_world(Spec.center_of_mass);
 		std::array<dh::port::WheelHit, dh::vehicle::kWheelCount> Hits;
 		for (int32 i = 0; i < dh::vehicle::kWheelCount; ++i)
@@ -157,14 +159,16 @@ void ADHShowroom::Show(int32 Style, const FLinearColor& Paint, int32 Person, int
 			Hits[i] = Chassis.land(i, Still.pose, {}, {0.0, 1.0, 0.0});
 		}
 		Chassis.step(1.0 / 120.0, Still, Hits);
-		UStaticMesh* Own = DHBody::Mesh(FString(UTF8_TO_TCHAR(Spec.name)) + TEXT("_Wheel"), false);
+		bool bOwn = false;
+		UStaticMesh* Round = DHBody::WheelMesh(Spec, bOwn);
 		for (int32 i = 0; i < dh::vehicle::kWheelCount; ++i)
 		{
 			UStaticMeshComponent* Wheel = NewObject<UStaticMeshComponent>(this);
-			Wheel->SetStaticMesh(Own ? Own : DHBody::Mesh(TEXT("Wheel")));
+			Wheel->SetStaticMesh(Round);
 			Wheel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			Wheel->SetupAttachment(Stand);
-			Wheel->SetRelativeTransform(DHBody::Wheel(Chassis, i, Own != nullptr));
+			Wheel->SetRelativeTransform(DHBody::Wheel(Chassis, i, bOwn));
+			Wheel->SetRelativeScale3D(DHBody::WheelSize(Spec));
 			Wheel->RegisterComponent();
 			Wheels.Add(Wheel);
 			Straight.Add(Wheel->GetRelativeRotation().Quaternion());
@@ -180,6 +184,12 @@ void ADHShowroom::Show(int32 Style, const FLinearColor& Paint, int32 Person, int
 		Body->Wear(Worn);
 	}
 	Body->Paint(Paint);
+	if (bNew || Decorated != Job || Numbered != Number)
+	{
+		Decorated = Job;
+		Numbered = Number;
+		Body->Decorate(Job, Number);
+	}
 }
 
 void ADHShowroom::Tick(float DeltaSeconds)

@@ -36,6 +36,7 @@
 
 #include "DHArcade.h"
 #include "DHBodywork.h"
+#include "DHMods.h"
 #include "DHCar.h"
 #include "DHConvert.h"
 #include "DHCrashes.h"
@@ -165,7 +166,7 @@ void ADHGameMode::StartPlay()
 	const bool bSelf = !bDeckTest && (bShow || TestLaps > 0 || FParse::Param(Line, TEXT("drive")));
 	const bool bRace = !bHill && !bDerby && !bShowOff && !bRunAmok;
 	const bool bRacing = Bots > 0 || bHill || bDerby || bOnline;
-	SpawnCars(Track, Chosen.Car, Bots, !bSelf ? EDHDriver::Player : bRacing ? EDHDriver::Racer : EDHDriver::TestDriver,
+	SpawnCars(Track, Chosen.Style(), Bots, !bSelf ? EDHDriver::Player : bRacing ? EDHDriver::Racer : EDHDriver::TestDriver,
 		bHill ? EDHGame::Hill : bDerby ? EDHGame::Derby : bArcade ? EDHGame::Arcade : EDHGame::Race, bRace ? Chosen.RaceLaps() : 0);
 	Car->bShowOff = bShowOff;
 	Car->bRunAmok = bRunAmok;
@@ -196,7 +197,7 @@ void ADHGameMode::StartPlay()
 	{
 		Showroom = World->SpawnActor<ADHShowroom>();
 		Showroom->Open(Lamps > 0.5f);
-		Showroom->Show(Chosen.Car, FDHChoices::Paints()[Chosen.Paint].Color, Chosen.Person, Chosen.Tyres);
+		ShowChosen();
 		Player->SetViewTarget(Showroom);
 		if (Net().Online() || !Net().Trouble.IsEmpty())
 		{
@@ -218,7 +219,7 @@ void ADHGameMode::StartPlay()
 		}
 		else
 		{
-			DHTracks::Look();  // there may be new ones
+			DHMods::Look();  // there may be new ones, and new tracks
 			Session->Choices.Clamp();
 			OpenMenu(MainPage(), Session->MenuRow);
 		}
@@ -308,6 +309,12 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 		Field->Arcade = dh::port::Arcade(Track->Shape(), Count, Field->Seed);
 	}
 	const double FirstHue = Dice.FRandRange(0.0f, 360.0f);
+	// Some of the bots have been to the body shop, and some bring a mod's car.
+	// With dice of their own: the rest of them stay as they were.
+	FRandomStream Fancy(int32(Field->Seed) ^ 0x5eed);
+	const TArray<DHMods::FThing> Jobs = DHMods::PaintJobs();
+	const TArray<DHMods::FThing> ModCars = Given || bCareer ? TArray<DHMods::FThing>() : DHMods::Cars();
+	constexpr float HaveJobs = 0.35f, BringMods = 0.25f;
 	// Behind the menu it's all bots.
 	std::vector<int> Taken;
 	if (Given)
@@ -345,8 +352,11 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 		else
 		{
 			const int32 Any = Dice.RandRange(0, int32(dh::port::BodyStyle::Count) - 1);
-			New->Setup(Track, !bBot ? Style : bCareer ? int32(Rivals[i - 1].style) : Any, bBot ? EDHDriver::Racer : Driving);
+			const bool bMod = Fancy.FRand() < BringMods && !ModCars.IsEmpty();
+			const int32 Bring = bMod ? ModCars[Fancy.RandRange(0, ModCars.Num() - 1)].Number : Any;
+			New->Setup(Track, !bBot ? Style : bCareer ? int32(Rivals[i - 1].style) : Bring, bBot ? EDHDriver::Racer : Driving);
 		}
+		Places[i].AddToTranslation(Places[i].GetUnitAxis(EAxis::Z) * New->Taller() * 100.0);
 		Field->Actors[i] = New;
 		New->Meet(Crashes.ToSharedRef());
 		New->bHeadlights = bHeadlights;
@@ -367,6 +377,16 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 		if (!bBot)
 		{
 			New->Paint(FDHChoices::Paints()[Chosen.Paint].Color);
+			New->Decorate(Given ? INDEX_NONE : Chosen.Job(), Chosen.Number);
+		}
+		else if (int32 First = 0; TestLaps > 0 && FParse::Value(FCommandLine::Get(), TEXT("-jobs="), First))
+		{
+			New->Decorate(Jobs[(First + i - 1) % Jobs.Num()].Number, i);  // for pictures of them all
+		}
+		else if (!Given && Fancy.FRand() < HaveJobs)
+		{
+			const int32 Its = Fancy.RandRange(0, Jobs.Num() - 1);
+			New->Decorate(Jobs[Its].Number, Fancy.RandRange(1, FDHChoices::MostNumber));
 		}
 		if (bBot)
 		{
@@ -778,10 +798,11 @@ void ADHGameMode::RunLineUp()
 	bAimed = false;
 	ADHCar* Now = All[LookedInto];
 	Now->Honk(FParse::Param(FCommandLine::Get(), TEXT("honk")));
-	const FVector Face = Now->AtTheWheel() ? Now->AtTheWheel()->Face() : FVector::ZeroVector;
+	const bool bOutside = FParse::Param(FCommandLine::Get(), TEXT("outside"));  // all of the car instead
+	const FVector Face = bOutside || !Now->AtTheWheel() ? FVector::ZeroVector : Now->AtTheWheel()->Face();
 	// From the front, on their own side, along with the car.
 	const bool bBehind = FParse::Param(FCommandLine::Get(), TEXT("behind"));
-	const FVector From = Face + (bBehind ? FVector(-420.0, -110.0, 60.0) : FVector(150.0, -200.0, 45.0));
+	const FVector From = Face + (bOutside ? FVector(330.0, -520.0, 250.0) : bBehind ? FVector(-420.0, -110.0, 60.0) : FVector(150.0, -200.0, 45.0));
 	ACameraActor* Camera = GetWorld()->SpawnActor<ACameraActor>();
 	Camera->GetRootComponent()->SetMobility(EComponentMobility::Movable);
 	Camera->AttachToComponent(Now->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);

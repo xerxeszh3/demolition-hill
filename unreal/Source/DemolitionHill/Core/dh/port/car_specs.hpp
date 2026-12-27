@@ -27,6 +27,7 @@ struct BodyFit {
     bool stretched = false;
     double wide = 1.0;
     double high = 1.0;  // of what's above the belt line
+    double wheel = 1.0, tread = 1.0;  // how big round its wheels are, and how wide
     double from[kKnots] = {-2.72, -1.92, -1.08, 1.08, 1.92, 2.72};  // m along ours
     double to[kKnots] = {-2.72, -1.92, -1.08, 1.08, 1.92, 2.72};    // ... and along this one
 
@@ -65,6 +66,10 @@ constexpr double kBodyBounce = 0.08;
 // What's left inside the crushable metal, that the others hit as a solid thing.
 ColliderBox core_of(const CarSetup& car);
 ColliderBox core_cabin_of(const CarSetup& car);
+
+// From flat ground to the body's origin, with a little to drop.
+double ride_height(const CarSetup& car);
+constexpr double kRideHeight = 0.72;  // of ours, m
 
 // Unknown styles get the sedan. Beyond ours are the mods' (dh/port/mods.hpp).
 CarSetup car_setup(BodyStyle style);

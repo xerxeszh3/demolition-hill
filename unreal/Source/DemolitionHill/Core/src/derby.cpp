@@ -28,7 +28,6 @@ constexpr double kTopSpeed = 17.0;       // m/s, flat out
 constexpr double kPlayerBonus = 7.0;     // m closer that a player looks to the meanest
 
 constexpr double kStartLateral = 5.0;  // m off the centreline: 8 from the wall
-constexpr double kRideHeight = 0.72;   // m from the ground to the car's origin
 constexpr double kStandRoom = 3.4;     // m from the wall to the middle of a car put back
 
 constexpr double kCameraRoom = 0.8;  // m
