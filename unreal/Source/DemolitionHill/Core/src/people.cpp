@@ -5,6 +5,8 @@
 #include <cmath>
 #include <utility>
 
+#include "dh/port/mods.hpp"
+
 namespace dh::port {
 namespace {
 
@@ -44,7 +46,18 @@ constexpr double kArmHolds = 1.1;                   // s at least, however short
 
 const Person& person(int index) { return kCast[std::clamp(index, 0, kPeople - 1)]; }
 
-Seat seat_of(BodyStyle style) { return kSeats[static_cast<std::size_t>(style)]; }
+Seat seat_of(BodyStyle style) {
+    Seat seat = kSeats[static_cast<std::size_t>(built_on(style))];
+    if (const ModCar* mod = mod_car(static_cast<int>(style))) {
+        // Under a low roof they sit lower, and in a small car nobody's big.
+        const BodyFit& fit = mod->setup.fit;
+        const double size = seat.size * std::clamp(std::min(fit.high, (fit.to[3] - fit.to[2]) / (fit.from[3] - fit.from[2])), 0.86, 1.0);
+        seat.hips = fit.at(seat.hips);
+        seat.hips.y -= std::clamp((1.0 - fit.high) * 0.5, 0.0, 0.12);
+        seat.size = size;
+    }
+    return seat;
+}
 Seat truck_seat() { return kTruckSeat; }
 Vec3 arm_goes_out(const Seat& seat) { return seat.hips + Vec3{-0.42, 0.72, -0.20} * seat.size; }
 

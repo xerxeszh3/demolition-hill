@@ -3,6 +3,8 @@
 
 #include <algorithm>
 
+#include "dh/port/mods.hpp"
+
 namespace dh::port {
 namespace {
 
@@ -30,6 +32,34 @@ constexpr Spec kSpecs[] = {
 };
 
 }  // namespace
+
+Vec3 BodyFit::at(const Vec3& ours) const {
+    if (!stretched) {
+        return ours;
+    }
+    int i = 1;
+    while (i < kKnots - 1 && ours.z > from[i]) {
+        ++i;
+    }
+    const double along = to[i - 1] + (ours.z - from[i - 1]) * (to[i] - to[i - 1]) / (from[i] - from[i - 1]);
+    return {ours.x * wide, ours.y > kBeltLine ? kBeltLine + (ours.y - kBeltLine) * high : ours.y, along};
+}
+
+// Our cars' is 1.6 m wide and 4.2 long. A wide car's is as wide as its wheels
+// stand, or they'd end up inside a wall.
+ColliderBox core_of(const CarSetup& car) {
+    const double wide = car.lower.size.x;
+    ColliderBox core = car.lower;
+    core.size.x = std::max(std::max(wide - 0.4, std::min(car.params.track_width, wide - 0.1)), 0.6);
+    core.size.z = std::max(car.lower.size.z - 1.2, 1.0);
+    return core;
+}
+
+ColliderBox core_cabin_of(const CarSetup& car) {
+    ColliderBox core = car.cabin;
+    core.size.x = std::min(core_of(car).size.x, car.cabin.size.x);
+    return core;
+}
 
 void CarSetup::set_inertia(std::initializer_list<ColliderBox> boxes) {
     const auto volume = [](const ColliderBox& b) { return b.size.x * b.size.y * b.size.z; };
@@ -65,7 +95,7 @@ CarSetup godot_setup(BodyStyle style) {
     const Spec& spec = kSpecs[index >= 0 && index < static_cast<int>(BodyStyle::Count) ? index : 0];
     const double share = spec.mass / kStandardMass;
     CarSetup car;
-    car.name = spec.name;
+    car.name = car.body = spec.name;
     car.mass = spec.mass;
     car.center_of_mass = {0.0, spec.height, (0.5 - spec.nose) * car.params.wheelbase};
     car.set_inertia({car.lower, car.cabin});
@@ -85,6 +115,11 @@ CarSetup godot_setup(BodyStyle style) {
 }
 
 CarSetup car_setup(BodyStyle style) {
+    if (const ModCar* mod = mod_car(static_cast<int>(style))) {
+        CarSetup its = mod->setup;
+        its.name = mod->name.c_str();
+        return its;
+    }
     CarSetup car = godot_setup(style);
     vehicle::VehicleParams& p = car.params;
     p.suspension.spring_rate *= kSpring;

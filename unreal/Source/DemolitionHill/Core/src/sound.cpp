@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstring>
 
+#include "dh/port/mods.hpp"
+
 namespace dh::port {
 
 namespace {
@@ -161,7 +163,13 @@ struct Choice {
     GasSpec (*near)();
 };
 std::vector<Choice> engines_for(BodyStyle style) {
-    switch (style) {
+    if (const ModCar* mod = mod_car(static_cast<int>(style)); mod != nullptr && mod->engine >= 0) {
+        // In the order of what a recipe can ask for (mods.cpp).
+        const Choice all[kModEngines] = {{kBuzzyFour, buzzy_four}, {kWornFour, worn_four}, {kStraightSix, straight_six}, {kHoledSix, holed_six},
+                                         {kStockV8, stock_v8}, {kGlasspackV8, glasspack_v8}, {kCammedV8, cammed_v8}, {kOpenHeaderV8, open_header_v8}};
+        return {all[mod->engine]};
+    }
+    switch (built_on(style)) {
         case BodyStyle::Hatch: return {{kBuzzyFour, buzzy_four}, {kWornFour, worn_four}};
         case BodyStyle::Muscle: return {{kOpenHeaderV8, open_header_v8}, {kCammedV8, cammed_v8}};
         case BodyStyle::Van: return {{kStraightSix, straight_six}, {kWornFour, worn_four}, {kStockV8, stock_v8}};
@@ -243,7 +251,7 @@ const std::vector<std::string>& SoundBank::names() {
 }
 
 Horn horn_of(BodyStyle style) {
-    switch (style) {
+    switch (built_on(style)) {
         case BodyStyle::Hatch: return Horn::Meep;
         case BodyStyle::Muscle:
         case BodyStyle::Wagon: return Horn::Deep;

@@ -6,6 +6,8 @@
 #include <tuple>
 #include <unordered_map>
 
+#include "dh/port/mods.hpp"
+
 namespace dh::port {
 namespace {
 
@@ -61,9 +63,15 @@ bool tears_off(const Vec3& point, const PieceSpec& spec, double damage) {
 
 std::vector<PieceSpec> pieces_of(BodyStyle style) {
     std::vector<PieceSpec> found;
+    const ModCar* const mod = mod_car(static_cast<int>(style));
     for (const PieceSpec& spec : kPieces) {
-        if (spec.style == static_cast<int>(style)) {
-            found.push_back(spec);
+        if (spec.style == static_cast<int>(built_on(style))) {
+            PieceSpec& it = found.emplace_back(spec);
+            if (mod != nullptr) {
+                const BodyFit& fit = mod->setup.fit;
+                it.hinge = fit.at(spec.hinge);
+                it.reach = fit.at(spec.hinge + spec.reach) - it.hinge;
+            }
         }
     }
     return found;
@@ -131,6 +139,14 @@ Pose Wreck::Piece::pose() const {
 }
 
 Wreck::Wreck(const CarSetup& car, BodyStyle style, std::uint32_t seed) : fragility_(car.fragility) {
+    if (car.fit.stretched) {
+        damage::DamageParams size;
+        size.half_length *= car.lower.size.z / kLowerBox.size.z;
+        size.half_width *= car.lower.size.x / kLowerBox.size.x;
+        size.wheel_x = car.params.track_width * 0.5;
+        size.wheel_z = car.params.wheelbase * 0.5;
+        model_ = damage::DamageModel(size);
+    }
     for (const PieceSpec& spec : car.indestructible ? std::vector<PieceSpec>() : pieces_of(style)) {
         Piece piece;
         piece.spec = spec;

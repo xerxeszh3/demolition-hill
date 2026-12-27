@@ -19,9 +19,26 @@ struct ColliderBox {
 constexpr ColliderBox kLowerBox{{0.0, 0.0, 0.0}, {2.0, 0.7, 5.4}};
 constexpr ColliderBox kCabinBox{{0.0, 0.65, 0.3}, {1.8, 0.6, 2.6}};
 
+// How a mod's car is stretched from the one of ours that it's made from. Along
+// the car the wheel arches stay round, wherever the axles are.
+struct BodyFit {
+    static constexpr int kKnots = 6;
+
+    bool stretched = false;
+    double wide = 1.0;
+    double high = 1.0;  // of what's above the belt line
+    double from[kKnots] = {-2.72, -1.92, -1.08, 1.08, 1.92, 2.72};  // m along ours
+    double to[kKnots] = {-2.72, -1.92, -1.08, 1.08, 1.92, 2.72};    // ... and along this one
+
+    Vec3 at(const Vec3& ours) const;  // where that point of our car is now
+};
+constexpr double kBeltLine = 0.33;  // m
+
 // What a body style weighs and what goes with that (game/scripts/vehicle/car_specs.gd).
 struct CarSetup {
     const char* name = "";
+    const char* body = "";      // whose parts it's put together from
+    BodyFit fit;
     double mass = 1900.0;       // kg
     Vec3 center_of_mass;        // from the body's origin, m
     ColliderBox lower = kLowerBox;
@@ -45,7 +62,11 @@ struct CarSetup {
 constexpr double kBodyFriction = 0.45;
 constexpr double kBodyBounce = 0.08;
 
-// Unknown styles get the sedan.
+// What's left inside the crushable metal, that the others hit as a solid thing.
+ColliderBox core_of(const CarSetup& car);
+ColliderBox core_cabin_of(const CarSetup& car);
+
+// Unknown styles get the sedan. Beyond ours are the mods' (dh/port/mods.hpp).
 CarSetup car_setup(BodyStyle style);
 
 // The same car on the Godot game's springs. Goes with Chassis::on_edges.
