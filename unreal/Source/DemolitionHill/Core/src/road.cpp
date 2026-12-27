@@ -37,13 +37,18 @@ const Road& Road::course(int which) {
     return road;
 }
 
-std::shared_ptr<const Road> Road::make(const std::vector<Corner>& corners, const Vec3& start, double width, double banking, int scenery) {
+std::shared_ptr<const Road> Road::make(const std::vector<Corner>& corners, const Vec3& start, double width, double banking, int scenery, std::vector<Placed> placed) {
     // A wide road that leans a lot takes longer to do so, or cars would take off where it ends.
     const double easy = kPi * std::sqrt(width * std::tan(banking * kPi / 180.0) * 0.25 / kCrest);
     std::shared_ptr<Road> it(new Road(corners, start, width * 0.5 - kWallRoom, std::max(easy, kEasyRamp)));
     it->scenery_ = scenery;
+    it->placed_ = std::move(placed);
     it->look_round(width);
     return it;
+}
+
+bool Road::clear(double x, double z, double radius) const {
+    return std::none_of(placed_.begin(), placed_.end(), [&](const Placed& it) { return std::hypot(it.at.x - x, it.at.z - z) < it.radius + radius; });
 }
 
 // Where there's room for what a fair has, on a road nobody has seen before.
@@ -72,6 +77,14 @@ void Road::look_round(double width) {
             stand_length_ = 0.0;
         }
     }
+    const double edge = pieces_.front().start.x + width * 0.5;
+    for (const Placed& each : placed_) {
+        const double across = std::max({edge - each.at.x, each.at.x - edge - kStandDepth, 0.0}), beside = std::max(std::abs(each.at.z - stand_at_) - stand_length_ * 0.5, 0.0);
+        if (std::hypot(across, beside) < each.radius) {
+            stand_length_ = 0.0;
+            break;
+        }
+    }
     struct Open {
         Vec3 at;
         double room;
@@ -84,13 +97,16 @@ void Road::look_round(double width) {
                 least = std::min(least, (each.x - x) * (each.x - x) + (each.z - z) * (each.z - z));
             }
             const double room = std::sqrt(least) - width * 0.5;
-            if (room >= kWheelRoom && coords({x, 0.0, z}).lateral < 0.0) {
+            if (room >= kWheelRoom && coords({x, 0.0, z}).lateral < 0.0 && clear(x, z, 19.0)) {
                 all.push_back({{x, 0.0, z}, room});
             }
         }
     }
     // The big wheel where they see it as they set off, or behind it all.
     wheel_ = {0.0, 0.0, -reach_ahead_ - width * 0.5 - 36.0};
+    while (!clear(wheel_.x, wheel_.z, 19.0)) {
+        wheel_.z -= 10.0;
+    }
     const Vec3 seen = point(60.0, -70.0);
     double nearest = 1e18;
     for (const Open& each : all) {
@@ -102,7 +118,7 @@ void Road::look_round(double width) {
     }
     double most = kYardRoom;
     for (const Open& each : all) {
-        if (each.room > most && std::hypot(each.at.x - wheel_.x, each.at.z - wheel_.z) > 62.0) {
+        if (each.room > most && clear(each.at.x, each.at.z, 36.0) && std::hypot(each.at.x - wheel_.x, each.at.z - wheel_.z) > 62.0) {
             most = each.room;
             yard_ = each.at;
             has_yard_ = true;

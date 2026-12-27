@@ -19,7 +19,7 @@ namespace dh::port {
 
 // Whoever plays together needs the same one: raise it with every change to
 // the packets or to how the cars drive.
-constexpr const char* kNetVersion = "unreal-13";
+constexpr const char* kNetVersion = "unreal-14";
 constexpr std::uint16_t kNetPort = 27015;
 constexpr int kMostPlayers = 16;
 constexpr int kMostCars = 16;
@@ -99,7 +99,9 @@ struct RoundConfig {
     bool operator==(const RoundConfig&) const = default;
 };
 Bytes encode_round(const RoundConfig& round);
-bool decode_round(Reader& in, RoundConfig& round);
+// What stands beside a drawn track is too much for one message: it goes ahead
+// of any plan that has it, and that only says how much, and a sum of it.
+bool decode_round(Reader& in, RoundConfig& round, const std::vector<OwnTrack::Prop>& props = {});
 
 // A game somebody's hosting nearby.
 struct Found {
@@ -162,13 +164,16 @@ private:
         double since = 0.0;
         bool in_round = false;
         bool ready = false;
+        std::vector<OwnTrack::Prop> props;  // the last it was told about
     };
+    // With what stands beside its track, if that's news.
+    void send_plan(Peer& peer, const Bytes& message, const Plan& plan);
+    void tell_roster();
     void hello(const Packet& packet, Reader& in, double now);
     void welcome(Address at, std::uint64_t token);
     void goodbye(const Peer& peer, const std::string& why);
     void hear(Peer& peer, const Bytes& message);
     void drop(std::size_t index);
-    void tell_everyone(const Bytes& message);
     Bytes roster() const;
     std::string unique(const std::string& name, int id) const;
     void send(Address to, const Bytes& data) { out_.push_back({to, data}); }
@@ -235,6 +240,7 @@ private:
     int id_ = -1;
     std::vector<Player> players_;
     Plan plan_;
+    std::vector<OwnTrack::Prop> props_;
     bool playing_ = false;
     std::optional<RoundConfig> start_;
     bool ended_ = false;

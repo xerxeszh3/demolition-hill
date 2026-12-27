@@ -176,6 +176,15 @@ FDHMenuPage ADHGameMode::BoardPage()
 	Page.Rows.Add(Number(TEXT("Width"), TEXT("Wide ones have room to pass. Narrow ones have tighter bends."), "width", &OwnTrack::width, [](int32 Value) { return FString::Printf(TEXT("%d m"), Value); }));
 	Page.Rows.Add(Number(TEXT("Banking"), TEXT("How far the bends lean, on clay. On asphalt and snow it's as much less as on the other tracks. Tight ones lean the most."), "banking", &OwnTrack::banking, [](int32 Value) { return Value == 0 ? FString(TEXT("Flat")) : FString::Printf(TEXT("%d degrees"), Value); }));
 	Page.Rows.Add(Number(TEXT("Landscape"), TEXT("What it lies in."), "scenery", &OwnTrack::scenery, [](int32 Value) { return FString(Landscape(Value)); }));
+	FDHMenuRow Tool;
+	Tool.Name = TEXT("Put down");
+	Tool.Note = TEXT("What a click on the map does: the road's corners, or scenery beside it, from tyres and hay to barns. Nobody can crash into that, so it has to stand clear of the walls. On the map T and N change it too.");
+	Tool.Value = [On] { return FDHDrawing::ToolName(On->Tool); };
+	Tool.Step = [On](int32 By) {
+		const int32 All = int32(dh::port::PropIs::Count) + 1;
+		On->Choose((On->Tool + 1 + By + All) % All - 1);
+	};
+	Page.Rows.Add(Tool);
 	Page.Rows.Add(Does(TEXT("Test drive"), TEXT("Round it, with some others, for as long as you like. On the ground and in the weather that the main menu has."), [this] { TryTrack(); }));
 	Page.Rows.Add(Does(TEXT("Save"), TEXT("To its own file. Then it's there to race, as a circuit."), [this] { SaveTrack(); }));
 	Page.Rows.Add(Does(TEXT("Undo"), TEXT("The last thing you changed, and the one before. Ctrl+Z does it too."), [this] { Board->Undo(false); }));

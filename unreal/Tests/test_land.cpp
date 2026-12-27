@@ -14,6 +14,7 @@
 
 #include "dh/port/land.hpp"
 #include "dh/port/own_track.hpp"
+#include "dh/port/road.hpp"
 
 using namespace dh::port;
 
@@ -25,6 +26,31 @@ void check(bool ok, const std::string& what) {
     if (!ok && ++failures <= 25) {
         std::printf("FAIL %s\n", what.c_str());
     }
+}
+
+// With one of everything, right by the wall and further off, inside and out.
+OvalTrack dressed(int which) {
+    TrackDrawing it(OwnTrack::examples()[static_cast<std::size_t>(which)]);
+    const std::vector<MapPoint> line = it.look().line;
+    const double wall = it.track().width * 0.5 + 0.7;
+    for (int what = 0; what < static_cast<int>(PropIs::Count); ++what) {
+        for (int k = 0; k < 4; ++k) {
+            for (std::size_t i = static_cast<std::size_t>(what * 7 + k * 60); i + 1 < line.size(); i += 5) {
+                const MapPoint a = line[i], b = line[i + 1];
+                const double long_ = std::hypot(b.x - a.x, b.z - a.z), away = (wall + props()[static_cast<std::size_t>(what)].room + (k < 2 ? 0.8 : 9.0)) * (k % 2 ? 1.0 : -1.0);
+                if (long_ < 0.1) {
+                    continue;
+                }
+                const int at = it.add_prop(what, a.x - (b.z - a.z) / long_ * away, a.z + (b.x - a.x) / long_ * away);
+                if (it.look().good()) {
+                    break;
+                }
+                it.remove_prop(at);
+            }
+        }
+    }
+    check(it.track().props.size() > 45, "there's hardly room for anything");
+    return OvalTrack::own(it.track(), dh::vehicle::Paving::Clay);
 }
 
 struct Layout {
@@ -54,6 +80,9 @@ std::vector<Layout> layouts() {
     return {{"horseshoe", OvalTrack::own(OwnTrack::examples()[0]), farmland},
             {"rattlesnake", OvalTrack::own(OwnTrack::examples()[1]), desert},
             {"timberline", OvalTrack::own(OwnTrack::examples()[2]), mountains},
+            {"horseshoe, dressed", dressed(0), farmland},
+            {"rattlesnake, dressed", dressed(1), desert},
+            {"timberline, dressed", dressed(2), mountains},
             {"small in farmland", drawn(0, false), farmland},
             {"small in the desert", drawn(1, false), desert},
             {"small in the mountains", drawn(2, false), mountains},
@@ -109,6 +138,7 @@ void test(const Layout& layout) {
     }
     std::vector<int> count(static_cast<std::size_t>(Thing::Count), 0);
     double nearest = 1e9;
+    int by_hand = 0;
     for (const Item& it : land.items()) {
         ++count[static_cast<std::size_t>(it.what)];
         const std::string what = name + ": thing " + std::to_string(static_cast<int>(it.what)) + " at " + std::to_string(it.at.x) + ", " + std::to_string(it.at.z);
@@ -119,6 +149,17 @@ void test(const Layout& layout) {
         }
         off -= layout.track.track_width * 0.5 + layout.track.wall_thickness;
         const double room = off - reach(it);
+        if (it.by_hand) {
+            ++by_hand;
+            // It may be on the slope behind the wall, and a lamp hangs over the road.
+            check(room > (it.what == Thing::Wreck || it.what == Thing::Container ? 0.0 : it.what == Thing::StreetLamp ? -1.0 : 0.05), what + " by hand is over the wall by " + std::to_string(room));
+            check(it.at.y >= 0.0 && it.at.y < 6.0 && it.at.y < layout.track.point_at(layout.track.coords(it.at).along, layout.track.track_width * 0.5).y + 1.2, what + " by hand hangs in the air");
+            check(it.kind >= 0 && it.kind < 6 && it.shade >= 0.0 && it.shade <= 1.0, what + " by hand looks wrong");
+            continue;
+        }
+        if (layout.track.made && it.what != Thing::Pole && it.what != Thing::Bale) {
+            check(layout.track.made->clear(it.at.x, it.at.z, 0.9 * std::min(reach(it), 3.0)), what + " doesn't make way");
+        }
         nearest = std::min(nearest, room);
         check(room > 0.5, what + " is on the track");
         check(land.room(it.at.x, it.at.z) > 0.9 * reach(it), what + " is in the fair's way");
@@ -141,7 +182,7 @@ void test(const Layout& layout) {
             std::printf(" %zu:%d", i, count[i]);
         }
     }
-    std::printf("\n");
+    std::printf(" and %d by hand\n", by_hand);
     for (const Thing what : layout.has) {
         check(count[static_cast<std::size_t>(what)] > 0, name + ": lacks thing " + std::to_string(static_cast<int>(what)));
     }

@@ -30,6 +30,10 @@
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
 
+#include "dh/port/land.hpp"
+#include "dh/port/own_track.hpp"
+#include "dh/port/road.hpp"
+
 #include "DHArcade.h"
 #include "DHBodywork.h"
 #include "DHCar.h"
@@ -692,6 +696,10 @@ void ADHGameMode::Tick(float DeltaSeconds)
 		{
 			RunLandTest();
 		}
+		else if (FParse::Param(FCommandLine::Get(), TEXT("things")))
+		{
+			RunThingsTest();
+		}
 		else if (FParse::Param(FCommandLine::Get(), TEXT("crowd")))
 		{
 			RunCrowdTest();
@@ -814,6 +822,42 @@ void ADHGameMode::RunLandTest()
 	{
 		bAimed = false;
 		TakePicture(*FString::Printf(TEXT("%d.png"), Pictures++));
+	}
+}
+
+/** Everything that somebody has put beside their track, one by one. */
+void ADHGameMode::RunThingsTest()
+{
+	constexpr double Each = 1.2;  // s
+	const dh::port::OvalTrack& Oval = Fair->Shape();
+	const int32 Count = Oval.made ? int32(Oval.made->placed().size()) : 0;
+	if (Pictures >= Count)
+	{
+		if (Elapsed > AimedAt + Each)
+		{
+			Finish(FString::Printf(TEXT("%d things put there\n"), Count));
+		}
+		return;
+	}
+	const dh::port::Road::Placed& Now = Oval.made->placed()[Pictures];
+	if (!bAimed)
+	{
+		bAimed = true;
+		AimedAt = Elapsed;
+		const double Size = dh::port::props()[size_t(Now.what)].radius(), Angle = Now.yaw + 0.6, Away = Size * 2.6 + 4.0;
+		dh::port::Vec3 At = Now.at;
+		At.y = dh::port::Land::foot(Oval, At.x, At.z);
+		const FVector Mid = DHConvert::Position(At + dh::port::Vec3{0.0, 0.5 + Size * 0.6, 0.0});
+		const FVector From = DHConvert::Position(At + dh::port::Vec3{-std::sin(Angle) * Away, 1.6 + Size * 0.8, -std::cos(Angle) * Away});
+		ACameraActor* Camera = GetWorld()->SpawnActor<ACameraActor>(From, (Mid - From).Rotation());
+		Camera->GetCameraComponent()->SetFieldOfView(70.0f);
+		GetWorld()->GetFirstPlayerController()->SetViewTarget(Camera);
+	}
+	if (Elapsed > AimedAt + Each)
+	{
+		bAimed = false;
+		TakePicture(*FString::Printf(TEXT("%02d-%s.png"), Pictures, UTF8_TO_TCHAR(dh::port::props()[size_t(Now.what)].key)));
+		++Pictures;
 	}
 }
 

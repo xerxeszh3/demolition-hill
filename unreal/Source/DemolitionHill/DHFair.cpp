@@ -16,6 +16,7 @@
 #include "dh/port/land.hpp"
 #include "dh/port/road.hpp"
 
+#include "DHBody.h"
 #include "DHConvert.h"
 #include "DHSettings.h"
 #include "DHSound.h"
@@ -81,6 +82,8 @@ namespace
 		const Vec3 Side = Along.cross(FMath::Abs(Along.y) > 0.95 ? Right : Up).normalized();
 		return {(From + To) * 0.5, Side, Along, Side.cross(Along)};
 	}
+
+	constexpr int32 MostLitBooths = 6;  // of those put there by hand; the rest have their bulbs
 
 	double SeatHeight(int32 Tier) { return 0.8 + Tier * 0.6; }
 
@@ -228,8 +231,16 @@ void ADHFair::BuildTowers()
 	for (int32 i = 0; i < Count; ++i)
 	{
 		const dh::port::OvalTrack::Loop& Loop = Loops[i / Each];
-		const double Along = !Oval.arena ? Loop.from + (Loop.to - Loop.from) * (i % Each + 0.5) / Each
+		double Along = !Oval.arena ? Loop.from + (Loop.to - Loop.from) * (i % Each + 0.5) / Each
 			: (i / 3) * Oval.lap_length() * 0.5 + Oval.straight_length + Oval.turn_length() * ArenaTowers[i % 3];
+		for (const double Aside : {0.0, 6.0, -6.0, 12.0, -12.0, 18.0, -18.0})
+		{
+			if (Free(Oval.point_at(Along + Aside, Outside * Loop.side), 0.8))
+			{
+				Along += Aside;
+				break;
+			}
+		}
 		const Vec3 Base = Oval.point_at(Along, Outside * Loop.side);
 		const Pose Tower = Facing(Base, Oval.point_at(Along) - Base);
 		const FLinearColor Mast(0.3f, 0.3f, 0.32f);
@@ -475,11 +486,47 @@ FVector ADHFair::BeforeStand(double Along, double Away, double High) const
 
 // --- Food booths ----------------------------------------------------------------
 
+bool ADHFair::Free(const Vec3& At, double Radius) const
+{
+	return !Oval.made || Oval.made->clear(At.x, At.z, Radius);
+}
+
+TArray<Pose> ADHFair::ByHand(dh::port::PropIs What, bool bLean) const
+{
+	TArray<Pose> All;
+	if (!Oval.made)
+	{
+		return All;
+	}
+	for (const dh::port::Road::Placed& Each : Oval.made->placed())
+	{
+		if (Each.what != int(What))
+		{
+			continue;
+		}
+		const auto Foot = [&](double X, double Z) { return dh::port::Land::foot(Oval, Each.at.x + X, Each.at.z + Z); };
+		Pose At = In({{Each.at.x, Foot(0.0, 0.0), Each.at.z}}, {}, Up, Each.yaw);
+		if (bLean)
+		{
+			const Vec3 Upward = Vec3{(Foot(-1.0, 0.0) - Foot(1.0, 0.0)) * 0.5, 1.0, (Foot(0.0, -1.0) - Foot(0.0, 1.0)) * 0.5}.normalized();
+			const Vec3 Side = Upward.cross(At.back).normalized();
+			At = {At.origin, Side, Upward, Side.cross(Upward)};
+		}
+		All.Add(At);
+	}
+	return All;
+}
+
 void ADHFair::BuildBooths()
 {
+	int32 Mine = 0;
+	for (const Pose& Booth : ByHand(dh::port::PropIs::Booth))
+	{
+		BuildBooth(Booth, FLinearColor::MakeFromHSV8(uint8(Mine * 79 % 256), 205, 225), Mine < MostLitBooths);
+		++Mine;
+	}
 	// Around the outside of the last turn.
 	constexpr int32 Count = 5;
-	constexpr int32 Stripes = 9;
 	const FLinearColor Signs[Count] = {{1.0f, 0.1f, 0.05f}, {1.0f, 0.65f, 0.05f}, {0.1f, 0.55f, 1.0f}, {0.8f, 0.12f, 1.0f}, {0.15f, 1.0f, 0.15f}};
 	// To the left, so that it's the outside of the lap too: past a bend to the right there may be more of the road.
 	const std::vector<dh::port::OvalTrack::Turn> Turns = Oval.turns();
@@ -491,7 +538,22 @@ void ADHFair::BuildBooths()
 	{
 		const double Along = TurnStart + Around * (i + 0.5) / Count;
 		const Vec3 At = Oval.point_at(Along, Oval.track_width * 0.5 + (Oval.arena ? 14.0 : 9.0));  // behind the arena's light towers
-		const Pose Booth = Facing(At, Oval.point_at(Along) - At);
+		if (Free(At, 2.8))
+		{
+			BuildBooth(Facing(At, Oval.point_at(Along) - At), Signs[i], true);
+		}
+	}
+}
+
+void ADHFair::BuildBooth(const Pose& Booth, const FLinearColor& Sign, bool bLight)
+{
+	constexpr int32 Stripes = 9;
+	{
+		// On the slope behind the wall it stands on blocks.
+		if (Booth.origin.y > 0.05)
+		{
+			Boxes.Add(Place(In(Booth, {0.0, -0.75, 0.0}), {3.9, 1.5, 2.9}), FLinearColor(0.12f, 0.09f, 0.06f), 0.9f);
+		}
 		Planks.Add(Place(In(Booth, {0.0, 1.3, 0.0}), {4.0, 2.6, 3.0}), FLinearColor::White);
 		Boxes.Add(Place(In(Booth, {0.0, 1.65, -1.5}), {3.2, 1.0, 0.04}), FLinearColor(1.0f, 0.62f, 0.3f), 0.5f, 0.0f, bLit ? 1.6f : 0.05f);
 		Boxes.Add(Place(In(Booth, {0.0, 1.1, -1.7}), {3.5, 0.07, 0.5}), FLinearColor(0.2f, 0.12f, 0.06f), 0.6f);
@@ -499,14 +561,14 @@ void ADHFair::BuildBooths()
 		for (int32 Stripe = 0; Stripe < Stripes; ++Stripe)
 		{
 			const Pose Cloth = In(Booth, {(Stripe + 0.5) * Width - 2.2, 2.5, -2.0}, Right, FMath::DegreesToRadians(-15.0));
-			Boxes.Add(Place(Cloth, {Width, 0.05, 1.6}), Stripe % 2 == 0 ? Signs[i] * 0.6f : FLinearColor(0.7f, 0.67f, 0.6f), 0.9f);
+			Boxes.Add(Place(Cloth, {Width, 0.05, 1.6}), Stripe % 2 == 0 ? Sign * 0.6f : FLinearColor(0.7f, 0.67f, 0.6f), 0.9f);
 		}
 		if (bSnowy)
 		{
 			Boxes.Add(Place(In(Booth, {0.0, 2.7, 0.0}), {4.0, 0.22, 3.0}), FLinearColor(0.85f, 0.87f, 0.9f), 0.8f);
 		}
 		// A row of bulbs round a painted board, rather than one glowing slab.
-		Boxes.Add(Place(In(Booth, {0.0, 3.2, -1.4}), {3.0, 0.6, 0.1}), Signs[i] * 0.5f, 0.5f, 0.0f, bLit ? 0.5f : 0.0f);
+		Boxes.Add(Place(In(Booth, {0.0, 3.2, -1.4}), {3.0, 0.6, 0.1}), Sign * 0.5f, 0.5f, 0.0f, bLit ? 0.5f : 0.0f);
 		for (int32 Bulb = 0; Bulb < 14; ++Bulb)
 		{
 			for (const double Row : {2.86, 3.54})
@@ -514,7 +576,10 @@ void ADHFair::BuildBooths()
 				Bulbs.Add(Place(In(Booth, {-1.56 + Bulb * 0.24, Row, -1.47}), {0.08, 0.08, 0.08}), FLinearColor(1.0f, 0.75f, 0.4f), 0.3f, 0.0f, bLit ? 14.0f : 0.3f);
 			}
 		}
-		AddSpot(Booth.to_world({0.0, 2.35, -1.6}), Booth.to_world({0.0, 0.0, -3.0}), FMath::Lerp(Signs[i], FLinearColor(1.0f, 0.8f, 0.6f), 0.6f), 25.0f, 10.0f, 78.0f, false);
+		if (bLight)
+		{
+			AddSpot(Booth.to_world({0.0, 2.35, -1.6}), Booth.to_world({0.0, 0.0, -3.0}), FMath::Lerp(Sign, FLinearColor(1.0f, 0.8f, 0.6f), 0.6f), 25.0f, 10.0f, 78.0f, false);
+		}
 	}
 }
 
@@ -607,6 +672,22 @@ void ADHFair::BuildParking()
 	TArray<FTransform> Wheels;
 	FRandomStream Dice(2024);
 	const double Out = dh::port::Land::parking(Oval);
+	const auto Park = [&](const Pose& Car) {
+		const int32 Style = Dice.RandRange(0, UE_ARRAY_COUNT(Styles) - 1);
+		const FTransform At = DHConvert::Transform(Car);
+		Bodies[Style][Dice.RandRange(0, PaintCount - 1)].Add(FTransform(At.GetRotation() * MeshTurn, At.GetLocation()));
+		const dh::port::Chassis Chassis(dh::port::car_setup(Styles[Style]).params);
+		for (int32 k = 0; k < dh::vehicle::kWheelCount; ++k)
+		{
+			Vec3 Hub = Chassis.mount(k);
+			Hub.y = TyreRadius - BodyHeight;
+			Wheels.Add(FTransform(At.GetRotation() * MeshTurn, DHConvert::Position(Car.to_world(Hub))));
+		}
+	};
+	for (const Pose& Mine : ByHand(dh::port::PropIs::Car, true))
+	{
+		Park(In(Mine, {0.0, BodyHeight, 0.0}));
+	}
 	for (int32 Row = 0; Row < 4; ++Row)
 	{
 		for (int32 i = 0; i < 22; ++i)
@@ -618,21 +699,20 @@ void ADHFair::BuildParking()
 			// Rows along the front straight, outside the fence, facing in and out by turns.
 			const double Yaw = (Row % 2 == 0 ? UE_DOUBLE_HALF_PI : -UE_DOUBLE_HALF_PI) + Dice.FRandRange(-0.08f, 0.08f);
 			const Pose Car = In({{Out + Row * 7.0, BodyHeight, -44.0 + i * 3.2 + Dice.FRandRange(-0.3f, 0.3f)}}, {}, Up, Yaw);
-			const int32 Style = Dice.RandRange(0, UE_ARRAY_COUNT(Styles) - 1);
-			const FTransform At = DHConvert::Transform(Car);
-			Bodies[Style][Dice.RandRange(0, PaintCount - 1)].Add(FTransform(At.GetRotation() * MeshTurn, At.GetLocation()));
-			const dh::port::Chassis Chassis(dh::port::car_setup(Styles[Style]).params);
-			for (int32 k = 0; k < dh::vehicle::kWheelCount; ++k)
+			if (Free(Car.origin, 2.4))
 			{
-				Vec3 Hub = Chassis.mount(k);
-				Hub.y = TyreRadius - BodyHeight;
-				Wheels.Add(FTransform(At.GetRotation() * MeshTurn, DHConvert::Position(Car.to_world(Hub))));
+				Park(Car);
 			}
 		}
 	}
-	const auto Copies = [this](const TCHAR* Name, const TArray<FTransform>& Places) {
+	const auto Copies = [this](const FString& Name, const TArray<FTransform>& Places, bool bNeeded) -> UInstancedStaticMeshComponent* {
+		UStaticMesh* Its = DHBody::Mesh(Name, bNeeded);
+		if (!Its)
+		{
+			return nullptr;
+		}
 		UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(this);
-		Component->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Art/Cars/%s.%s"), Name, Name)));
+		Component->SetStaticMesh(Its);
 		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Component->SetMobility(EComponentMobility::Static);
 		Component->SetupAttachment(RootComponent);
@@ -640,7 +720,11 @@ void ADHFair::BuildParking()
 		Component->AddInstances(Places, false);
 		return Component;
 	};
-	Copies(TEXT("Wheel"), Wheels);
+	Copies(TEXT("Wheel"), Wheels, true);
+	// What can come off a car is a mesh of its own, all of them in the body's space. A Deck does without most of them.
+	const TCHAR* const Pieces[] = {TEXT(""), TEXT("_HoodPanel"), TEXT("_WingFL"), TEXT("_WingFR"), TEXT("_WingRL"), TEXT("_WingRR"), TEXT("_TrunkPanel"),
+		TEXT("_FrontBumper"), TEXT("_RearBumper"), TEXT("_MirrorL"), TEXT("_Glass"), TEXT("_TrunkPanel_Glass"), TEXT("_Inside")};
+	const int32 PieceCount = UDHUserSettings::OnDeck() ? 7 : UE_ARRAY_COUNT(Pieces);
 	for (int32 Paint = 0; Paint < PaintCount; ++Paint)
 	{
 		UMaterialInstanceDynamic* Coat = UMaterialInstanceDynamic::Create(Art(TEXT("M_CarPaint")), this);
@@ -651,15 +735,27 @@ void ADHFair::BuildParking()
 			{
 				continue;
 			}
-			UInstancedStaticMeshComponent* Cars = Copies(UTF8_TO_TCHAR(dh::port::car_setup(Styles[Style]).name), Bodies[Style][Paint]);
-			// All one colour: these belong to people who look after them.
-			const TArray<FName> Slots = Cars->GetMaterialSlotNames();
-			for (int32 Slot = 0; Slot < Slots.Num(); ++Slot)
+			for (int32 Piece = 0; Piece < PieceCount; ++Piece)
 			{
-				const FString Name = Slots[Slot].ToString();
-				if (Name.StartsWith(TEXT("Paint")) || Name.StartsWith(TEXT("Primer")) || Name.StartsWith(TEXT("Rust")))
+				UInstancedStaticMeshComponent* Cars = Copies(UTF8_TO_TCHAR(dh::port::car_setup(Styles[Style]).name) + FString(Pieces[Piece]), Bodies[Style][Paint], Piece == 0);
+				if (!Cars)
 				{
-					Cars->SetMaterial(Slot, Coat);
+					continue;
+				}
+				if (FString(Pieces[Piece]).EndsWith(TEXT("_Glass")))
+				{
+					Cars->SetCastShadow(false);
+					Cars->SetVisibleInRayTracing(false);
+				}
+				// All one colour: these belong to people who look after them.
+				const TArray<FName> Slots = Cars->GetMaterialSlotNames();
+				for (int32 Slot = 0; Slot < Slots.Num(); ++Slot)
+				{
+					const FString Name = Slots[Slot].ToString();
+					if (Name.StartsWith(TEXT("Paint")) || Name.StartsWith(TEXT("Primer")) || Name.StartsWith(TEXT("Rust")))
+					{
+						Cars->SetMaterial(Slot, Coat);
+					}
 				}
 			}
 		}
@@ -680,8 +776,16 @@ void ADHFair::BuildTyresAndBales()
 		const int32 Count = FMath::FloorToInt(Line.length() / 5.0);
 		for (int32 i = 0; i < Count; ++i)
 		{
-			Stacks.Add(Line.at(Line.length() * i / Count).origin);
+			const Vec3 At = Line.at(Line.length() * i / Count).origin;
+			if (Free(At, 0.6))
+			{
+				Stacks.Add(At);
+			}
 		}
+	}
+	for (const Pose& Mine : ByHand(dh::port::PropIs::Tyres))
+	{
+		Stacks.Add(Mine.origin);
 	}
 	for (const Vec3& Base : Stacks)
 	{
@@ -706,6 +810,11 @@ void ADHFair::BuildTyresAndBales()
 	Pile->RegisterComponent();
 	Pile->AddInstances(Tyres, false);
 
+	const auto Straw = [&Dice] { return FLinearColor(0.42f, 0.29f, 0.11f) * Dice.FRandRange(0.7f, 1.15f); };
+	for (const Pose& Mine : ByHand(dh::port::PropIs::Hay, true))
+	{
+		Boxes.Add(Place(In(Mine, {0.0, 0.24, 0.0}), {1.05, 0.48, 0.5}), Straw(), 1.0f);
+	}
 	// Hay bales behind the wall on the inside of every turn, some stacked.
 	for (const dh::port::OvalTrack::Turn& Turn : Oval.turns())
 	{
@@ -717,7 +826,10 @@ void ADHFair::BuildTyresAndBales()
 				continue;
 			}
 			const Pose At = Oval.pose_at(Start + Along, (Inside - 0.9) * Turn.side);
-			const auto Straw = [&Dice] { return FLinearColor(0.42f, 0.29f, 0.11f) * Dice.FRandRange(0.7f, 1.15f); };
+			if (!Free(At.origin, 0.6))
+			{
+				continue;
+			}
 			Boxes.Add(Place(In(At, {0.0, 0.24, 0.0}, Up, Dice.FRandRange(-0.12f, 0.12f)), {0.5, 0.48, 1.05}), Straw(), 1.0f);
 			if (Dice.FRand() < 0.3f)
 			{

@@ -83,7 +83,7 @@ namespace
 		TEXT("#Arcade races"),
 		TEXT("The idea, the items, their rules and the recipes for their noises follow the arcade mode of Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
 		TEXT("#Track editor"),
-		TEXT("The idea and the tracks' files follow the track editor of Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
+		TEXT("The idea, the scenery to put down and the tracks' files follow the track editor of Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
 		TEXT("#Joining by code"),
 		TEXT("Follows Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill. It runs on iroh by n0, inc. (MIT or Apache 2.0) and its public servers - iroh.computer"),
 		TEXT("#Engines"),
@@ -429,7 +429,7 @@ FDHMenuPage ADHGameMode::LobbyPage()
 		Page.Text.Add(FString::Printf(TEXT("%s on %s, %s, %s, %d bots"), Plan.hill ? TEXT("King of the hill") : Plan.derby ? TEXT("Demo derby") : *FString::Printf(TEXT("%s over %d %s"), *((Plan.arcade ? FString(TEXT("Arcade race, ")) : FString()) + (!Drawn.IsEmpty() ? *Drawn : Plan.county ? TEXT("County loop") : Plan.eight ? TEXT("Figure 8") : Plan.road ? TEXT("Road course") : Plan.arcade ? TEXT("Oval") : TEXT("Race"))), Plan.laps, Plan.laps == 1 ? TEXT("lap") : TEXT("laps")), Pavings[Plan.paving], *FString(FDHChoices::TimeName(Plan.time)).ToLower(), *FString(FDHChoices::WeatherName(Plan.weather, Plan.paving)).ToLower(), Plan.bots));
 	}
 	AddCarRows(Page);
-	if (Guest && Guest->plan().own.any() && !DHTracks::All().ContainsByPredicate([Guest](const DHTracks::FEntry& Each) { return Each.Track == Guest->plan().own; }))
+	if (Guest && Guest->plan().own.any() && !DHTracks::All().ContainsByPredicate([Guest](const DHTracks::FEntry& Each) { return Each.Track.same(Guest->plan().own); }))
 	{
 		Page.Rows.Add(Action(TEXT("Keep the track"), TEXT("Somebody drew this one. Keeps it with yours, to race on or to change."), [this] {
 			if (const dh::port::GuestSession* Still = Net().Visiting())

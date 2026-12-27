@@ -28,6 +28,7 @@ struct Item {
     Vec3 size;
     int kind = 0;  // which model, paint or sort of building
     double shade = 0.5;  // 0..1, for what would otherwise all look the same
+    bool by_hand = false;  // put there by whoever drew the track
 };
 
 // The colour of the ground, linear, and how much of it is bare earth or
@@ -69,6 +70,9 @@ public:
     static constexpr double kParkingFrom = -47.0, kParkingTo = 27.0;  // z
     static double parking(const OvalTrack& track);
     double parking() const { return parking(track_); }
+    // How high the ground is beside a road that somebody has drawn: a bank
+    // slopes down behind its wall. All that was put there is on level ground.
+    static double foot(const OvalTrack& track, double x, double z);
 
     // m from there to the nearest thing of the fair's, the track included.
     double room(double x, double z) const;
@@ -93,6 +97,7 @@ private:
     void yard(double x, double z, double radius) { yards_.push_back({x, z, radius}); }
     template <typename F>
     void scatter(double spacing, double from, double to, std::uint32_t seed, F&& each);
+    void by_hand();
     void poles();
     void farmland();
     void desert();

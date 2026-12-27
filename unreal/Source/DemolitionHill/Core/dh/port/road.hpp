@@ -25,8 +25,15 @@ public:
     struct Corner {
         double x, z, radius;
     };
+    // Put beside it by hand (OwnTrack::Prop): whatever else goes there makes way.
+    struct Placed {
+        int what;  // PropIs
+        Vec3 at;   // on level ground
+        double yaw;
+        double radius;
+    };
     static const Road& course(int which = kCourse);
-    static std::shared_ptr<const Road> make(const std::vector<Corner>& corners, const Vec3& start, double width, double banking, int scenery);
+    static std::shared_ptr<const Road> make(const std::vector<Corner>& corners, const Vec3& start, double width, double banking, int scenery, std::vector<Placed> placed = {});
 
     double lap() const { return lap_; }
     Vec3 point(double along, double lateral) const;  // on level ground
@@ -56,6 +63,9 @@ public:
     // The middle of the widest open ground inside, if it's wide enough for a farm.
     bool has_yard() const { return has_yard_; }
     const Vec3& yard() const { return yard_; }
+    const std::vector<Placed>& placed() const { return placed_; }
+    // Nothing of that stands within `radius` metres.
+    bool clear(double x, double z, double radius) const;
 
 private:
     struct Piece {
@@ -83,6 +93,7 @@ private:
     int scenery_ = 0;
     Vec3 wheel_, yard_;
     bool has_yard_ = false;
+    std::vector<Placed> placed_;
     void look_round(double width);
 };
 

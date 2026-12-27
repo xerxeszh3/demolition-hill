@@ -30,21 +30,49 @@ struct OwnTrack {
     static constexpr int kMostBanking = 10;  // degrees, on clay
     static constexpr int kSceneries = 3;     // farmland, desert, mountains
 
+    // Something put beside the road by hand. Only to look at: it has to stand
+    // clear of the walls, and cars never get there.
+    struct Prop {
+        int what = 0;  // in props()
+        int x = 0, z = 0;
+        int turn = 0;  // degrees, clockwise on the map; 0 looks up it
+        bool operator==(const Prop&) const = default;
+    };
+    static constexpr int kMostProps = 400;
+    static constexpr int kPropReach = 290;
+
     std::string name;
     int width = 18;
     int banking = 5;
     int scenery = 0;  // Scenery
     int start = 0;    // the straight after this corner has the line, from 1; 0 leaves it to the longest
     std::vector<Corner> corners;
+    std::vector<Prop> props;
 
     bool any() const { return !corners.empty(); }
     bool operator==(const OwnTrack&) const = default;
+    // The same track: a file has what's beside it in an order of its own.
+    bool same(const OwnTrack& other) const;
     // Everything within its limits, whatever was in the file.
     void tidy();
     static OwnTrack fresh(const std::string& name);
     // Some to begin with.
     static const std::vector<OwnTrack>& examples();
 };
+
+// What can be put beside it. The first five are those of the other game, by its
+// names (game/scripts/mods/track_catalog.gd there), and as far from the wall.
+struct PropKind {
+    const char* key;   // in files
+    const char* name;  // in the menu
+    double wide, deep;  // m, from above
+    bool round;
+    double room;  // m from its middle to the wall, at least
+    double radius() const;
+};
+enum class PropIs { Tyres, Hay, Booth, Tree, Car, Bush, Boulder, Lamp, Container, Wreck, Barn, House, Tower, Count };
+inline constexpr int kTheirProps = 5;
+const std::vector<PropKind>& props();
 
 struct MapPoint {
     double x = 0.0, z = 0.0;
@@ -57,6 +85,7 @@ struct TrackLook {
         std::vector<int> corners;  // which, from 0
         bool somewhere = false;    // at...
         MapPoint spot;
+        std::vector<int> things = {};  // which props, from 0
     };
     std::vector<double> radii;        // of each corner, as there's room for it
     std::vector<MapPoint> line;       // down the middle, all the way round
@@ -72,6 +101,22 @@ struct TrackLook {
     bool good() const { return troubles.empty(); }
 };
 TrackLook look_over(const OwnTrack& track);
+
+// Between the map and the world: turned until they set off along -z, like
+// everywhere else, and put in the middle.
+struct TrackLay {
+    double c = 1.0, s = 0.0;
+    MapPoint middle;
+    explicit TrackLay(const TrackLook& look);
+    MapPoint to_world(const MapPoint& p) const { return {p.x * c - p.z * s - middle.x, p.x * s + p.z * c - middle.z}; }
+    MapPoint to_map(const MapPoint& p) const { return {(p.x + middle.x) * c + (p.z + middle.z) * s, (p.z + middle.z) * c - (p.x + middle.x) * s}; }
+    double yaw(int turn) const;  // radians, about up
+};
+
+// m from there to the middle of the road, whichever stretch is nearest.
+double to_road(const TrackLook& look, const MapPoint& at, MapPoint* nearest = nullptr);
+// In whole metres, as near to there as there's room for it.
+OwnTrack::Prop whole_prop(const TrackLook& look, int width, int what, double x, double z, double turn);
 
 // The road that makes, or nothing if there's any trouble with it.
 std::shared_ptr<const Road> build_road(const OwnTrack& track);
@@ -99,6 +144,14 @@ public:
     // From the radius it has, not the one it once asked for, so that every press shows.
     void widen_bend(int corner, int by);
     void start_near(double x, double z);
+    // Beside the road, looking at it. Which it is, or -1 if there can't be any more.
+    int add_prop(int what, double x, double z);
+    int facing(double x, double z) const;  // degrees, as add_prop() has it
+    void move_prop(int prop, double x, double z);
+    void turn_prop(int prop, int by);  // on to the next whole step
+    bool remove_prop(int prop);
+    // The nearest that's there or within `reach` metres, or -1.
+    int prop_near(double x, double z, double reach) const;
     // What isn't a corner.
     void set(const std::string& name, int width, int banking, int scenery);
 

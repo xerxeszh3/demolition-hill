@@ -332,6 +332,10 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	if (FParse::Value(Line, TEXT("-drawn="), Choices.Drawn))
 	{
 		Choices.Game = int32(Choices.Arcade() ? EDHGame::Arcade : EDHGame::Race);
+		if (const DHTracks::FEntry* Own = DHTracks::Find(Choices.Drawn); !Own || !Own->Trouble.IsEmpty())
+		{
+			UE_LOG(LogDemolitionHill, Warning, TEXT("Can't race on %s: %s"), *Choices.Drawn, Own ? *Own->Trouble : *(TEXT("it isn't in ") + DHTracks::Folder()));
+		}
 		Choices.Clamp();
 		Choices.TakeUsualLaps();
 	}

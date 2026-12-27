@@ -141,15 +141,32 @@ in its bends and lies in farmland, a desert or the mountains. Red rings show whe
 | Test drive | F5 | X or Square |
 | Save | Ctrl+S | Start |
 
+T, or pressing the left stick in, goes over from the road to what stands beside it: tyres, hay bales, food booths, trees, parked cars, bushes, boulders,
+lamp posts, containers, wrecks, barns, houses and water towers, up to 400 of them.
+
+| Scenery | Mouse and keyboard | Gamepad |
+| --- | --- | --- |
+| The next sort of thing | N, or *Put down* in the menu | Press the right stick in |
+| Put one down | Click where there's none | A or Cross |
+| Move one | Drag it, with Ctrl in steps of 5 m | A or Cross to pick up and put down |
+| Turn it | Q and E, or Shift and the wheel | Shoulder buttons |
+| Take it away | Right click, or Delete | Y or Triangle |
+| Back to the road | T | Press the left stick in |
+
+A new one looks at the road by itself. Nobody can run into them, so they have to stand clear of the walls: one in red is too near. Trees and houses are the landscape's own:
+a cactus and a shack in the desert, a spruce and a cabin in the mountains. The thin outlines are what the fair puts there; it makes way for whatever you put down, and
+a stand with something in its place isn't built.
+
 It can all be done without a mouse too: Tab goes from corner to corner, the arrows move the cursor, Space picks up and puts down, and L puts the
 start line there. The test drive is on the ground and in the weather that the menu has, with some others; F5 brings you back to the drawing board.
 
 A saved track is one more *Circuit* for races and arcade races, by yourself or with others. The host's track goes over to everybody
-who joins, and *Keep the track* in the lobby puts it on their own list. Each track is a file of its own in `Saved/Tracks`, to give to somebody else. What
-isn't saved is kept as well if the game closes. There's nothing to put beside the track by hand yet: stands, lights and trees find their own places.
+who joins, and *Keep the track* in the lobby puts it on their own list, with all that's beside it. Each track is a file of its own in `Saved/Tracks`, to give to somebody else. What
+isn't saved is kept as well if the game closes.
 
 The idea, and the files, follow the track editor of Jim Smith's [Demolition Hill](https://github.com/benzmac16v/demolition-hill) (GPL-3.0-or-later). Tracks
-are meant to go from one game to the other; what only his knows, such as things put beside the road, stays in the file. `Core/src/own_track.cpp` makes a road of the corners and says
+are meant to go from one game to the other: tyres, hay, booths, trees and parked cars are his and stand in the same places, the landscape and the other eight sorts of things go into the
+file's comment, which his game leaves alone, and what only his knows stays in the file. `Core/src/own_track.cpp` makes a road of the corners and says
 what's wrong with them, `DHTrackMap.cpp` is the map, `DHTracks.cpp` the files.
 
 ## Horn and view
@@ -312,6 +329,8 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-arcade` | An arcade race, with crates and items |
 | `-circuit=0..3` | With `-arcade`: on the county loop (without it), the oval, the figure 8 or the road course |
 | `-drawn=NAME` | With `-race` or `-arcade`: on that track from the track editor, its name without spaces, such as `-drawn=LuckyHorseshoe` |
+| `-tracks=FOLDER` | In a test: the tracks are there |
+| `-things` | With `-drawn=`: looks at everything that was put beside that track, one by one |
 | `-items` | With `-arcade -test`: finds and uses one item after another and takes pictures; with `-closeup` from close by |
 | `-frail=N` | Every knock costs N times as much, for a quick derby |
 | `-rough=0..2` | How the others drive: politely, rough (without it) or mean |

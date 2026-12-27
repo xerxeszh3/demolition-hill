@@ -141,15 +141,18 @@ namespace
 		TEXT("press corner 0"), TEXT("drop -90 -90"), TEXT("is good 0"), TEXT("wait 0.3"), TEXT("shot 12-trouble"), TEXT("key F5"), TEXT("wait 0.3"), TEXT("is menu 1"), TEXT("is page DRAWING BOARD"), TEXT("shot 13-not-yet"), TEXT("ctrl Z"), TEXT("is good 1"),
 		// by keys: to the next corner, picked up, moved, put down; another moved and let go of with Escape
 		TEXT("key Tab"), TEXT("is picked 0"), TEXT("key SpaceBar"), TEXT("is holding 1"), TEXT("key Right"), TEXT("key Right"), TEXT("key Down"), TEXT("wait 0.3"), TEXT("shot 14-keys"), TEXT("key Enter"), TEXT("is holding 0"), TEXT("is corner0 190,195"), TEXT("key SpaceBar"), TEXT("key Right"), TEXT("key Escape"), TEXT("is holding 0"), TEXT("is corner0 190,195"), TEXT("is page DRAWING BOARD"), TEXT("is onmap 1"), TEXT("key Escape"), TEXT("is onmap 0"), TEXT("is page DRAWING BOARD"),
+		// what stands beside it: put down, moved, turned, taken away, on the road by mistake; one of each; and by keys
+		TEXT("press 230 0"), TEXT("drop 230 0"), TEXT("ctrl Z"), TEXT("is onmap 1"), TEXT("is things 0"), TEXT("is tool -1"), TEXT("key T"), TEXT("is tool 0"), TEXT("point 230 0"), TEXT("wait 0.3"), TEXT("shot 14-scenery"), TEXT("press 230 0"), TEXT("drop 230 0"), TEXT("is things 1"), TEXT("is thing0 230,0"), TEXT("is holding 0"), TEXT("press thing 0"), TEXT("drag 233 10"), TEXT("drag 235 21"), TEXT("is holding 1"), TEXT("drop 235 21"), TEXT("is holding 0"), TEXT("is thing0 235,21"), TEXT("is things 1"), TEXT("key N"), TEXT("is tool 1"), TEXT("key N"), TEXT("is tool 2"), TEXT("press 235 -40"), TEXT("drop 235 -40"), TEXT("is things 2"), TEXT("is good 1"), TEXT("point thing 1"), TEXT("key E"), TEXT("wait 0.3"), TEXT("shot 14-booth"), TEXT("right thing 0"), TEXT("is things 1"), TEXT("ctrl Z"), TEXT("is things 2"), TEXT("is thing0 235,21"), TEXT("press thing 1"), TEXT("drop 0 -120"), TEXT("is good 0"), TEXT("wait 0.3"), TEXT("shot 14-on-the-road"), TEXT("ctrl Z"), TEXT("is good 1"), TEXT("is thing1 235,-40"), TEXT("key N"), TEXT("is tool 3"), TEXT("press 230 -80"), TEXT("drop 230 -80"), TEXT("is things 3"), TEXT("key N"), TEXT("is tool 4"), TEXT("press 230 -120"), TEXT("drop 230 -120"), TEXT("is things 4"), TEXT("key N"), TEXT("is tool 5"), TEXT("press 200 -200"), TEXT("drop 200 -200"), TEXT("is things 5"), TEXT("key N"), TEXT("is tool 6"), TEXT("press 160 -200"), TEXT("drop 160 -200"), TEXT("is things 6"), TEXT("key N"), TEXT("is tool 7"), TEXT("press 120 -200"), TEXT("drop 120 -200"), TEXT("is things 7"), TEXT("key N"), TEXT("is tool 8"), TEXT("press 80 -200"), TEXT("drop 80 -200"), TEXT("is things 8"), TEXT("key N"), TEXT("is tool 9"), TEXT("press 40 -200"), TEXT("drop 40 -200"), TEXT("is things 9"), TEXT("key N"), TEXT("is tool 10"), TEXT("press 0 -200"), TEXT("drop 0 -200"), TEXT("is things 10"), TEXT("key N"), TEXT("is tool 11"), TEXT("press -40 -200"), TEXT("drop -40 -200"), TEXT("is things 11"), TEXT("key N"), TEXT("is tool 12"), TEXT("press -80 -200"), TEXT("drop -80 -200"), TEXT("is things 12"), TEXT("is good 1"), TEXT("point 0 0"), TEXT("wait 0.5"), TEXT("shot 14-all"), TEXT("key Tab"), TEXT("is pickedthing 0"), TEXT("key SpaceBar"), TEXT("is holding 1"), TEXT("key Right"), TEXT("key Enter"), TEXT("is holding 0"), TEXT("is thing0 240,21"), TEXT("key SpaceBar"), TEXT("key Down"), TEXT("key Escape"), TEXT("is holding 0"), TEXT("is thing0 240,21"), TEXT("key Delete"), TEXT("is things 11"), TEXT("ctrl Z"), TEXT("is things 12"), TEXT("key L"), TEXT("is tool 12"), TEXT("key T"), TEXT("is tool -1"), TEXT("is corners 5"), TEXT("key Escape"), TEXT("is onmap 0"), TEXT("is page DRAWING BOARD"),
 		// the rows beside it
-		TEXT("is row 0"), TEXT("key Down"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("type Sons: 1/2 *"), TEXT("is trackname Sons: 1/2 *"), TEXT("key Down"), TEXT("key Right"), TEXT("key Right"), TEXT("is width 20"), TEXT("key Down"), TEXT("key Left"), TEXT("is banking 4"), TEXT("key Down"), TEXT("key Right"), TEXT("is scenery 1"), TEXT("key Left"), TEXT("key Left"), TEXT("is scenery 2"), TEXT("wait 0.3"), TEXT("shot 15-rows"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 7"), TEXT("key Enter"), TEXT("is scenery 0"), TEXT("key Down"), TEXT("key Enter"), TEXT("is scenery 2"),
+		TEXT("is row 0"), TEXT("key Down"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("key BackSpace"), TEXT("type Sons: 1/2 *"), TEXT("is trackname Sons: 1/2 *"), TEXT("key Down"), TEXT("key Right"), TEXT("key Right"), TEXT("is width 20"), TEXT("key Down"), TEXT("key Left"), TEXT("is banking 4"), TEXT("key Down"), TEXT("key Right"), TEXT("is scenery 1"), TEXT("key Left"), TEXT("key Left"), TEXT("is scenery 2"), TEXT("wait 0.3"), TEXT("shot 15-rows"), TEXT("key Down"), TEXT("is row 5"), TEXT("key Right"), TEXT("is tool 0"), TEXT("key Left"), TEXT("is tool -1"), TEXT("key Left"), TEXT("is tool 12"), TEXT("key Right"), TEXT("is tool -1"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 8"), TEXT("key Enter"), TEXT("is scenery 0"), TEXT("key Down"), TEXT("key Enter"), TEXT("is scenery 2"),
 		// the test drive and back
-		TEXT("key F5"), TEXT("wait 1"), TEXT("until menu 0"), TEXT("until held 0"), TEXT("is trying 1"), TEXT("is made 1"), TEXT("is cars 6"), TEXT("wait 1"), TEXT("shot 16-driving"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page PAUSED"), TEXT("shot 17-paused"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 1"), TEXT("until page DRAWING BOARD"), TEXT("is menu 1"), TEXT("is trying 0"), TEXT("is corners 5"), TEXT("is scenery 2"), TEXT("is changed 1"), TEXT("is trackname Sons: 1/2 *"), TEXT("wait 1"), TEXT("ctrl Z"), TEXT("is scenery 0"), TEXT("ctrl Y"), TEXT("is scenery 2"),
+		TEXT("key F5"), TEXT("wait 1"), TEXT("until menu 0"), TEXT("until held 0"), TEXT("is trying 1"), TEXT("is made 1"), TEXT("is cars 6"), TEXT("wait 1"), TEXT("shot 16-driving"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page PAUSED"), TEXT("shot 17-paused"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 1"), TEXT("until page DRAWING BOARD"), TEXT("is menu 1"), TEXT("is trying 0"), TEXT("is corners 5"), TEXT("is things 12"), TEXT("is scenery 2"), TEXT("is changed 1"), TEXT("is trackname Sons: 1/2 *"), TEXT("wait 1"), TEXT("ctrl Z"), TEXT("is scenery 0"), TEXT("ctrl Y"), TEXT("is scenery 2"),
 		// not left by accident; what's on the board outlives the game
 		TEXT("key Escape"), TEXT("is page DRAWING BOARD"), TEXT("wait 0.3"), TEXT("shot 18-sure"), TEXT("ctrl S"), TEXT("is changed 0"), TEXT("is drawn Sons 12"), TEXT("is game 1"), TEXT("wait 0.3"), TEXT("shot 19-saved"),
 		TEXT("press corner 1"), TEXT("drop 170 -180"), TEXT("is changed 1"), TEXT("wait 5"), TEXT("draft"), TEXT("key Escape"), TEXT("key Escape"), TEXT("is page DRAWING BOARD"), TEXT("key Escape"), TEXT("is page TRACKS"), TEXT("is tracks 4"), TEXT("is looking Sons 12"), TEXT("is trackname Sons: 1/2 *"), TEXT("wait 0.3"), TEXT("shot 20-mine"), TEXT("trackfiles"),
 		// on a gamepad
 		TEXT("key Gamepad_DPad_Down"), TEXT("key Gamepad_DPad_Down"), TEXT("is row 2"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("is page DRAWING BOARD"), TEXT("is corners 5"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("is onmap 1"), TEXT("key Tab"), TEXT("is picked 0"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("is holding 1"), TEXT("stick Gamepad_LeftX 1"), TEXT("wait 0.1"), TEXT("stick Gamepad_LeftX 0"), TEXT("wait 0.3"), TEXT("shot 21-pad"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("is holding 0"), TEXT("is changed 1"), TEXT("key Gamepad_RightShoulder"), TEXT("is radius0 53"), TEXT("key Gamepad_DPad_Left"), TEXT("is radius0 51"), TEXT("key Gamepad_DPad_Left"), TEXT("is changed 0"), TEXT("key Gamepad_DPad_Right"), TEXT("is changed 1"), TEXT("stick Gamepad_RightTriggerAxis 1"), TEXT("wait 0.5"), TEXT("stick Gamepad_RightTriggerAxis 0"), TEXT("stick Gamepad_RightX -1"), TEXT("wait 0.3"), TEXT("stick Gamepad_RightX 0"), TEXT("wait 0.3"), TEXT("shot 22-pad-near"), TEXT("key Gamepad_FaceButton_Top"), TEXT("is corners 4"), TEXT("key Gamepad_DPad_Left"), TEXT("is corners 5"), TEXT("key Gamepad_DPad_Left"), TEXT("is changed 0"),
+		TEXT("is things 12"), TEXT("key Gamepad_LeftThumbstick"), TEXT("is tool 0"), TEXT("key Gamepad_RightThumbstick"), TEXT("is tool 1"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("is things 13"), TEXT("is holding 0"), TEXT("key Gamepad_RightShoulder"), TEXT("wait 0.3"), TEXT("shot 22-pad-scenery"), TEXT("key Gamepad_FaceButton_Top"), TEXT("is things 12"), TEXT("key Gamepad_DPad_Left"), TEXT("is things 13"), TEXT("key Gamepad_DPad_Left"), TEXT("key Gamepad_DPad_Left"), TEXT("is things 12"), TEXT("is changed 0"), TEXT("key Gamepad_LeftThumbstick"), TEXT("is tool -1"),
 		TEXT("key Gamepad_FaceButton_Right"), TEXT("is onmap 0"), TEXT("key Gamepad_FaceButton_Right"), TEXT("is page TRACKS"),
 		// into a race on it, and an arcade race on one that comes with the game
 		TEXT("key Down"), TEXT("is row 1"), TEXT("key Enter"), TEXT("is page DEMO HILL"), TEXT("is row 0"), TEXT("is game 1"), TEXT("wait 0.3"), TEXT("shot 23-chosen"), TEXT("key Enter"), TEXT("wait 1"), TEXT("until menu 0"), TEXT("until held 0"), TEXT("is made 1"), TEXT("is trying 0"), TEXT("is places 8"), TEXT("wait 2"), TEXT("shot 24-race"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 1"), TEXT("until page DEMO HILL"), TEXT("is drawn Sons 12"),
@@ -157,7 +160,9 @@ namespace
 		TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Enter"), TEXT("is page TRACKS"), TEXT("is looking Sons 12"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 4"), TEXT("key Enter"), TEXT("is tracks 4"), TEXT("wait 0.3"), TEXT("shot 25-delete"), TEXT("key Enter"), TEXT("is tracks 3"), TEXT("is drawn "), TEXT("wait 0.3"), TEXT("shot 26-gone"), TEXT("key Escape"), TEXT("is page DEMO HILL"), TEXT("is row 16"),
 	};
 	const TCHAR* const HostScript[] = {
-		TEXT("wait 7"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("until people 2"), TEXT("wait 1"), TEXT("is row 0"), TEXT("shot 1-lobby"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 9"), TEXT("key Left"), TEXT("is game 5"), TEXT("wait 5"), TEXT("shot 1-arcade"), TEXT("key Right"), TEXT("is game 0"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("is row 0"), TEXT("key Enter"),
+		TEXT("wait 7"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("until people 2"), TEXT("wait 1"), TEXT("is row 0"), TEXT("shot 1-lobby"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 9"), TEXT("key Left"), TEXT("is game 5"), TEXT("wait 5"), TEXT("shot 1-arcade"),
+		// one that the guest hasn't got, with things beside it
+		TEXT("onetrack"), TEXT("to Circuit"), TEXT("key Right"), TEXT("key Right"), TEXT("key Right"), TEXT("key Right"), TEXT("is drawn Host track"), TEXT("wait 12"), TEXT("shot 1-drawn"), TEXT("key Up"), TEXT("is row 9"), TEXT("key Right"), TEXT("is game 0"), TEXT("to Start"), TEXT("is row 0"), TEXT("key Enter"),
 		TEXT("wait 1"), TEXT("until menu 0"), TEXT("until held 0"), TEXT("is cars 9"),
 		// the guest leaves, and comes back while we play
 		TEXT("until people 1"), TEXT("wait 1"), TEXT("is menu 0"), TEXT("is cars 9"), TEXT("until people 2"), TEXT("wait 4"), TEXT("is menu 0"),
@@ -167,6 +172,7 @@ namespace
 	};
 	const TCHAR* const GuestScript[] = {
 		TEXT("wait 7"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("until found 1"), TEXT("wait 0.3"), TEXT("is row 0"), TEXT("key Up"), TEXT("is row 5"), TEXT("key Up"), TEXT("is row 4"), TEXT("shot 1-found"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("until in 1"), TEXT("wait 0.5"), TEXT("is playing 0"), TEXT("shot 2-lobby"), TEXT("wait 4.5"), TEXT("shot 2-arcade"),
+		TEXT("is tracks 3"), TEXT("until offered 1"), TEXT("wait 0.5"), TEXT("to Keep the track"), TEXT("shot 2-keep"), TEXT("key Enter"), TEXT("is offered 0"), TEXT("is tracks 4"), TEXT("wait 0.5"), TEXT("shot 2-kept"),
 		TEXT("until menu 0"), TEXT("wait 1"), TEXT("until held 0"), TEXT("is cars 9"), TEXT("wait 4"), TEXT("shot 3-playing"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page MENU"), TEXT("is paused 0"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"),
 		TEXT("wait 1"), TEXT("until menu 1"), TEXT("until page DEMO HILL"), TEXT("wait 3"), TEXT("is online 0"),
 		TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("until found 1"), TEXT("wait 0.3"), TEXT("key Up"), TEXT("key Up"), TEXT("key Enter"), TEXT("until in 1"), TEXT("wait 0.5"), TEXT("is playing 1"), TEXT("is menu 1"), TEXT("shot 4-waiting"),
@@ -276,6 +282,12 @@ FString ADHGameMode::TestValue(const FString& Of) const
 			return DHControls::Keys(Each.What, Each.bPad);
 		}
 	}
+	if (Of == TEXT("thing0") || Of == TEXT("thing1"))
+	{
+		const size_t Which = Of == TEXT("thing0") ? 0 : 1;
+		return Which < Track.props.size() ? FString::Printf(TEXT("%d,%d"), Track.props[Which].x, Track.props[Which].z) : FString(TEXT("-"));
+	}
+	const dh::port::GuestSession* const Guest = Net().Visiting();
 	const int32 Value = Of == TEXT("row") ? (Menu ? Menu->Row() : -1)
 		: Of == TEXT("menu") ? Session->bInMenu
 		: Of == TEXT("online") ? Net().Online()
@@ -337,6 +349,10 @@ FString ADHGameMode::TestValue(const FString& Of) const
 		: Of == TEXT("mine") ? InCareer() && Session->Career().car() && Cars[0]->Style() == int32(Session->Career().car()->style) && Cars[0]->Bodywork().State().all_health() == Session->Career().car()->wear.health
 		: Of == TEXT("settled") ? Settled()
 		: Of == TEXT("corners") ? int32(Track.corners.size())
+		: Of == TEXT("things") ? int32(Track.props.size())
+		: Of == TEXT("tool") ? (Session->Drawing ? Session->Drawing->Tool : -99)
+		: Of == TEXT("pickedthing") ? (Session->Drawing ? Session->Drawing->PickedThing : -99)
+		: Of == TEXT("offered") ? Guest && Guest->plan().own.any() && !DHTracks::All().ContainsByPredicate([Guest](const DHTracks::FEntry& Each) { return Each.Track.same(Guest->plan().own); })
 		: Of == TEXT("radius0") ? (Track.any() ? Track.corners[0].radius : -1)
 		: Of == TEXT("width") ? Track.width
 		: Of == TEXT("banking") ? Track.banking
@@ -395,6 +411,30 @@ void ADHGameMode::RunMenuTest()
 	{
 		Held = FKey(*Rest);
 		FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(Held, FModifierKeysState(), 0, false, 0, 0));
+	}
+	else if (What == TEXT("to") && Menu)
+	{
+		// Down to the row of that name.
+		if (Menu->RowName() != Rest && Hovering++ < Menu->Rows())
+		{
+			Held = EKeys::Down;
+			FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(Held, FModifierKeysState(), 0, false, 0, 0));
+			--Session->TestStep;
+			return;
+		}
+		Hovering = 0;
+		if (Menu->RowName() != Rest)
+		{
+			++Wrong;
+			Session->TestReport += FString::Printf(TEXT("step %d: no row %s\n"), Session->TestStep, *Rest);
+		}
+	}
+	else if (What == TEXT("onetrack"))
+	{
+		dh::port::OwnTrack Track = dh::port::OwnTrack::examples()[1];
+		Track.name = "Host track";
+		FString Key;
+		DHTracks::Save(Track, Key);
 	}
 	else if (What == TEXT("hold"))
 	{
@@ -487,7 +527,8 @@ void ADHGameMode::RunMenuTest()
 		else if (Rest.Split(TEXT(" "), &X, &Z))
 		{
 			const dh::port::OwnTrack::Corner Corner = X == TEXT("corner") && FCString::Atoi(*Z) < int32(On.track().corners.size()) ? On.track().corners[FCString::Atoi(*Z)] : dh::port::OwnTrack::Corner();
-			Mouse = X == TEXT("corner") ? Board->Spot(Corner.x, Corner.z) : Board->Spot(FCString::Atod(*X), FCString::Atod(*Z));
+			const dh::port::OwnTrack::Prop Thing = X == TEXT("thing") && FCString::Atoi(*Z) < int32(On.track().props.size()) ? On.track().props[FCString::Atoi(*Z)] : dh::port::OwnTrack::Prop();
+			Mouse = X == TEXT("corner") ? Board->Spot(Corner.x, Corner.z) : X == TEXT("thing") ? Board->Spot(Thing.x, Thing.z) : Board->Spot(FCString::Atod(*X), FCString::Atod(*Z));
 		}
 		FSlateApplication& Slate = FSlateApplication::Get();
 		const FKey Button = What == TEXT("right") ? EKeys::RightMouseButton : EKeys::LeftMouseButton;
@@ -516,10 +557,10 @@ void ADHGameMode::RunMenuTest()
 		dh::port::OwnTrack Track;
 		FString Key;
 		const bool bThere = DHTracks::Draft(Track, Key);
-		if (!bThere || !(Track == Session->Drawing->It.track()) || Key != Session->Drawing->Key)
+		if (!bThere || !Track.same(Session->Drawing->It.track()) || Key != Session->Drawing->Key)
 		{
 			++Wrong;
-			Session->TestReport += FString::Printf(TEXT("step %d: the draft: there %d, the same %d, of %s\n"), Session->TestStep, bThere, Track == Session->Drawing->It.track(), *Key);
+			Session->TestReport += FString::Printf(TEXT("step %d: the draft: there %d, the same %d, of %s\n"), Session->TestStep, bThere, Track.same(Session->Drawing->It.track()), *Key);
 		}
 	}
 	else if (What == TEXT("trackfiles"))
@@ -529,11 +570,11 @@ void ADHGameMode::RunMenuTest()
 		const dh::port::OwnTrack Was = DHTracks::Find(LookingAt)->Track;
 		DHTracks::Look();
 		const DHTracks::FEntry* Again = DHTracks::Find(LookingAt);
-		const bool bSame = Again && Again->Track == Was;
+		const bool bSame = Again && Again->Track.same(Was);
 		FString Key;
 		const bool bSecond = DHTracks::Save(Was, Key).IsEmpty() && Key == LookingAt + TEXT(" 2");
 		const TCHAR* const Files[] = {
-			TEXT("{\"name\":\"Theirs\",\"about\":\"x\",\"width\":17,\"banking\":12,\"stand\":2,\"groove\":-2.5,\"props\":[[\"tree\",1,2]],\"corners\":[[-120,-120,40],[-120,120,40],[120,120,40],[120,-120,40]]}"),
+			TEXT("{\"name\":\"Theirs\",\"about\":\"x\",\"width\":17,\"banking\":12,\"stand\":2,\"groove\":-2.5,\"comment\":\"Hello [things boulder 200 20 90, dragon 1 2 3, barn 5] there\",\"props\":[[\"tree\",1,2],{\"is\":\"tree\",\"at\":[200,10],\"turn\":-30.4},{\"is\":\"dragon\",\"at\":[1,2]},{\"is\":\"hay\",\"at\":[900,0]},{\"is\":\"hay\",\"at\":\"x\"}],\"corners\":[[-120,-120,40],[-120,120,40],[120,120,40],[120,-120,40]]}"),
 			TEXT("{\"name\":\"Broken\",\"corners\":[[1,2],[3,4,5],[6,7,8]]}"), TEXT("{\"name\":7,\"corners\":\"no\"}"), TEXT("[1,2,3]"), TEXT("{\"corners\":[[1e300,0,1],[0,-1e300,-5],[null,3,4]]}"), TEXT("not json"), TEXT("")};
 		for (int32 i = 0; i < UE_ARRAY_COUNT(Files); ++i)
 		{
@@ -542,14 +583,33 @@ void ADHGameMode::RunMenuTest()
 		DHTracks::Look();
 		const int32 Now_ = DHTracks::All().Num();
 		const DHTracks::FEntry* Theirs = DHTracks::Find(TEXT("odd0"));
-		const bool bTheirs = Theirs && Theirs->Trouble.IsEmpty() && Theirs->Track.width == 17 && Theirs->Track.banking == 10 && Theirs->Track.corners.size() == 4;
+		const bool bTheirs = Theirs && Theirs->Trouble.IsEmpty() && Theirs->Track.width == 17 && Theirs->Track.banking == 10 && Theirs->Track.corners.size() == 4 &&
+			Theirs->Track.props == std::vector<dh::port::OwnTrack::Prop>{{int(dh::port::PropIs::Tree), 200, 10, 330}, {int(dh::port::PropIs::Boulder), 200, 20, 90}};
 		// What we don't know in it is still there when we've changed it.
 		FString TheirKey = TEXT("odd0"), Text;
 		dh::port::OwnTrack Changed = Theirs ? Theirs->Track : Was;
 		Changed.scenery = 1;
 		DHTracks::Save(Changed, TheirKey);
 		FFileHelper::LoadFileToString(Text, *(DHTracks::Folder() / TEXT("odd0.json")));
-		const bool bStill = Text.Contains(TEXT("props")) && Text.Contains(TEXT("groove")) && !Text.Contains(TEXT("stand")) && DHTracks::Find(TEXT("odd0")) && DHTracks::Find(TEXT("odd0"))->Track == Changed;
+		const bool bStill = Text.Contains(TEXT("props")) && Text.Contains(TEXT("\"dragon\"")) && Text.Contains(TEXT("Hello")) && Text.Contains(TEXT("there")) && Text.Contains(TEXT("boulder 200 20 90")) && !Text.Contains(TEXT("barn")) && Text.Contains(TEXT("groove")) && !Text.Contains(TEXT("stand")) && DHTracks::Find(TEXT("odd0")) && DHTracks::Find(TEXT("odd0"))->Track == Changed;
+		// As many things as there can be still make a file that the other game would read, and we do.
+		dh::port::OwnTrack Full = Was;
+		Full.props.clear();
+		for (int32 i = 0; i < dh::port::OwnTrack::kMostProps; ++i)
+		{
+			Full.props.push_back({i % int32(dh::port::PropIs::Count), -290 + i % 100, -290 + i % 7, 345 - i % 100});
+		}
+		FString FullKey;
+		DHTracks::Save(Full, FullKey);
+		FFileHelper::LoadFileToString(Text, *(DHTracks::Folder() / (FullKey + TEXT(".json"))));
+		DHTracks::Look();
+		const DHTracks::FEntry* Read = DHTracks::Find(FullKey);
+		if (!Read || !Read->Track.same(Full) || Text.Len() > 32768)
+		{
+			++Wrong;
+			Session->TestReport += FString::Printf(TEXT("step %d: files: with %d things %d letters, there %d\n"), Session->TestStep, int32(Full.props.size()), Text.Len(), Read != nullptr);
+		}
+		DHTracks::Delete(FullKey);
 		DHTracks::Delete(TEXT("odd0"));
 		DHTracks::Delete(Key);
 		if (!bSame || !bSecond || Now_ != 6 || !bTheirs || !bStill || DHTracks::All().Num() != 4)

@@ -5,6 +5,7 @@
 #include "GameFramework/Actor.h"
 
 #include "dh/port/oval_track.hpp"
+#include "dh/port/own_track.hpp"
 
 #include "DHFair.generated.h"
 
@@ -41,6 +42,7 @@ public:
 	/** Excited this much whatever happens, for tests; below 0 it's up to them. */
 	float Forced = -1.0f;
 	float HowExcited() const { return Mood; }
+	const dh::port::OvalTrack& Shape() const { return Oval; }
 	int32 HowMany() const { return Fans; }
 	/** Metres from the middle of a stand's front row: along it, in front of it and above the ground. */
 	FVector BeforeStand(double Along, double Away, double High) const;
@@ -63,6 +65,11 @@ private:
 	void BuildGrandstand(const dh::port::Pose& Stand, double Length, int32 Seed);
 	void SeatCrowd(const dh::port::Pose& Stand, double First, double Length, int32 Seed);
 	void BuildBooths();
+	void BuildBooth(const dh::port::Pose& Booth, const FLinearColor& Sign, bool bLight);
+	/** Nothing that somebody has put beside their track is that near. */
+	bool Free(const dh::port::Vec3& At, double Radius) const;
+	/** Those of one sort, on the ground, and leaning with it if they'd do so. */
+	TArray<dh::port::Pose> ByHand(dh::port::PropIs What, bool bLean = false) const;
 	void BuildFerrisWheel();
 	void BuildParking();
 	void BuildTyresAndBales();

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dh/port/land.hpp"
+#include "dh/port/own_track.hpp"
 #include "dh/port/road.hpp"
 
 #include <algorithm>
@@ -141,12 +142,89 @@ Land::Land(const OvalTrack& track) : track_(track), scenery_(scenery_of(track)),
     if (has_wheel()) {
         most = std::max(most, (track_.made ? std::hypot(wheel().x, wheel().z) : -wheel().z) + 20.0);
     }
+    if (track_.made) {
+        for (const Road::Placed& each : track_.made->placed()) {
+            most = std::max(most, std::hypot(each.at.x, each.at.z) + each.radius);
+        }
+    }
     level_ = most + 15.0;
+    if (track_.made) {
+        by_hand();
+    }
     switch (scenery_) {
         case Scenery::Farmland: farmland(); break;
         case Scenery::Desert: desert(); break;
         case Scenery::Mountains: mountains(); break;
         case Scenery::Harbour: harbour(); break;
+    }
+}
+
+double Land::foot(const OvalTrack& track, double x, double z) {
+    const TrackCoords at = track.coords({x, 0.0, z});
+    return track.height_at(at.along, at.lateral);
+}
+
+void Land::by_hand() {
+    const auto put_at = [this](Thing what, const Road::Placed& it, double yaw, const Vec3& size, int kind, double shade, double up = 0.0) {
+        // What has a floor goes by the lowest ground under it, and the rest by the middle.
+        double low = foot(track_, it.at.x, it.at.z);
+        if (it.what >= static_cast<int>(PropIs::Container)) {
+            for (const double x : {-0.5, 0.5}) {
+                for (const double z : {-0.5, 0.5}) {
+                    const double across = x * size.x, back = z * size.z;
+                    low = std::min(low, foot(track_, it.at.x + std::cos(yaw) * across + std::sin(yaw) * back, it.at.z - std::sin(yaw) * across + std::cos(yaw) * back));
+                }
+            }
+        }
+        items_.push_back({what, {it.at.x, low + up, it.at.z}, yaw, size, kind, shade, true});
+    };
+    for (const Road::Placed& it : track_.made->placed()) {
+        // No two alike, and the same for everybody.
+        const std::uint32_t roll = dice(static_cast<int>(std::lround(it.at.x)), static_cast<int>(std::lround(it.at.z)), 501);
+        const double some = unit(roll), shade = unit(mix(roll));
+        const int three = static_cast<int>(roll % 3U);
+        switch (static_cast<PropIs>(it.what)) {
+            case PropIs::Tree: {
+                // Not over the wall.
+                const double wide = scenery_ == Scenery::Desert ? 0.8 : scenery_ == Scenery::Mountains ? 2.5 : 4.0;
+                const double off = std::abs(track_.coords({it.at.x, 0.0, it.at.z}).lateral) - track_.track_width * 0.5 - track_.wall_thickness;
+                const double size = std::max(std::min(0.8 + 0.4 * some, (off - 0.1) / wide), 0.35);
+                if (scenery_ == Scenery::Desert) {
+                    put_at(Thing::Cactus, it, it.yaw + 2.0 * kPi * shade, {size, size, size}, static_cast<int>(roll % 2U), shade);
+                } else {
+                    put_at(scenery_ == Scenery::Mountains ? Thing::Spruce : Thing::Broadleaf, it, it.yaw + 2.0 * kPi * shade, {size, size, size}, three, shade);
+                }
+                break;
+            }
+            case PropIs::Bush: {
+                const double size = 0.8 + 0.5 * some;
+                put_at(Thing::Shrub, it, it.yaw, {size, size, size}, static_cast<int>(roll % 2U) + (scenery_ == Scenery::Desert ? 2 : 0), shade);
+                break;
+            }
+            case PropIs::Boulder: {
+                const double size = 1.1 + 0.6 * some;
+                put_at(Thing::Boulder, it, it.yaw, {size, size * 0.8, size}, three, shade);
+                break;
+            }
+            case PropIs::Lamp: put_at(Thing::StreetLamp, it, it.yaw + kPi, {0.2, 7.5, 0.2}, 0, 0.5); break;
+            case PropIs::Container: put_at(Thing::Container, it, it.yaw, {2.44, 2.59, 6.06}, static_cast<int>(roll % 6U), shade); break;
+            case PropIs::Wreck:
+                put_at(Thing::Wreck, it, it.yaw, {1.0, 0.72, 1.0}, static_cast<int>(roll % 6U), shade);
+                put_at(Thing::Wreck, it, it.yaw + 0.12 * (some - 0.5) + kPi, {1.0, 0.95, 1.0}, static_cast<int>(roll / 7U % 6U), some, 0.98);
+                break;
+            case PropIs::Barn: put_at(Thing::Barn, it, it.yaw, {8.0, 6.0, 14.0}, three, shade); break;
+            case PropIs::House:
+                if (scenery_ == Scenery::Mountains) {
+                    put_at(Thing::Cabin, it, it.yaw, {6.5, 5.2, 8.5}, static_cast<int>(roll % 2U), shade);
+                } else if (scenery_ == Scenery::Desert) {
+                    put_at(Thing::Shack, it, it.yaw, {7.0, 3.6, 12.0}, static_cast<int>(roll % 2U), shade);
+                } else {
+                    put_at(Thing::House, it, it.yaw, {8.0, 6.4, 12.0}, static_cast<int>(roll % 2U), shade);
+                }
+                break;
+            case PropIs::Tower: put_at(Thing::WaterTower, it, it.yaw, {6.0, 19.0, 6.0}, 0, shade); break;
+            default: break;  // the fair's own sort, which it builds
+        }
     }
 }
 
@@ -318,6 +396,9 @@ bool Land::taken(double x, double z, double radius) const {
     if (scenery_ != Scenery::Harbour && off_the_road(x, z) < radius + kRoadWidth * 0.5 + 1.5) {
         return true;
     }
+    if (track_.made && !track_.made->clear(x, z, radius)) {
+        return true;
+    }
     return std::any_of(yards_.begin(), yards_.end(), [&](const Yard& one) { return std::hypot(x - one.x, z - one.z) < one.radius + radius; });
 }
 
@@ -465,7 +546,7 @@ void Land::desert() {
             const double r = std::hypot(x, z), space = room(x, z);
             const std::uint32_t roll = dice(i, j, 201);
             const bool inside = track_.coords({x, 0.0, z}).lateral * track_.side(track_.coords({x, 0.0, z}).along) < 0.0;
-            if (r > level_ - 8.0 || (track_.made && space > kAsFar) || space < (inside ? 6.0 : 23.0) || (j % 7 == 0) || unit(roll) > (inside ? 0.55 : 0.8) || off_the_road(x, z) < 9.0) {
+            if (r > level_ - 8.0 || (track_.made && space > kAsFar) || space < (inside ? 6.0 : 23.0) || (j % 7 == 0) || unit(roll) > (inside ? 0.55 : 0.8) || off_the_road(x, z) < 9.0 || (track_.made && !track_.made->clear(x, z, 3.0))) {
                 continue;
             }
             pile(x, z, 0.0, mix(roll), inside ? 2 : 4);

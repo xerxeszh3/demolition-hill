@@ -86,6 +86,126 @@ void test_troubles() {
     look_over(wild);
 }
 
+bool alike(const OvalTrack& a, const OvalTrack& b, double within) {
+    if (std::abs(a.lap_length() - b.lap_length()) > within) {
+        return false;
+    }
+    for (double along = 0.0; along < a.lap_length(); along += 7.0) {
+        if ((a.point_at(along) - b.point_at(along)).length() > within) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// All over the place, wherever there's room.
+OwnTrack dressed(OwnTrack track, std::mt19937& dice, int count) {
+    const auto roll = [&](double from, double to) { return from + (to - from) * (dice() / 4294967296.0); };
+    TrackDrawing it(track);
+    for (int tried = 0; static_cast<int>(it.track().props.size()) < count && tried < count * 20; ++tried) {
+        const int at = it.add_prop(static_cast<int>(roll(0.0, static_cast<double>(PropIs::Count) - 0.01)), roll(-290.0, 290.0), roll(-290.0, 290.0));
+        if (!it.look().good()) {
+            it.remove_prop(at);
+        }
+    }
+    return it.track();
+}
+
+void test_props() {
+    const std::vector<PropKind>& kinds = props();
+    check(kinds.size() == static_cast<std::size_t>(PropIs::Count) && std::string(kinds[3].key) == "tree" && std::string(kinds[12].key) == "tower", "the kinds of things");
+    // Beside the road it's good, on it or in the wall it isn't, and which one it is gets said.
+    OwnTrack plain = OwnTrack::examples()[1];
+    plain.props.clear();
+    {
+        OwnTrack one = plain, other = plain;
+        one.props = {{0, 1, 2, 3}, {6, 4, 5, 6}, {0, 1, 2, 4}};
+        other.props = {{0, 1, 2, 4}, {0, 1, 2, 3}, {6, 4, 5, 6}};
+        check(!(one == other) && one.same(other) && other.same(one) && !one.same(plain), "the same things in another order");
+        other.props[1].turn = 4;
+        check(!one.same(other), "not the same things");
+    }
+    TrackDrawing it(plain);
+    const TrackLook look = it.look();
+    for (int what = 0; what < static_cast<int>(PropIs::Count); ++what) {
+        const PropKind& kind = kinds[static_cast<std::size_t>(what)];
+        for (std::size_t i = 0; i + 1 < look.line.size(); i += 37) {
+            const MapPoint a = look.line[i], b = look.line[i + 1];
+            const double long_ = std::hypot(b.x - a.x, b.z - a.z);
+            if (long_ < 0.1) {
+                continue;
+            }
+            const MapPoint aside{-(b.z - a.z) / long_, (b.x - a.x) / long_};
+            for (const double side : {-1.0, 1.0}) {
+                const double wall = plain.width * 0.5 + 0.7;
+                TrackDrawing one(plain);
+                const int at = one.add_prop(what, a.x + aside.x * side * (wall + kind.room - 1.6), a.z + aside.z * side * (wall + kind.room - 1.6));
+                check(at == 0 && !one.look().good() && one.look().troubles.size() == 1 && one.look().troubles[0].things == std::vector<int>{0}, std::string(kind.key) + " in the wall");
+                check(!build_road(one.track()), "a road with something on it");
+                one.move_prop(0, a.x + aside.x * side * (wall + kind.room + 1.6), a.z + aside.z * side * (wall + kind.room + 1.6));
+                const double now = to_road(look, {static_cast<double>(one.track().props[0].x), static_cast<double>(one.track().props[0].z)});
+                check(one.look().good() == (now >= wall + kind.room + 0.05), std::string(kind.key) + " beside the wall");
+                // It looks at the road.
+                const double turn = one.track().props[0].turn * kPi / 180.0;
+                check(std::sin(turn) * aside.x * -side - std::cos(turn) * aside.z * -side > 0.9 || now > wall + 20.0 || kind.room > 6.0, std::string(kind.key) + " looks away from the road");
+            }
+        }
+    }
+    check(it.add_prop(0, 0.0, 0.0) == 0 && it.add_prop(4, 3.0, 1.0) == 1 && it.add_prop(99, 0.0, 0.0) == -1, "putting them down");
+    check(it.prop_near(2.4, 1.0, 1.0) == 1 && it.prop_near(0.2, 0.1, 1.0) == 0 && it.prop_near(40.0, 0.0, 5.0) == -1, "the wrong one's near");
+    it.remember();
+    const int from = it.track().props[1].turn;
+    it.turn_prop(1, 15);
+    check(it.track().props[1].turn % 15 == 0 && std::abs(std::remainder(it.track().props[1].turn - from, 360.0)) <= 15.0 && it.track().props[1].turn != from, "a turn");
+    for (int i = 0; i < 23; ++i) {
+        it.turn_prop(1, 15);
+    }
+    const int round = it.track().props[1].turn;
+    it.turn_prop(1, 15);
+    it.turn_prop(1, -15);
+    check(it.track().props[1].turn == round && round >= 0 && round < 360, "to and fro");
+    check(it.undo() && it.track().props[1].turn == from, "undoing a turn");
+    check(it.remove_prop(0) && it.track().props.size() == 1 && it.track().props[0].what == 4 && !it.remove_prop(5), "taking one away");
+    while (it.add_prop(1, 0.0, 0.0) >= 0) {
+    }
+    check(it.track().props.size() == static_cast<std::size_t>(OwnTrack::kMostProps), "too many things");
+    OwnTrack wild = plain;
+    wild.props = {{-1, 0, 0, 0}, {13, 0, 0, 0}, {2, 9999, -9999, -30}, {2, 0, 0, 725}};
+    wild.tidy();
+    check(wild.props == std::vector<OwnTrack::Prop>{{2, 290, -290, 330}, {2, 0, 0, 5}}, "things aren't tidied");
+    // From a file of the other game's, down to the centimetre: rounded, it still fits.
+    std::mt19937 dice(3);
+    const auto roll = [&](double low, double high) { return low + (high - low) * (dice() / 4294967296.0); };
+    int fitted = 0;
+    for (int i = 0; i < 3000; ++i) {
+        const double x = roll(-250.0, 250.0), z = roll(-250.0, 250.0);
+        const int what = static_cast<int>(roll(0.0, kTheirProps - 0.01));
+        const double need = plain.width * 0.5 + 0.7 + kinds[static_cast<std::size_t>(what)].room, there = to_road(look, {x, z});
+        if (there < need || there > need + 1.5) {
+            continue;
+        }
+        ++fitted;
+        const OwnTrack::Prop one = whole_prop(look, plain.width, what, x, z, -90.4);
+        check(std::abs(one.x - x) <= 1.0 && std::abs(one.z - z) <= 1.0 && one.turn == 270, "a thing from a file is somewhere else");
+        check(to_road(look, {static_cast<double>(one.x), static_cast<double>(one.z)}) >= need, "a thing from a file is in the wall");
+    }
+    check(fitted > 40, "hardly any tried");
+    // The map and the world, there and back, and the same way round.
+    for (const OwnTrack& each : OwnTrack::examples()) {
+        const TrackLay lay(look_over(each));
+        const MapPoint p{37.0, -121.0}, q = lay.to_map(lay.to_world(p));
+        check(std::hypot(p.x - q.x, p.z - q.z) < 1e-9, "the map and back");
+        const MapPoint a = lay.to_world(p), b = lay.to_world({47.0, -121.0});
+        const double yaw = lay.yaw(90);  // looks to the right on the map
+        check(std::abs(-std::sin(yaw) - (b.x - a.x) / 10.0) < 1e-9 && std::abs(-std::cos(yaw) - (b.z - a.z) / 10.0) < 1e-9, "it's turned in the world");
+    }
+    // They change nothing about the road, and the rest makes way.
+    const OwnTrack full = dressed(plain, dice, 200);
+    check(full.props.size() == 200 && alike(OvalTrack::own(plain), OvalTrack::own(full), 1e-12), "the road's another one with things beside it");
+    const std::shared_ptr<const Road> road = build_road(full);
+    check(road && road->placed().size() == 200 && road->clear(road->wheel().x, road->wheel().z, 19.0) && (!road->has_yard() || road->clear(road->yard().x, road->yard().z, 36.0)), "the wheel's in the way");
+}
+
 // Everything that has to be right for a race, on any track the checks let through.
 void test_shape(const OwnTrack& drawn, const std::string& name) {
     const TrackLook look = look_over(drawn);
@@ -225,18 +345,6 @@ std::vector<OwnTrack> some_tracks(int wanted, std::uint32_t seed) {
     return all;
 }
 
-bool alike(const OvalTrack& a, const OvalTrack& b, double within) {
-    if (std::abs(a.lap_length() - b.lap_length()) > within) {
-        return false;
-    }
-    for (double along = 0.0; along < a.lap_length(); along += 7.0) {
-        if ((a.point_at(along) - b.point_at(along)).length() > within) {
-            return false;
-        }
-    }
-    return true;
-}
-
 // The same shape is the same track, whichever way round and up it's drawn.
 void test_turned() {
     OwnTrack one = OwnTrack::examples()[0];
@@ -246,8 +354,16 @@ void test_turned() {
     for (OwnTrack::Corner& it : turned.corners) {
         it = {-it.z, it.x, it.radius};
     }
+    for (OwnTrack::Prop& it : turned.props) {
+        it = {it.what, -it.z, it.x, (it.turn + 90) % 360};
+    }
     std::reverse(backwards.corners.begin(), backwards.corners.end());
-    check(alike(as_it_is, OvalTrack::own(turned), 1e-6), "a quarter turn makes another track");
+    const OvalTrack other = OvalTrack::own(turned);
+    check(alike(as_it_is, other, 1e-6), "a quarter turn makes another track");
+    for (std::size_t i = 0; i < one.props.size(); ++i) {
+        const Road::Placed &a = as_it_is.made->placed()[i], &b = other.made->placed()[i];
+        check((a.at - b.at).length() < 1e-6 && std::abs(std::remainder(a.yaw - b.yaw, 2.0 * kPi)) < 1e-6, "a quarter turn puts things elsewhere");
+    }
     check(look_over(backwards).turned_round != look_over(one).turned_round, "it doesn't say which way round");
     // The other way its start may be on the other of two equal straights, but it's as long.
     check(std::abs(OvalTrack::own(backwards).lap_length() - as_it_is.lap_length()) < 1e-6, "backwards is another track");
@@ -315,6 +431,26 @@ void test_driving(const std::vector<OwnTrack>& tracks) {
     }
     // There are no walls here to catch them. One of these may be a track that nobody would race on.
     check(wide <= 2, std::to_string(wide) + " of them went into the wall");
+}
+
+void test_stand_makes_way() {
+    // Something where the stand would be: then there's none.
+    for (const OwnTrack& each : OwnTrack::examples()) {
+        const OvalTrack before = OvalTrack::own(each);
+        const std::vector<OvalTrack::Stand> stands = before.stands();
+        if (stands.empty() || stands[0].length <= 0.0) {
+            check(false, each.name + " has no stand");
+            continue;
+        }
+        const TrackLay lay(look_over(each));
+        const Vec3 in = stands[0].at.to_world({before.track_width * 0.5 + 9.0, 0.0, 4.0}), behind = stands[0].at.to_world({before.track_width * 0.5 + 24.0, 0.0, 4.0});
+        TrackDrawing it(each);
+        const MapPoint on = lay.to_map({in.x, in.z}), off = lay.to_map({behind.x, behind.z});
+        it.add_prop(2, on.x, on.z);
+        check(it.look().good() && OvalTrack::own(it.track()).made->stand_length() == 0.0, each.name + ": a booth in the stand");
+        it.move_prop(static_cast<int>(it.track().props.size()) - 1, off.x, off.z);
+        check(it.look().good() && OvalTrack::own(it.track()).made->stand_length() == before.made->stand_length(), each.name + ": a booth behind it");
+    }
 }
 
 void test_drawing() {
@@ -386,7 +522,12 @@ void test_hands() {
     for (int i = 0; i < 4000; ++i) {
         const int corner = static_cast<int>(roll(0.0, static_cast<double>(it.track().corners.size()) - 0.01));
         it.remember(i % 3 ? "x" : "");
-        switch (dice() % 8U) {
+        const int thing = static_cast<int>(roll(0.0, static_cast<double>(it.track().props.size()) + 0.99));
+        switch (dice() % 12U) {
+            case 8: it.add_prop(static_cast<int>(roll(-1.0, 14.0)), roll(-400.0, 400.0), roll(-400.0, 400.0)); break;
+            case 9: it.move_prop(thing, roll(-400.0, 400.0), roll(-400.0, 400.0)); break;
+            case 10: it.turn_prop(thing, static_cast<int>(roll(-20.0, 20.0))); break;
+            case 11: it.remove_prop(thing); break;
             case 0: it.add(roll(-300.0, 300.0), roll(-300.0, 300.0)); break;
             case 1: it.remove(corner); break;
             case 2: it.widen_bend(corner, static_cast<int>(roll(-20.0, 20.0))); break;
@@ -419,7 +560,12 @@ void draw(const std::vector<OwnTrack>& tracks, const std::string& name) {
             out << p.x << "," << p.z << " ";
         }
         out << "'/><circle cx='" << look.line_at.x << "' cy='" << look.line_at.z << "' r='9' fill='red'/><path stroke='red' stroke-width='5' d='M" << look.line_at.x << " " << look.line_at.z << "l"
-            << look.ahead.x * 30.0 << " " << look.ahead.z * 30.0 << "'/></g>\n";
+            << look.ahead.x * 30.0 << " " << look.ahead.z * 30.0 << "'/>";
+        for (const OwnTrack::Prop& p : tracks[i].props) {
+            const PropKind& kind = props()[static_cast<std::size_t>(p.what)];
+            out << "<rect fill='#36c' x='" << -kind.wide * 0.5 << "' y='" << -kind.deep * 0.5 << "' width='" << kind.wide << "' height='" << kind.deep << "' transform='translate(" << p.x << " " << p.z << ") rotate(" << p.turn << ")'/>";
+        }
+        out << "</g>\n";
     }
     out << "</svg>\n";
 }
@@ -427,15 +573,45 @@ void draw(const std::vector<OwnTrack>& tracks, const std::string& name) {
 }  // namespace
 
 int main(int count, char** words) {
-    test_troubles();
-    test_drawing();
-    test_hands();
     for (const OwnTrack& each : OwnTrack::examples()) {
         OwnTrack tidy = each;
         tidy.tidy();
         check(tidy == each, each.name + " isn't within the limits");
         test_shape(each, each.name);
-        std::printf("%s: a lap of %.0f m, %zu bends\n", each.name.c_str(), look_over(each).lap, OvalTrack::own(each).turns().size());
+        const auto from = std::chrono::steady_clock::now();
+        const std::shared_ptr<const Road> road = build_road(each);
+        const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
+        for (const TrackLook::Trouble& trouble : look_over(each).troubles) {
+            for (const int i : trouble.things) {
+                const OwnTrack::Prop& it = each.props[static_cast<std::size_t>(i)];
+                check(false, each.name + ": on the track, the " + props()[static_cast<std::size_t>(it.what)].key + " at " + std::to_string(it.x) + ", " + std::to_string(it.z));
+            }
+        }
+        if (!road) {
+            continue;
+        }
+        for (std::size_t i = 0; i < each.props.size(); ++i) {
+            const OwnTrack::Prop& it = each.props[i];
+            for (std::size_t j = 0; j < i; ++j) {
+                const OwnTrack::Prop& other = each.props[j];
+                const auto half = [](const OwnTrack::Prop& p) { return std::min(props()[static_cast<std::size_t>(p.what)].wide, props()[static_cast<std::size_t>(p.what)].deep) * 0.5; };
+                check(std::hypot(it.x - other.x, it.z - other.z) >= half(it) + half(other), each.name + ": two things in one place, at " + std::to_string(it.x) + ", " + std::to_string(it.z));
+            }
+        }
+        std::printf("%s: a lap of %.0f m, %zu bends, %zu things beside it, built in %.0f ms\n", each.name.c_str(), look_over(each).lap, road->turns().size(), each.props.size(), took * 1000.0);
+    }
+    if (failures > 0) {
+        std::printf("the tracks that come with the game aren't right: the rest builds on them\n");
+        return 1;
+    }
+    test_troubles();
+    test_drawing();
+    test_hands();
+    test_props();
+    test_stand_makes_way();
+    std::mt19937 dice(17);
+    for (const OwnTrack& each : OwnTrack::examples()) {
+        test_shape(dressed(each, dice, 60), each.name + " with things beside it");
     }
     test_turned();
     const std::vector<OwnTrack> many = some_tracks(150, count > 2 ? static_cast<std::uint32_t>(std::stoul(words[2])) : 11U);

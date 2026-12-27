@@ -22,6 +22,14 @@ struct FDHDrawing
 	double Zoom = 0.0;                    // pixels a metre, or 0 for all of it
 	double CursorX = 0.0, CursorZ = 0.0;  // m
 	int32 Picked = INDEX_NONE;
+
+	// What a click puts down: something beside the road (dh::port::PropIs), or the road's corners if it's -1.
+	int32 Tool = INDEX_NONE;
+	int32 LastThing = 0;
+	int32 PickedThing = INDEX_NONE;
+	void Choose(int32 What);
+	/** Its name in the menu. */
+	static FString ToolName(int32 What);
 };
 
 /**
@@ -69,7 +77,7 @@ public:
 	virtual void Tick(const FGeometry& Geometry, const double Now, const float DeltaSeconds) override;
 
 private:
-	enum class EGrab : uint8 { Nothing, Corner, Start, Map };
+	enum class EGrab : uint8 { Nothing, Corner, Start, Thing, Map };
 
 	double Scale(const FGeometry& Geometry) const;
 	FVector2D Middle(const FGeometry& Geometry) const;
@@ -79,7 +87,13 @@ private:
 	double Reach(const FGeometry& Geometry) const;
 	/** The corner under the cursor, or -1. */
 	int32 Under(const FGeometry& Geometry) const;
+	/** The same for what's beside the road. */
+	int32 ThingUnder(const FGeometry& Geometry) const;
 	bool OverStart(const FGeometry& Geometry) const;
+	bool OnThings() const { return Drawing && Drawing->Tool >= 0; }
+	void SwitchTool(int32 To);
+	/** What the fair puts there by itself, once nothing's being moved. */
+	void LookRound();
 	/** Under the cursor, or else the last one that was touched. */
 	int32 Meant(const FGeometry& Geometry) const;
 
@@ -99,6 +113,15 @@ private:
 	FSimpleDelegate Try, Keep, Leave;
 	EGrab Grab = EGrab::Nothing;
 	dh::port::OwnTrack Before;  // what was grabbed
+	FVector2D Hold = FVector2D::ZeroVector;  // m, from the cursor to the middle of it
+
+	struct FSpot
+	{
+		TArray<FVector2D> Corners;  // m
+		const TCHAR* Name;
+	};
+	TArray<FSpot> Fair;
+	dh::port::OwnTrack FairOf;
 	FVector2D LastMouse = FVector2D::ZeroVector;
 	bool bPointer = true;  // the mouse was last, not the keys or the gamepad
 	FVector2D Left = FVector2D::ZeroVector, Right = FVector2D::ZeroVector;  // the sticks

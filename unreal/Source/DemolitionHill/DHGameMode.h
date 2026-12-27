@@ -241,6 +241,7 @@ private:
 	/** Looks at the crowd, bored and then not. */
 	void RunCrowdTest();
 	void RunLandTest();
+	void RunThingsTest();
 	void RunDeckTest();
 	void Finish(FString Report);
 	void Look(const FVector& From, const FVector& At);

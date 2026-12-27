@@ -20,9 +20,10 @@ constexpr std::size_t kMostStrangers = 32;
 constexpr std::size_t kMostNameBytes = 40;
 constexpr std::size_t kCodeLetters = 10;
 constexpr std::size_t kMostHeldInputs = 256;
+constexpr std::size_t kPropsAtOnce = 250;
 
 enum Kind : std::uint8_t { kWho = 1, kHere, kHello, kWelcome, kRefused, kTalk, kBye };
-enum Message : std::uint8_t { kRoster = 1, kStart, kLobby, kNews, kLook, kReady };
+enum Message : std::uint8_t { kRoster = 1, kStart, kLobby, kNews, kLook, kReady, kProps };
 
 std::uint64_t any_number() {
     static std::random_device source;
@@ -65,6 +66,26 @@ bool read(Reader& in, Look& look) {
     return true;
 }
 
+// Four bytes each: anything that's within its limits, and nothing else.
+constexpr std::uint32_t kAcross = 2 * OwnTrack::kPropReach + 1;
+std::uint32_t packed(const OwnTrack::Prop& it) {
+    const auto x = static_cast<std::uint32_t>(it.x + OwnTrack::kPropReach), z = static_cast<std::uint32_t>(it.z + OwnTrack::kPropReach);
+    return ((static_cast<std::uint32_t>(it.what) * 360U + static_cast<std::uint32_t>(it.turn)) * kAcross + x) * kAcross + z;
+}
+static_assert(static_cast<std::uint64_t>(PropIs::Count) * 360U * kAcross * kAcross < 0xffffffffULL);
+bool unpacked(std::uint32_t from, OwnTrack::Prop& it) {
+    const std::uint32_t z = from % kAcross, x = from / kAcross % kAcross, rest = from / kAcross / kAcross;
+    it = {static_cast<int>(rest / 360U), static_cast<int>(x) - OwnTrack::kPropReach, static_cast<int>(z) - OwnTrack::kPropReach, static_cast<int>(rest % 360U)};
+    return it.what < static_cast<int>(PropIs::Count);
+}
+std::uint32_t sum_of(const std::vector<OwnTrack::Prop>& props) {
+    std::uint32_t sum = 2166136261U;
+    for (const OwnTrack::Prop& each : props) {
+        sum = (sum ^ packed(each)) * 16777619U;
+    }
+    return sum;
+}
+
 void write(Writer& w, const OwnTrack& track) {
     w.text(track.name, kMostNameBytes);
     for (const int each : {track.width, track.banking, track.scenery, track.start, static_cast<int>(track.corners.size())}) {
@@ -75,8 +96,12 @@ void write(Writer& w, const OwnTrack& track) {
         w.u16(static_cast<std::uint16_t>(each.z + OwnTrack::kReach));
         w.u8(static_cast<std::uint8_t>(each.radius));
     }
+    w.u16(static_cast<std::uint16_t>(track.props.size()));
+    if (!track.props.empty()) {
+        w.u32(sum_of(track.props));
+    }
 }
-bool read(Reader& in, OwnTrack& track) {
+bool read(Reader& in, OwnTrack& track, const std::vector<OwnTrack::Prop>& props) {
     std::uint8_t width = 0, banking = 0, scenery = 0, start = 0, count = 0;
     if (!in.text(track.name, kMostNameBytes) || !in.u8(width) || !in.u8(banking) || !in.u8(scenery) || !in.u8(start) || !in.u8(count) || count > OwnTrack::kMostCorners) {
         return false;
@@ -94,6 +119,12 @@ bool read(Reader& in, OwnTrack& track) {
         }
         each = {x - OwnTrack::kReach, z - OwnTrack::kReach, radius};
     }
+    std::uint16_t beside = 0;
+    std::uint32_t sum = 0;
+    if (!in.u16(beside) || (beside > 0 && (!in.u32(sum) || beside != props.size() || sum != sum_of(props)))) {
+        return false;
+    }
+    track.props = beside > 0 ? props : std::vector<OwnTrack::Prop>{};
     track.name = clean_name(track.name);
     OwnTrack tidy = track;
     tidy.tidy();
@@ -112,14 +143,14 @@ void write(Writer& w, const Plan& plan) {
         write(w, plan.own);
     }
 }
-bool read(Reader& in, Plan& plan) {
+bool read(Reader& in, Plan& plan, const std::vector<OwnTrack::Prop>& props) {
     std::uint8_t bits = 0, time = 0, weather = 0, paving = 0, laps = 0, bots = 0;
     if (!in.u8(bits) || !in.u8(time) || !in.u8(weather) || !in.u8(paving) || !in.u8(laps) || !in.u8(bots) || bits > 127 || std::popcount(bits & 95u) > 1 || ((bits & 32) != 0 && (bits & 5) != 0) ||
         time >= static_cast<int>(Daytime::Count) || weather >= static_cast<int>(Weather::Count) || paving > 2 || laps < 1 || bots >= kMostCars) {
         return false;
     }
     plan = {(bits & 1) != 0, time, paving, laps, bots, (bits & 2) != 0, (bits & 4) != 0, weather, (bits & 8) != 0, (bits & 16) != 0, (bits & 32) != 0, {}};
-    return (bits & 64) == 0 || read(in, plan.own);
+    return (bits & 64) == 0 || read(in, plan.own, props);
 }
 
 }  // namespace
@@ -235,9 +266,9 @@ Bytes encode_round(const RoundConfig& round) {
     return w.bytes();
 }
 
-bool decode_round(Reader& in, RoundConfig& round) {
+bool decode_round(Reader& in, RoundConfig& round, const std::vector<OwnTrack::Prop>& props) {
     std::uint8_t count = 0;
-    if (!in.u8(round.number) || !read(in, round.plan) || !in.u32(round.seed) || !in.u8(count) || count < 1 || count > kMostCars) {
+    if (!in.u8(round.number) || !read(in, round.plan, props) || !in.u32(round.seed) || !in.u8(count) || count < 1 || count > kMostCars) {
         return false;
     }
     round.cars.assign(count, {});
@@ -329,10 +360,30 @@ Bytes HostSession::roster() const {
     return w.bytes();
 }
 
-void HostSession::tell_everyone(const Bytes& message) {
+void HostSession::send_plan(Peer& peer, const Bytes& message, const Plan& plan) {
+    const std::vector<OwnTrack::Prop>& props = plan.own.props;
+    if (!props.empty() && peer.props != props) {
+        for (std::size_t from = 0; from < props.size(); from += kPropsAtOnce) {
+            const std::size_t count = std::min(props.size() - from, kPropsAtOnce);
+            Writer w;
+            w.u8(kProps);
+            w.u16(static_cast<std::uint16_t>(from));
+            w.u8(static_cast<std::uint8_t>(count));
+            for (std::size_t i = 0; i < count; ++i) {
+                w.u32(packed(props[from + i]));
+            }
+            peer.link.send(w.bytes());
+        }
+        peer.props = props;
+    }
+    peer.link.send(message);
+}
+
+void HostSession::tell_roster() {
+    const Bytes all = roster();
     for (Peer& peer : peers_) {
         if (peer.id >= 0) {
-            peer.link.send(message);
+            send_plan(peer, all, plan_);
         }
     }
 }
@@ -340,14 +391,14 @@ void HostSession::tell_everyone(const Bytes& message) {
 void HostSession::set_look(const Look& look) {
     if (!(players_.front().look == look)) {
         players_.front().look = look;
-        tell_everyone(roster());
+        tell_roster();
     }
 }
 
 void HostSession::set_plan(const Plan& plan) {
     if (!(plan_ == plan)) {
         plan_ = plan;
-        tell_everyone(roster());
+        tell_roster();
     }
 }
 
@@ -355,7 +406,7 @@ void HostSession::add_points(int id, int points) {
     for (Player& each : players_) {
         if (each.id == id) {
             each.points += points;
-            tell_everyone(roster());
+            tell_roster();
         }
     }
 }
@@ -373,9 +424,9 @@ const RoundConfig& HostSession::start(RoundConfig round) {
         peer.in_round = round_.car_of(peer.id) >= 0;
         peer.ready = false;
         if (peer.id >= 0) {
-            peer.link.send(all);
+            send_plan(peer, all, plan_);
             if (peer.in_round) {
-                peer.link.send(w.bytes());
+                send_plan(peer, w.bytes(), round_.plan);
             }
         }
     }
@@ -392,7 +443,7 @@ void HostSession::back_to_lobby() {
         }
         peer.in_round = peer.ready = false;
     }
-    tell_everyone(roster());
+    tell_roster();
 }
 
 bool HostSession::lineup_changed() const {
@@ -570,7 +621,7 @@ void HostSession::welcome(Address at, std::uint64_t token) {
     peer.id = next_id_;
     next_id_ = (next_id_ + 1) % 250;
     players_.push_back({peer.id, unique(peer.name, peer.id), peer.look, 0});
-    tell_everyone(roster());
+    tell_roster();
 }
 
 void HostSession::hear(Peer& peer, const Bytes& message) {
@@ -587,7 +638,7 @@ void HostSession::hear(Peer& peer, const Bytes& message) {
             for (Player& each : players_) {
                 if (each.id == peer.id && !(each.look == look)) {
                     each.look = look;
-                    tell_everyone(roster());
+                    tell_roster();
                 }
             }
         }
@@ -608,7 +659,7 @@ void HostSession::drop(std::size_t index) {
     peers_.erase(peers_.begin() + static_cast<std::ptrdiff_t>(index));
     if (id >= 0) {
         std::erase_if(players_, [id](const Player& p) { return p.id == id; });
-        tell_everyone(roster());
+        tell_roster();
     }
 }
 
@@ -747,7 +798,7 @@ void GuestSession::hear(const Bytes& message) {
         Plan plan;
         bool playing = false;
         std::uint8_t count = 0;
-        if (!read(in, plan) || !in.flag(playing) || !in.u8(count) || count > kMostPlayers) {
+        if (!read(in, plan, props_) || !in.flag(playing) || !in.u8(count) || count > kMostPlayers) {
             return;
         }
         std::vector<Player> all(count);
@@ -769,11 +820,26 @@ void GuestSession::hear(const Bytes& message) {
         playing_ = playing;
     } else if (kind == kStart) {
         RoundConfig round;
-        if (decode_round(in, round) && round.car_of(id_) >= 0) {
+        if (decode_round(in, round, props_) && round.car_of(id_) >= 0) {
             start_ = std::move(round);
             ended_ = false;
             snapshots_.clear();
             news_.clear();
+        }
+    } else if (kind == kProps) {
+        std::uint16_t from = 0;
+        std::uint8_t count = 0;
+        if (!in.u16(from) || !in.u8(count) || from + count > OwnTrack::kMostProps || (from > 0 && from != props_.size())) {
+            return;
+        }
+        props_.resize(from);
+        for (int i = 0; i < count; ++i) {
+            std::uint32_t one = 0;
+            OwnTrack::Prop it;
+            if (!in.u32(one) || !unpacked(one, it)) {
+                return;
+            }
+            props_.push_back(it);
         }
     } else if (kind == kLobby) {
         ended_ = true;

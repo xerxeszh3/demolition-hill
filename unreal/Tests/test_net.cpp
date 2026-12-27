@@ -264,6 +264,43 @@ void test_session() {
     net.host.set_plan(plan);
     net.run(2.0);
     check(a.plan() == plan && c.plan().own == OwnTrack::examples()[1] && c.plan().arcade, "or one that somebody has drawn");
+    // With things beside it, as many as there may be: they go ahead in messages of their own.
+    plan.own.name = "Dressed";
+    TrackDrawing drawing(plan.own);
+    for (int i = 0; i < 4000 && drawing.track().props.size() < static_cast<std::size_t>(OwnTrack::kMostProps); ++i) {
+        const int at = drawing.add_prop(i % static_cast<int>(PropIs::Count), -290.0 + i * 37 % 581, -290.0 + i * 101 % 577);
+        if (!drawing.look().good()) {
+            drawing.remove_prop(at);
+        }
+    }
+    plan.own = drawing.track();
+    check(plan.own.props.size() == static_cast<std::size_t>(OwnTrack::kMostProps), "too few things to try");
+    net.host.set_plan(plan);
+    net.run(3.0);
+    check(a.plan() == plan && b.plan() == plan && c.plan() == plan, "or one with things beside it");
+    plan.own.props.resize(3);
+    net.host.set_plan(plan);
+    plan.laps = 7;
+    net.host.set_plan(plan);
+    net.run(2.0);
+    check(a.plan() == plan && c.plan() == plan, "or with less");
+    {
+        RoundConfig one;
+        one.plan = plan;
+        one.plan.arcade = false;
+        one.cars.push_back({0, "One"});
+        const Bytes sent = encode_round(one);
+        RoundConfig back;
+        Reader in(sent), again(sent), wrong(sent);
+        std::vector<OwnTrack::Prop> others = plan.own.props;
+        others[1].turn = (others[1].turn + 1) % 360;
+        check(decode_round(in, back, plan.own.props) && back == one, "a round with things beside the track");
+        check(!decode_round(again, back) && !decode_round(wrong, back, others), "a round with other things there");
+    }
+    plan.own.props.clear();
+    net.host.set_plan(plan);
+    net.run(2.0);
+    check(a.plan() == plan && c.plan().own.props.empty(), "or none again");
     for (int bits = 0; bits < 128; ++bits) {
         RoundConfig one;
         one.plan.hill = (bits & 1) != 0;
@@ -294,6 +331,7 @@ void test_session() {
     for (int i = 0; i < kMostCars; ++i) {
         crowded.cars.push_back({i, clean_name("\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96"), 1, {0.5, 0.25, 0.0}, 3, 1});
     }
+    crowded.plan.own.props = drawing.track().props;
     const Bytes most = encode_round(crowded);
     std::printf("the largest round takes %zu bytes\n", most.size() + 1);
     check(most.size() + 1 <= kMessageMost, "the largest round doesn't fit");
@@ -311,10 +349,12 @@ void test_session() {
         check(!decode_round(in, back), "a bad track gets in, " + std::to_string(i));
     }
 
-    const RoundConfig round = net.host.start(round_for(net.host, 3, true));
+    RoundConfig first = round_for(net.host, 3, false);
+    first.plan.own = drawing.track();
+    const RoundConfig round = net.host.start(first);
     net.run(2.0);
     const auto got = a.take_start();
-    check(got && *got == round && got->car_of(a.id()) == net.host.round().car_of(a.id()) && a.playing() && b.take_start(), "the round begins for everyone");
+    check(round.plan.own.props.size() > 300 && got && *got == round && got->car_of(a.id()) == net.host.round().car_of(a.id()) && a.playing() && b.take_start(), "the round begins for everyone");
     check(!a.take_start(), "... once");
     check(net.host.loading().size() == 3, "nobody's there yet");
     a.steer({1, 2, 3}, net.now);

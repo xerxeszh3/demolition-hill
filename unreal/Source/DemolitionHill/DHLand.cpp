@@ -407,7 +407,7 @@ void ADHLand::StackWrecks(const Land& There)
 	int32 Count = 0;
 	for (const Item& One : There.items())
 	{
-		if (One.what != Thing::Wreck || (bDeck && ++Count % 3 != 0))
+		if (One.what != Thing::Wreck || (bDeck && !One.by_hand && ++Count % 3 != 0))
 		{
 			continue;
 		}
@@ -466,7 +466,8 @@ void ADHLand::Light(const Land& There, float Share)
 		Pose Base;
 		Base.origin = One.at;
 		const Pose At = In(Base, {}, Up, One.yaw);
-		const double Away = FMath::Sqrt(One.at.x * One.at.x + One.at.z * One.at.z);
+		// Those somebody has put there come first.
+		const double Away = FMath::Sqrt(One.at.x * One.at.x + One.at.z * One.at.z) - (One.by_hand ? 10000.0 : 0.0);
 		if (One.what == Thing::StreetLamp)
 		{
 			Glows.Add({At.to_world({0.0, One.size.y - 0.5, 2.3}), 260.0f, 24.0f, Away});
