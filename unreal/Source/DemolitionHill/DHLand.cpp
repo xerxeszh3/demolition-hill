@@ -51,7 +51,7 @@ namespace
 		int32 Size = 0;
 		TArray<FColor> Near, Far, Slope;
 	};
-	FMaps Kept[4];
+	FMaps Kept[Land::kLands];
 
 	UTexture2D* MakeTexture(const TArray<FColor>& Pixels, int32 Size, bool bColor)
 	{
@@ -172,7 +172,7 @@ void ADHLand::Build(ADHTrack* Track, float Lamps)
 
 void ADHLand::MakeMaps(const Land& There)
 {
-	FMaps& Maps = Kept[int32(There.scenery())];
+	FMaps& Maps = Kept[There.which()];
 	const int32 Size = UDHUserSettings::OnDeck() ? 1024 : 2048;
 	if (Maps.Size != Size)
 	{

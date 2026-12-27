@@ -14,6 +14,7 @@
 #include "dh/port/car_specs.hpp"
 #include "dh/port/chassis.hpp"
 #include "dh/port/land.hpp"
+#include "dh/port/road.hpp"
 
 #include "DHConvert.h"
 #include "DHSettings.h"
@@ -30,6 +31,7 @@ namespace
 {
 	constexpr int32 LookFloats = 6;
 	constexpr int32 TowerCount = 8;
+	constexpr int32 LongTowerCount = 14;  // on the long way round
 	constexpr double ArenaTowers[] = {0.12, 0.5, 0.88};  // of the way round each of its turns: the stands fill its sides
 	constexpr double TowerHeight = 18.2;
 	constexpr int32 DeckShadows = 2;  // towers that cast them on a Steam Deck
@@ -221,7 +223,7 @@ void ADHFair::BuildTowers()
 {
 	const double Outside = Oval.track_width * 0.5 + 7.0;
 	const std::vector<dh::port::OvalTrack::Loop> Loops = Oval.loops(Oval.track_width * 0.5);
-	const int32 Count = Oval.arena ? 2 * UE_ARRAY_COUNT(ArenaTowers) : TowerCount;
+	const int32 Count = Oval.arena ? 2 * UE_ARRAY_COUNT(ArenaTowers) : Oval.circuit == dh::port::Road::kCounty ? LongTowerCount : TowerCount;
 	const int32 Each = Count / int32(Loops.size());
 	for (int32 i = 0; i < Count; ++i)
 	{
@@ -516,8 +518,7 @@ void ADHFair::BuildBooths()
 
 void ADHFair::BuildFerrisWheel()
 {
-	// On the road course it stands in the crook of the track.
-	const Pose Stand = Facing(Oval.road ? Vec3{-34.0, 0.0, -66.0} : Vec3{0.0, 0.0, -Oval.reach_ahead() - 45.0}, -Back);
+	const Pose Stand = Facing(dh::port::Land::wheel(Oval), -Back);
 	const Vec3 Hub{0.0, WheelRadius + 2.0, 0.0};
 	const FLinearColor Frame(0.4f, 0.4f, 0.45f);
 	for (const double Side : {-1.0, 1.0})

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dh/port/land.hpp"
+#include "dh/port/road.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -107,7 +108,15 @@ double to_box(double x, double z, double from_x, double to_x, double from_z, dou
 }  // namespace
 
 Scenery Land::scenery_of(const OvalTrack& track) {
-    return track.arena ? Scenery::Harbour : track.road ? Scenery::Mountains : track.eight ? Scenery::Desert : Scenery::Farmland;
+    return track.arena ? Scenery::Harbour : track.road && track.circuit == Road::kCourse ? Scenery::Mountains : track.eight ? Scenery::Desert : Scenery::Farmland;
+}
+
+Vec3 Land::wheel(const OvalTrack& track) {
+    if (track.road) {
+        // In the crook of the track, on either of them.
+        return track.circuit == Road::kCounty ? Vec3{-12.0, 0.0, -116.0} : Vec3{-34.0, 0.0, -66.0};
+    }
+    return {0.0, 0.0, -track.reach_ahead() - 45.0};
 }
 
 double Land::parking() const {
@@ -341,14 +350,24 @@ void Land::farmland() {
         beside(-18.0, 16.0, Thing::Windpump, 0.3, {2.0, 12.0, 2.0}, 0);
         beside(-2.0, 18.0, Thing::Barn, kPi * 0.5, {8.0, 5.0, 14.0}, 2);
     };
-    farm(-215.0, -95.0, 0.5, 0);
-    farm(255.0, 105.0, -0.3, 1);
-    farm(-120.0, 330.0, 1.2, 0);
+    // The long circuit goes round one of them, and further out than the oval.
+    const bool county = track_.road;
+    if (county) {
+        farm(-104.0, 2.0, 0.5, 0);
+        farm(388.0, 118.0, -0.3, 1);
+        farm(-150.0, 372.0, 1.2, 0);
+        farm(-352.0, -128.0, 0.8, 1);
+    } else {
+        farm(-215.0, -95.0, 0.5, 0);
+        farm(255.0, 105.0, -0.3, 1);
+        farm(-120.0, 330.0, 1.2, 0);
+    }
     farm(150.0, -430.0, 0.9, 1);
     farm(560.0, -220.0, 0.2, 0);
     farm(-640.0, 210.0, -0.6, 0);
-    put(Thing::WaterTower, 196.0, -150.0, 0.0, {9.0, 34.0, 9.0});
-    yard(196.0, -150.0, 9.0);
+    const double tower = county ? 306.0 : 196.0;
+    put(Thing::WaterTower, tower, -150.0, 0.0, {9.0, 34.0, 9.0});
+    yard(tower, -150.0, 9.0);
     poles();
 
     const auto woods = [this](double x, double z) { return rolling(x, z, 520.0, 3, 63) > 0.63 && std::hypot(x, z) > level_ + 160.0; };

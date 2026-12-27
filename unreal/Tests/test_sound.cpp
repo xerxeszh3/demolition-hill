@@ -56,7 +56,8 @@ std::shared_ptr<SoundBank> load_bank() {
     for (int i = 1; i < static_cast<int>(Horn::Count); ++i) {
         bank->add(horn_name(static_cast<Horn>(i)), horn_noise(static_cast<Horn>(i)));
     }
-    {
+    for (const std::string& name : item_noises()) {
+        bank->add(name, item_noise(name));
     }
     return bank;
 }
@@ -381,6 +382,41 @@ void test_rain(const std::shared_ptr<SoundBank>& bank) {
     check(wet > dry + 3.0 && wet < -16.0, "tyres don't hiss in the wet");
 }
 
+// What an arcade race's items sound like: loud enough, clean, and where they are.
+void test_items(const std::shared_ptr<SoundBank>& bank) {
+    for (const std::string& name : item_noises()) {
+        const std::vector<float>& noise = bank->find(name)->samples;
+        double most = 0.0, sum = 0.0;
+        for (const float each : noise) {
+            most = std::max(most, std::abs(static_cast<double>(each)));
+            sum += each;
+        }
+        std::printf("%s: %.2f s\n", name.c_str(), bank->find(name)->length());
+        check(most > 0.8 && most < 0.9 && std::abs(sum / static_cast<double>(noise.size())) < 0.02, name + " is off");
+        check(std::abs(noise.front()) < 0.1 && std::abs(noise.back()) < 0.01, name + " clicks");
+        check(bank->find(name)->length() < 3.0, name + " never ends");
+    }
+    SoundScene scene(bank, {1.0, 1.0}, {}, 5);
+    Ear ear;
+    const std::vector<CarNoise> cars{car_at({0.0, 0.0, 0.0}, true), car_at({40.0, 0.0, 0.0})};
+    const auto heard = [&](ItemNoise item) {
+        RoundNoise round;
+        round.items = {item};
+        const MixCue cue = scene.update(0.01, ear, cars, round, {});
+        const auto clip = bank->find(item.kind);
+        for (const VoiceCue& voice : cue.voices) {
+            if (voice.clip == clip) {
+                return static_cast<double>(voice.heard.left + voice.heard.right);
+            }
+        }
+        return 0.0;
+    };
+    const double near = heard({"item_bang", {5.0, 0.0, 0.0}, 0.0, -1, false}), far = heard({"item_clang", {90.0, 0.0, 0.0}, 0.0, -1, false});
+    check(near > far * 3.0 && far > 0.0, "a bang is as loud from far away");
+    check(heard({"item_got_it", {}, 0.0, -1, true}) > 0.3, "you don't hear what you've got");
+    check(heard({"item_nitro", {}, 0.0, 1, false}) > 0.0 && heard({"item_hook", {}, 0.0, 17, false}) > 0.0, "nothing from a car");
+}
+
 void test_horns(const std::shared_ptr<SoundBank>& bank) {
     for (int i = 1; i < static_cast<int>(Horn::Count); ++i) {
         const std::vector<float>& noise = bank->find(horn_name(static_cast<Horn>(i)))->samples;
@@ -576,6 +612,7 @@ int main(int argc, char** argv) {
     test_contacts(bank);
     test_rain(bank);
     test_horns(bank);
+    test_items(bank);
     test_inside(bank);
     test_crowd(bank);
     test_mix(bank);

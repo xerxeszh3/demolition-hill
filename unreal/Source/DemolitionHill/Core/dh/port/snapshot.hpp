@@ -86,6 +86,8 @@ struct InputNews {
     vehicle::DriverInput input;
     bool horn = false;
     std::uint8_t resets = 0;  // counts up when the player wants to be put back on the track
+    std::uint8_t uses = 0;    // and when what's in the box is used, in an arcade race...
+    bool back = false;        // ... over the shoulder
 };
 Bytes encode_input(const InputNews& news);
 bool decode_input(const Bytes& data, InputNews& news);

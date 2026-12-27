@@ -8,6 +8,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
+#include "DHArcade.h"
 #include "DHBodywork.h"
 #include "DHCar.h"
 #include "DHMenu.h"
@@ -46,7 +47,7 @@ dh::port::Look ADHGameMode::MyLook() const
 dh::port::Plan ADHGameMode::MyPlan() const
 {
 	const FDHChoices& It = Session->Choices;
-	return {It.Hill(), It.Time, It.Paving, It.Laps, It.Bots, It.Eight(), It.Derby(), It.Weather, It.Road()};
+	return {It.Hill(), It.Time, It.Paving, It.RaceLaps(), It.Bots, It.Eight(), It.Derby(), It.Weather, It.Road(), It.County(), It.Arcade()};
 }
 
 /** Host: puts a round together from whoever is here, and tells them. */
@@ -237,6 +238,11 @@ void ADHGameMode::RunHost()
 			It.ResetAt = Now;
 			Cars[Index]->PutBack();
 		}
+		if (News.uses != It.Uses)
+		{
+			It.Uses = News.uses;
+			Cars[Index]->UseItem(News.back);
+		}
 	}
 	for (int32 i = 0; i < Cars.Num(); ++i)
 	{
@@ -411,6 +417,19 @@ void ADHGameMode::RunGuest()
 	}
 	for (const dh::port::Bytes& Data : Guest.take_news())
 	{
+		if (dh::port::is_arcade(Data))
+		{
+			std::vector<dh::port::ArcadeEvent> Heard;
+			if (Field->Arcade.on() && dh::port::decode_arcade(Data, Round.number, Cars.Num(), Heard))
+			{
+				FScopeLock Hold(&Field->Lock);
+				for (const dh::port::ArcadeEvent& Each : Heard)
+				{
+					Field->Arcade.hear(Each);
+				}
+			}
+			continue;
+		}
 		std::vector<dh::port::KnockNews> Knocks;
 		dh::port::decode_knocks(Data, Round.number, Cars.Num(), Knocks);
 		for (const dh::port::KnockNews& Each : Knocks)
@@ -431,6 +450,8 @@ void ADHGameMode::RunGuest()
 		News.input = Car->Steering();
 		News.horn = Car->Honks();
 		News.resets = Car->ResetsWanted();
+		News.uses = Car->ItemsWanted();
+		News.back = Car->WantedBack();
 		Trip.sent(News.number, Now);
 		Guest.steer(dh::port::encode_input(News), Now);
 	}
@@ -533,6 +554,21 @@ void ADHGameMode::RunGuestTest()
 		Rounds += FString::Printf(TEXT("%.1f s: %s\n"), Elapsed, *How);
 	}
 	bWasOver = bOver;
+	if (Items_)
+	{
+		// Whatever it finds it uses, every other time over its shoulder.
+		const dh::port::Arcade::Car& Mine = Items_->Mine();
+		if (Mine.uses < HadUses)
+		{
+			++ItemsGone;
+		}
+		HadUses = Mine.uses;
+		if (Mine.uses > 0 && Mine.opening <= 0.0 && Elapsed > UseAt)
+		{
+			UseAt = Elapsed + 1.0;
+			Car->UseItem(ItemsTried++ % 2 == 1);
+		}
+	}
 	const double Moments[] = {4.0, 25.0, 60.0, 90.0};
 	if (Pictures < UE_ARRAY_COUNT(Moments) && Elapsed > Moments[Pictures])
 	{
@@ -547,6 +583,10 @@ void ADHGameMode::FinishGuestTest()
 	if (!Net().Code().IsEmpty())
 	{
 		Report += FString::Printf(TEXT("joined by the code %s, %s\n"), *Net().Code(), Net().Relayed() ? TEXT("by relay") : TEXT("straight to the host"));
+	}
+	if (Items_)
+	{
+		Report += Items_->Tally() + FString::Printf(TEXT("asked to use %d things, %d gone\n"), ItemsTried, ItemsGone);
 	}
 	Report += FString::Printf(TEXT("%d snapshots, %.0f ms there and back\n"), Shots, Trip.seconds() * 1000.0);
 	const auto When = [this](double Tick) { return (Tick - TestGo) / FDHField::StepsPerSecond; };

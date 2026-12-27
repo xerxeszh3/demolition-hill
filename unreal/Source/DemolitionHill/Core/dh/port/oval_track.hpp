@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <vector>
 
 #include "dh/port/vec.hpp"
@@ -33,10 +34,13 @@ public:
     static OvalTrack figure_eight(vehicle::Paving paving = vehicle::Paving::Clay);
     static OvalTrack derby_arena(vehicle::Paving paving = vehicle::Paving::Clay);
     static OvalTrack road_course(vehicle::Paving paving = vehicle::Paving::Clay);
+    // The long one of the arcade races: a road too, only another and wider.
+    static OvalTrack county_loop(vehicle::Paving paving = vehicle::Paving::Clay);
 
     bool eight = false;
     bool arena = false;
     bool road = false;
+    int circuit = 0;  // which one, see Road::course
     vehicle::Paving paving = vehicle::Paving::Clay;
     bool raining = false;  // not on snow
     double straight_length = 100.0;
@@ -158,6 +162,8 @@ private:
 // The line `lateral` metres outside the centreline, or the ones (the eight has
 // two) that far inside. An arena has no inside.
 std::vector<Outline> outlines(const OvalTrack& track, double lateral);
+// The level ground in such a ring that's gone round the way the cars go, as triangles.
+std::vector<std::array<int, 3>> fill(const std::vector<Vec3>& ring);
 
 // native/core only knows the oval, so the others ask it about the spot that
 // lies at the same place in the lap there.

@@ -115,6 +115,10 @@ void FDHField::StartRace(const dh::port::OvalTrack& Oval)
 	FScopeLock Hold(&Lock);
 	Cars = All;
 	Race.start(Actors.Num(), Laps, Oval.lap_length());
+	if (Arcade.on())
+	{
+		Arcade.restart();
+	}
 	Derby.start(Actors.Num());
 	++Rounds;
 }
@@ -178,6 +182,10 @@ void ADHCar::Setup(const ADHTrack* Track, const dh::port::CarSetup& What, EDHDri
 	Oval = Track->Shape();
 	Ground = Oval.ground();
 	Spec = What;
+	if (bArcade)
+	{
+		dh::port::make_arcade(Spec);
+	}
 	Chassis = dh::port::Chassis(Spec.params);
 	Chassis.backs_up_aboard = Driving == EDHDriver::Player || Driving == EDHDriver::Remote;
 	Chassis.mount_height = Spec.mount_height;
@@ -382,6 +390,37 @@ void ADHCar::PutBack()
 void ADHCar::Repair()
 {
 	Body->Repair();
+}
+
+void ADHCar::Tow()
+{
+	Body->Repair();
+	bWantsReset = true;
+}
+
+void ADHCar::Struck(const Vec3& At, double Impulse)
+{
+	// Each is another thing to be hit by, and not the last one still leaning on it.
+	Body->Touch(MAX_uint64 - 2 - ++Strikes, DHConvert::Position(At), Lower->GetComponentLocation() - DHConvert::Position(At), Impulse);
+}
+
+void ADHCar::UseItem(bool bBack)
+{
+	if (!Field || !Field->Arcade.on())
+	{
+		return;
+	}
+	if (Field->bGuest)
+	{
+		++Uses;  // the host sees to it
+		bUsedBack = bBack;
+		return;
+	}
+	FScopeLock Hold(&Field->Lock);
+	if (!Field->Held())
+	{
+		Field->Arcade.use(FieldIndex, Field->Race, bBack);
+	}
 }
 
 void ADHCar::Stop()
@@ -770,6 +809,11 @@ bool ADHCar::Drive(const dh::port::BodyState& State, bool bAboard, double DeltaT
 		{
 			FScopeLock Hold(&Field->Lock);
 			Racer.top_speed = Field->Race.home(FieldIndex) ? dh::port::kCoolDownSpeed : std::numeric_limits<double>::infinity();
+			if (Field->Arcade.on())
+			{
+				Racer.go_for = Field->Arcade.bot_lane(FieldIndex);
+				Racer.sticky = dh::port::kArcadeGrip;
+			}
 		}
 		Raw = Racer.update(Oval, Chassis, State, Others, DeltaTime);
 	}
@@ -842,9 +886,26 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	}
 	dh::port::TrackCoords At = Oval.coords(State.pose.origin, Clock.along());
 	bool bRuns;
+	double Condition = 1.0;
+	dh::port::Arcade::Influence Items;
+	Items.grip = 1.0;
+	if (bInField)
+	{
+		FScopeLock Hold(&Field->Lock);
+		if (Field->Arcade.on())
+		{
+			Items = Field->Arcade.influence(FieldIndex);
+		}
+	}
 	{
 		FScopeLock Hold(&Lock);
-		Chassis.sim().set_modifiers(Crashes ? Crashes->Body(CrashIndex).shaken.on(Handling) : Handling);
+		dh::vehicle::HandlingModifiers Changes = Crashes ? Crashes->Body(CrashIndex).shaken.on(Handling) : Handling;
+		for (double& Each : Changes.grip)
+		{
+			Each *= Items.grip;
+		}
+		Condition = Shared.Engine;
+		Chassis.sim().set_modifiers(Changes);
 		bRuns = bAlive;
 	}
 	const bool bStuck = Who == EDHDriver::Racer && bRuns && (Field && Field->Trailer ? Hunter.stuck() : Field && Field->bDerby ? Rammer.stuck() : Racer.stuck());
@@ -896,6 +957,12 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 			const dh::port::CrashBody& Crash = Crashes->Body(CrashIndex);
 			DHBody::PushAll(Handle, Crash.force, Crash.torque);
 		}
+		if (Items.any())
+		{
+			dh::port::BodyState Moved = State;
+			Items.on(Moved, std::any_of(Hits.begin(), Hits.end(), [](const dh::port::WheelHit& Each) { return Each.hit; }), DeltaTime);
+			DHBody::Send(Handle, Moved);
+		}
 	}
 	bool bAboard = false;
 	double Shove = 0.0;
@@ -931,6 +998,15 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	{
 		FScopeLock Hold(&Field->Lock);
 		Field->Cars[FieldIndex] = {State.pose, State.linear_velocity, FieldIndex, bRuns, bAboard, Shove, bAboard && Chassis.foot_down()};
+		if (Field->Arcade.on())
+		{
+			dh::port::Arcade::Car& Its = Field->Arcade.car(FieldIndex);
+			Its.pose = State.pose;
+			Its.velocity = State.linear_velocity;
+			Its.alive = bRuns;
+			Its.bot = Who == EDHDriver::Racer && !bScripted;
+			Its.condition = Condition;
+		}
 	}
 
 	const bool bHeld = Field && Field->Held();
@@ -943,7 +1019,7 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	{
 		// The player may have the car repaired and carry on.
 		FScopeLock Hold(&Field->Lock);
-		Field->Race.update(FieldIndex, Clock, bRuns || Who == EDHDriver::Player || Who == EDHDriver::Remote, bHeld ? 0.0 : DeltaTime);
+		Field->Race.update(FieldIndex, Clock, bRuns || Who == EDHDriver::Player || Who == EDHDriver::Remote || Field->Arcade.on(), bHeld ? 0.0 : DeltaTime);
 	}
 
 	dh::vehicle::DriverInput Raw;
@@ -1147,6 +1223,10 @@ void ADHCar::ReadControls()
 	if (Pressed(EDHAction::Reset))
 	{
 		PutBack();
+	}
+	if (Pressed(EDHAction::Use))
+	{
+		UseItem(DHControls::Backwards(*Player));
 	}
 	UDHUserSettings* Settings = UDHUserSettings::Get();
 	if (Pressed(EDHAction::Gearbox))

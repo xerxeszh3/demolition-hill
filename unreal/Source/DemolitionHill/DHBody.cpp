@@ -149,13 +149,18 @@ void DHBody::PushAll(FBodyInstanceAsyncPhysicsTickHandle& Handle, const Vec3& Fo
 	Handle->AddTorque(DHConvert::Torque(Torque));
 }
 
+void DHBody::Send(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::BodyState& State)
+{
+	Handle->SetV(DHConvert::Position(State.linear_velocity));
+	Handle->SetW(DHConvert::Spin(State.angular_velocity));
+}
+
 void DHBody::Put(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::BodyState& State)
 {
 	const FTransform At = DHConvert::Transform(State.pose);
 	Handle->SetX(At.GetLocation());
 	Handle->SetR(At.GetRotation());
-	Handle->SetV(DHConvert::Position(State.linear_velocity));
-	Handle->SetW(DHConvert::Spin(State.angular_velocity));
+	Send(Handle, State);
 }
 
 void DHBody::Place(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::Pose& To)

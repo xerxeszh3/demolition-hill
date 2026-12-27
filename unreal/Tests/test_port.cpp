@@ -262,22 +262,24 @@ void test_eight() {
     check(laps == 1, "half the eight counts as a lap");
 }
 
-enum class Shape { Oval, Eight, Road };
+enum class Shape { Oval, Eight, Road, County };
 
 OvalTrack shaped(Shape shape, vehicle::Paving paving, bool raining = false) {
-    OvalTrack track = shape == Shape::Eight ? OvalTrack::figure_eight(paving) : shape == Shape::Road ? OvalTrack::road_course(paving) : OvalTrack();
+    OvalTrack track = shape == Shape::Eight ? OvalTrack::figure_eight(paving) : shape == Shape::Road ? OvalTrack::road_course(paving) : shape == Shape::County ? OvalTrack::county_loop(paving) : OvalTrack();
     track.paving = paving;
     track.raining = raining;
     return track;
 }
 
-const char* name_of(Shape shape) { return shape == Shape::Oval ? "oval" : shape == Shape::Eight ? "eight" : "road"; }
+const char* name_of(Shape shape) { return shape == Shape::Oval ? "oval" : shape == Shape::Eight ? "eight" : shape == Shape::Road ? "road" : "county loop"; }
 
 // The road course joins up with itself, finds its way back from any point,
 // leans the right way without a bump, and everything round it stays off it.
-void test_road() {
-    const OvalTrack track = OvalTrack::road_course();
-    const Road& course = Road::course();
+void test_road(bool county = false) {
+    const OvalTrack track = county ? OvalTrack::county_loop() : OvalTrack::road_course();
+    const Road& course = Road::course(track.circuit);
+    const char* const name = county ? "county loop" : "road course";
+    const double wall = (track.track_width + track.wall_thickness) * 0.5;
     const double lap = track.lap_length(), half = track.track_width * 0.5;
     double turned = 0.0, steepest = 0.0, sharpest = 0.0, jolt = 0.0;
     for (double along = 0.0; along < lap; along += 0.25) {
@@ -307,13 +309,14 @@ void test_road() {
     }
     // sin adds up to a little less than the angle itself
     check(std::abs(turned - 2.0 * kPi) < 0.01, "once round isn't once round");
-    std::printf("road course: %.0f m, %zu bends, racing line no tighter than %.0f m, %.1f%% uphill, %.3f m a step at most\n", lap, course.turns().size(), 1.0 / sharpest, steepest * 100.0, jolt);
-    check(lap > 450.0 && lap < 550.0 && course.turns().size() == 7, "it's another road course");
+    std::printf("%s: %.0f m, %zu bends, racing line no tighter than %.0f m, %.1f%% uphill, %.3f m a step at most\n", name, lap, course.turns().size(), 1.0 / sharpest, steepest * 100.0, jolt);
+    check(county ? lap > 1450.0 && lap < 1560.0 && course.turns().size() == 12 : lap > 450.0 && lap < 550.0 && course.turns().size() == 7, "it's another road course");
+    check(std::abs(track.pose_at(0.0).back.z - 1.0) < 1e-12, "the finishing straight isn't along z");
     check(1.0 / sharpest > 21.0, "the racing line is no better than the inside lane");
     check(steepest < 0.16 && jolt < 0.035, "the banking is a bump");
     check(track.height_at(0.0, half) < 0.1, "the start line isn't level");
     // Walls: closed, never on the road, facing the right way, whichever way it bends.
-    for (const double lateral : {9.35, -9.35, 16.0, -16.0}) {
+    for (const double lateral : {wall, -wall, 16.0, -16.0}) {
         const std::vector<Outline> lines = outlines(track, lateral);
         check(lines.size() == 1, "one wall on either side");
         const std::vector<double> stops = lines[0].stops();
@@ -322,17 +325,31 @@ void test_road() {
             const Pose at = lines[0].at(stops[i]);
             const double off = track.coords(at.origin).lateral;
             check(i == 0 || (at.origin - lines[0].at(stops[i - 1]).origin).length() < 1.9, "a wall with a jump");
-            check(off * lateral > 0.0 && std::abs(off) > 9.35 - 1e-6, "a wall on the track");
+            check(off * lateral > 0.0 && std::abs(off) > wall - 1e-6, "a wall on the track");
             check(at.right.cross(at.up).dot(at.back) > 0.999, "a wall inside out");
             check(track.coords(at.origin + at.right * 0.5).lateral > off, "a wall facing the wrong way");
         }
     }
-    // The infield can be laid out as a fan round its middle.
+    // The infield is filled once, and all of it.
     const Outline inside = outlines(track, -track.crest() - 2.0)[0];
-    const std::vector<double> round = inside.stops();
-    for (std::size_t i = 1; i < round.size(); ++i) {
-        check((inside.at(round[i - 1]).origin - inside.middle).cross(inside.at(round[i]).origin - inside.middle).y > 0.0, "the infield folds over itself");
+    std::vector<Vec3> ring;
+    double area = 0.0, filled = 0.0;
+    for (const double stop : inside.stops()) {
+        ring.push_back(inside.at(stop).origin);
+        ring.back().y = 0.0;
     }
+    ring.pop_back();  // the first again
+    for (std::size_t i = 0; i < ring.size(); ++i) {
+        area += ring[i].cross(ring[(i + 1) % ring.size()]).y * 0.5;
+    }
+    const std::vector<std::array<int, 3>> ground_there = fill(ring);
+    for (const std::array<int, 3>& it : ground_there) {
+        const Vec3 &a = ring[static_cast<std::size_t>(it[0])], &b = ring[static_cast<std::size_t>(it[1])], &c = ring[static_cast<std::size_t>(it[2])];
+        const double each = (b - a).cross(c - a).y * 0.5;
+        check(each > 0.0, "the infield folds over itself");
+        filled += each;
+    }
+    check(ground_there.size() == ring.size() - 2 && std::abs(filled - area) < 0.01 && area > 3000.0, "a hole in the infield");
     // Packed along the racing line, and loose away from it on either side.
     const TrackGround ground = track.ground();
     const auto mu = [&](double along, double lateral) {
@@ -347,7 +364,7 @@ void test_road() {
         off += mu(along, line > 0.0 ? line - 8.0 : line + 8.0);
         check(mu(along, half + 0.5) > 0.0 && mu(along, -half - 0.5) > 0.0, "no ground by the wall");
     }
-    std::printf("road course: grip of %.2f on the racing line, %.2f off it\n", on / spots, off / spots);
+    std::printf("%s: grip of %.2f on the racing line, %.2f off it\n", name, on / spots, off / spots);
     check(on > off * 1.15, "the racing line isn't where the grip is");
     // The slower the bend ahead, the slower it says; and there's room to brake.
     double slowest = 99.0;
@@ -356,10 +373,10 @@ void test_road() {
         check(now * now - then * then < 2.0 * 5.0 * 0.5 + 9.0, "too late to brake" + text(" at %.1f: %.1f, %.1f", along, now, then));
         slowest = std::min(slowest, now);
     }
-    check(slowest > 10.0 && slowest < 18.0, "no such corner speeds");
+    check(slowest > 10.0 && slowest < (county ? 24.0 : 18.0), "no such corner speeds");
     // Whoever stands along it isn't in the way of another piece of it.
     for (const OvalTrack::Stand& stand : track.stands()) {
-        for (const double out : {12.0, 20.0}) {
+        for (const double out : {wall + 2.65, 20.0}) {
             for (const double at : {-0.5, 0.0, 0.5}) {
                 check(track.coords(stand.at.to_world({out, 0.0, at * stand.length})).lateral > 11.5, "a grandstand on the track");
             }
@@ -382,7 +399,7 @@ void test_laps(vehicle::Paving paving, const char* name, double fastest, double 
         double strayed = 0.0;
         double sideways = 0.0;
         double lean = 0.0;
-        for (int i = 0; i < 120 * 150 && clock.laps() < 3; ++i) {
+        for (int i = 0; i < 120 * (shape == Shape::County ? 400 : 150) && clock.laps() < 3; ++i) {
             car.tick(driver.update(track, car.chassis, car.body), kStep);
             const TrackCoords at = track.coords(car.body.pose.origin, clock.along());
             clock.update(at.along, track.lap_length(), kStep);
@@ -882,6 +899,10 @@ void test_glass() {
         check(one.hit(impact) == other.hit(impact), "two games break different windows");
     }
     Spray spray;
+    Spray crate;
+    crate.burst(Muck::Wood, {0.0, 1.0, 0.0}, {0.0, 0.0, -20.0}, 6.0, 0.08, 50);
+    crate.cloud(Muck::Soot, {0.0, 1.0, 0.0}, 4.0, 0.8, 2.0, 0.7, 12);
+    check(crate.clods().size() == 50 && crate.puffs().size() == 12, "a crate flies apart");
     spray.shatter({{0.0, 1.0, 0.0}, {1.0, 1.0, 0.0}, {1.0, 1.5, 0.0}}, {0.0, 0.0, -10.0});
     check(spray.clods().size() > 30 && spray.clods()[0].muck == Muck::Glass, "a window leaves no crumbs");
     OvalTrack track;
@@ -1113,6 +1134,10 @@ int main() {
     test_laps(vehicle::Paving::Asphalt, "asphalt 8", 20.0, 32.0, Shape::Eight);
     test_laps(vehicle::Paving::Snow, "snow 8", 28.0, 44.0, Shape::Eight);
     test_road();
+    test_road(true);
+    test_laps(vehicle::Paving::Clay, "clay", 60.0, 125.0, Shape::County);
+    test_laps(vehicle::Paving::Asphalt, "asphalt", 60.0, 125.0, Shape::County);
+    test_laps(vehicle::Paving::Snow, "snow", 60.0, 150.0, Shape::County);
     test_laps(vehicle::Paving::Clay, "clay", 28.0, 46.0, Shape::Road);
     test_laps(vehicle::Paving::Asphalt, "asphalt", 26.0, 44.0, Shape::Road);
     test_laps(vehicle::Paving::Snow, "snow", 34.0, 58.0, Shape::Road);

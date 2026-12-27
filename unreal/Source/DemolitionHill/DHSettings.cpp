@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "DHSettings.h"
 
+#include "dh/port/arcade.hpp"
+#include "dh/port/oval_track.hpp"
+
 #include "Engine/Engine.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/FileManager.h"
@@ -24,6 +27,12 @@
 #include "DHPicture.h"
 #include "DemolitionHill.h"
 
+int32 FDHChoices::UsualLaps(int32 Circuit)
+{
+	const dh::port::OvalTrack On = Circuit == 0 ? dh::port::OvalTrack::county_loop() : Circuit == 2 ? dh::port::OvalTrack::figure_eight() : Circuit == 3 ? dh::port::OvalTrack::road_course() : dh::port::OvalTrack();
+	return dh::port::Arcade::laps_for(On.lap_length());
+}
+
 void FDHChoices::Clamp()
 {
 	Car = FMath::Clamp(Car, 0, int32(dh::port::BodyStyle::Count) - 1);
@@ -37,6 +46,8 @@ void FDHChoices::Clamp()
 	Bots = FMath::Clamp(Bots, 0, MostBots);
 	Rough = FMath::Clamp(Rough, 0, 2);
 	Laps = FMath::Clamp(Laps, 1, MostLaps);
+	Circuit = FMath::Clamp(Circuit, 0, Circuits - 1);
+	ArcadeLaps = FMath::Clamp(ArcadeLaps, 1, MostLaps);
 	Name = UTF8_TO_TCHAR(dh::port::clean_name(TCHAR_TO_UTF8(*Name)).c_str());
 	Address = Address.Left(24);
 }
@@ -306,20 +317,28 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	Choices.Time = FParse::Param(Line, TEXT("day")) ? int32(dh::port::Daytime::Afternoon) : Choices.Time;
 	FParse::Value(Line, TEXT("-time="), Choices.Time);
 	FParse::Value(Line, TEXT("-weather="), Choices.Weather);
-	Choices.Game = int32(FParse::Param(Line, TEXT("derby")) ? EDHGame::Derby : FParse::Param(Line, TEXT("eight")) ? EDHGame::Eight : FParse::Param(Line, TEXT("road")) ? EDHGame::Road : FParse::Param(Line, TEXT("race")) ? EDHGame::Race : EDHGame(Choices.Game));
+	Choices.Game = int32(FParse::Param(Line, TEXT("arcade")) ? EDHGame::Arcade : FParse::Param(Line, TEXT("derby")) ? EDHGame::Derby : FParse::Param(Line, TEXT("eight")) ? EDHGame::Eight : FParse::Param(Line, TEXT("road")) ? EDHGame::Road : FParse::Param(Line, TEXT("race")) ? EDHGame::Race : EDHGame(Choices.Game));
+	if (FParse::Value(Line, TEXT("-circuit="), Choices.Circuit))
+	{
+		Choices.Clamp();
+		Choices.ArcadeLaps = FDHChoices::UsualLaps(Choices.Circuit);
+	}
 	int32 Laps = 0;
 	const bool bAlone = Choices.Racing() || FParse::Param(Line, TEXT("slide")) || FParse::Param(Line, TEXT("crash"));
 	if (FParse::Value(Line, TEXT("-test="), Laps) && bAlone)
 	{
 		Choices.Bots = 0;
-		Choices.Laps = Laps;
+		Choices.Laps = Choices.ArcadeLaps = Laps;
 	}
-	FParse::Value(Line, TEXT("-laps="), Choices.Laps);
+	if (FParse::Value(Line, TEXT("-laps="), Choices.Laps))
+	{
+		Choices.ArcadeLaps = Choices.Laps;
+	}
 	FParse::Value(Line, TEXT("-bots="), Choices.Bots);
 	FParse::Value(Line, TEXT("-rough="), Choices.Rough);
 	FParse::Value(Line, TEXT("-player="), Choices.Name);
 	Choices.Clamp();
-	for (const TCHAR* Straight : {TEXT("play"), TEXT("drive"), TEXT("race"), TEXT("eight"), TEXT("road"), TEXT("derby"), TEXT("slide"), TEXT("crash")})
+	for (const TCHAR* Straight : {TEXT("play"), TEXT("drive"), TEXT("race"), TEXT("eight"), TEXT("road"), TEXT("derby"), TEXT("arcade"), TEXT("slide"), TEXT("crash")})
 	{
 		bInMenu &= !FParse::Param(Line, Straight);
 	}
@@ -395,7 +414,7 @@ FDHChoices UDHSession::Playing() const
 	FDHChoices It = Choices;
 	if (Event && Mine && Mine->car())
 	{
-		static_assert(int32(dh::port::Contest::Derby) == int32(EDHGame::Derby) && int32(dh::port::Contest::Road) == int32(EDHGame::Road) && int32(dh::port::Contest::Count) == int32(EDHGame::Count));
+		static_assert(int32(dh::port::Contest::Derby) == int32(EDHGame::Derby) && int32(dh::port::Contest::Road) == int32(EDHGame::Road) && int32(dh::port::Contest::Count) == int32(EDHGame::Arcade));
 		const dh::port::League& In = dh::port::league(Event->league);
 		It.Car = int32(Mine->car()->style);
 		It.Paint = Mine->car()->paint;

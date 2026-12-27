@@ -97,6 +97,10 @@ namespace
 				const dh::port::Horn Horn = static_cast<dh::port::Horn>(i);
 				New->add(dh::port::horn_name(Horn), dh::port::horn_noise(Horn));
 			}
+			for (const std::string& Name : dh::port::item_noises())
+			{
+				New->add(Name, dh::port::item_noise(Name));
+			}
 			if (Missing > 0)
 			{
 				UE_LOG(LogDemolitionHill, Warning, TEXT("%d recordings are missing; run import_art.py"), Missing);
@@ -164,6 +168,11 @@ void ADHSound::Follow(const ADHTrack* Track, const TArray<TObjectPtr<ADHCar>>& I
 	Output->Start();
 }
 
+void ADHSound::Play(const char* Kind, const dh::port::Vec3& At, double Db, int32 WithCar, bool bPlain)
+{
+	Items.push_back({Kind, At, Db, WithCar, bPlain});
+}
+
 void ADHSound::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -189,6 +198,7 @@ void ADHSound::Tick(float DeltaSeconds)
 	dh::port::RoundNoise Round;
 	const ADHGameMode* Mode = GetWorld()->GetAuthGameMode<ADHGameMode>();
 	Round.racing = true;
+	Round.items.swap(Items);
 	Round.rain = bRaining ? 1.0 : 0.0;
 	Round.finished = Mode && Mode->Decided();
 	Round.last_lap = Mode ? Mode->LastLap() : 0.0;

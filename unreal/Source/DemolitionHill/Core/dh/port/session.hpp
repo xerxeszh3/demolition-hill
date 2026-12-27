@@ -18,7 +18,7 @@ namespace dh::port {
 
 // Whoever plays together needs the same one: raise it with every change to
 // the packets or to how the cars drive.
-constexpr const char* kNetVersion = "unreal-11";
+constexpr const char* kNetVersion = "unreal-12";
 constexpr std::uint16_t kNetPort = 27015;
 constexpr int kMostPlayers = 16;
 constexpr int kMostCars = 16;
@@ -69,7 +69,10 @@ struct Plan {
     bool eight = false;  // a race on the figure eight
     bool derby = false;  // the last one running, in the arena
     int weather = 0;  // Weather
-    bool road = false;  // a race on the road course; at most one of the four
+    bool road = false;  // a race on the road course
+    bool county = false;  // a race on the long way round
+    // With crates and what comes out of them: any race. At most one of the other five.
+    bool arcade = false;
     bool operator==(const Plan&) const = default;
 };
 

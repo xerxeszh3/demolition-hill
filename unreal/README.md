@@ -7,14 +7,15 @@ measured against.
 
 | Folder | What it is | State |
 | --- | --- | --- |
-| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, crashes, a race's rules, a derby's with its arena and bots, the truck and trailer with the hill's rules and bots, the weather and what it does to the grip, the landscape round each layout, career mode's book-keeping, what tyres throw up and leave behind, everything you hear, and what goes over the network, in plain C++, on top of `native/core` | Drives like the Godot game but for the tyres and springs, and crashes its own way (see below) |
-| `Source/DemolitionHill/DH*` | The Unreal side: cars, the truck and its trailer, track, the county fair round it and the land round that, flying dirt and tyre tracks, falling snow and rain, sky and light, headlights, camera, menus, sound output, self-test | King of the hill, a race, a figure 8 or a demo derby against seven others, at any time of day and in any weather, or a career of them |
+| `Source/DemolitionHill/Core` | Track shape, car specs, chassis, driving aids, a test driver, the racers' traffic sense, crashes, a race's rules, arcade races with their crates and items, a derby's with its arena and bots, the truck and trailer with the hill's rules and bots, the weather and what it does to the grip, the landscape round each layout, career mode's book-keeping, what tyres throw up and leave behind, everything you hear, and what goes over the network, in plain C++, on top of `native/core` | Drives like the Godot game but for the tyres and springs, and crashes its own way (see below) |
+| `Source/DemolitionHill/DH*` | The Unreal side: cars, the truck and its trailer, track, the county fair round it and the land round that, flying dirt and tyre tracks, falling snow and rain, sky and light, headlights, camera, menus, sound output, self-test | King of the hill, a race, a figure 8, a demo derby or an arcade race against seven others, at any time of day and in any weather, or a career of them |
 | `Source/DHPicture`, `Shaders` | AMD's FSR in the place of Unreal's upscaler, and Anti-Lag 2 | Works; without `Scripts/get_fsr.py` it's left out |
 | `Art` | The cars and their textures (from `Scripts/fit_car.py`), the eleven drivers (from `Scripts/fit_drivers.py`), the twelve fans in the stands and how they move (from `Scripts/fit_fans.py`), a wheel and noise from the Godot game, a lump of mud, and a cloudy sky | |
 | `Scripts/fit_car.py` | Turns a downloaded car model into one of ours: size, wheels, panels that come off. All six cars and the truck are ([ASSETS.md](../ASSETS.md)) | Works |
 | `Scripts/fit_drivers.py` | Makes the people who drive out of MakeHuman's, seated and with their hands on the wheel | Works |
 | `Scripts/fit_fans.py` | Makes the fans out of the same people, lighter, and the ten things they do: watch, chat, clap, wave, jump... `--look FILE.png` draws them | Works |
 | `Scripts/grow_plants.py` | Grows the landscapes' trees, shrubs, cacti, corn and boulders into `Art/land`; `--look FILE.png` draws them | Works |
+| `Scripts/build_items.py` | Builds the crates of arcade races, what's in them and its pictures into `Art/arcade` | Works |
 | `Scripts/fit_trailer.py` | The same for the trailer and its ramp | Works |
 | `Scripts/get_fsr.py` | Fetches AMD's libraries for it into `build/fsr`, at one fixed version and checked | Works |
 | `Scripts/import_art.py` | Makes Unreal materials and meshes out of `Art` and `game/assets`, and brings the recordings over | Works |
@@ -27,6 +28,7 @@ Each layout has a landscape of its own, in every weather, at every time of day a
 | Layout | Where it is |
 | --- | --- |
 | Oval (king of the hill and race) | A county fair among farm fields: barns, silos, corn, hedgerows, a water tower |
+| County loop (arcade race) | The same fair and fields, with the track winding through them |
 | Figure 8 | A scrapyard in the red desert: stacked wrecks, cacti, mesas |
 | Road course | A valley of spruces with a lake, cabins and snowy peaks |
 | Arena | A harbour town: warehouses, containers, cranes, ships, and a skyline that lights up at night |
@@ -96,12 +98,36 @@ costs what it costs). It has to go all the way round to reach the ramp; to wait 
 are back after six seconds. The trailer's deck holds tyres better than it did, in the rain above all, the truck takes its turns a little
 slower in the rain, and leaning on somebody up there no longer makes them slide.
 
+## Arcade races
+
+*Arcade race* under *Game* in the menu, on a circuit of your choice: the county loop, 1.5 km and 22 m wide, made for it, or the oval,
+the figure 8 or the road course. Rows of crates stand across the track. Drive through one, and once it has come open you have something to use:
+F, or the right one of the four buttons (B, Circle). With Ctrl held, or the left stick pulled back, a throw goes over your shoulder.
+
+| Item | What it does |
+| --- | --- |
+| Nitro | Two or three seconds of blue fire out of the back |
+| Oil slick | Lies behind you for half a minute; whoever drives over it spins, you too |
+| Wrench | Flies straight ahead and spins whoever it hits |
+| Toolbox | Three wrenches |
+| Cherry bomb | Bounces along, and throws everybody near about when it goes off |
+| Spare tire | Rolls on and bounces off the walls |
+| Tow hook | A strap to the car ahead: it pulls you up and holds them back |
+| Mud bucket | On the windshield of everybody ahead |
+| Scrap armor | Plates all round that stop the next hit |
+| Duct tape | Mends your car |
+
+The further back you are the better what you find. The cars have more power and grip than otherwise, and take less harm; a wreck is towed back
+onto the track, repaired. The others smash crates and use what's in them as well, and everything works online: the host decides, and everybody sees the same.
+It follows the arcade mode of Jim Smith's [Demolition Hill](https://github.com/benzmac16v/demolition-hill) (GPL-3.0-or-later), which had the idea, the items and
+their rules; the track, the models, the pictures and the sounds here are our own, the sounds after his recipes. `Core/src/arcade.cpp` has the rules, `DHArcade.cpp` shows them.
+
 ## Horn and view
 
 H, or the left one of the four buttons (X, Square), is the horn: a meep in the hatch, two tones in the sedan, coupe and van,
 deeper ones in the wagon and the muscle car. Everybody hears it, online too. V, or pressing the right stick in, takes you to the driver's seat and back.
-In there you hear your own engine through the bulkhead and the others through the glass. C, or the right one of the four buttons (B,
-Circle), looks back for as long as you hold it: from behind the car you see what's chasing you, and from the seat you lean over to see out of the
+In there you hear your own engine through the bulkhead and the others through the glass. C, or pressing the left stick in,
+looks back for as long as you hold it: from behind the car you see what's chasing you, and from the seat you lean over to see out of the
 back window, if the car has one.
 
 Whoever honks with their side window broken also puts an arm out and a middle finger up. Everybody sees that as well.
@@ -253,9 +279,12 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-eight` | A race on the figure 8 |
 | `-road` | A race on the road course |
 | `-derby` | A demo derby: the last one running wins |
+| `-arcade` | An arcade race, with crates and items |
+| `-circuit=0..3` | With `-arcade`: on the county loop (without it), the oval, the figure 8 or the road course |
+| `-items` | With `-arcade -test`: finds and uses one item after another and takes pictures; with `-closeup` from close by |
 | `-frail=N` | Every knock costs N times as much, for a quick derby |
 | `-rough=0..2` | How the others drive: politely, rough (without it) or mean |
-| `-laps=1..50` | How long the race is (5 without it) |
+| `-laps=1..50` | How long the race is (5 without it, in an arcade race what the circuit takes) |
 | `-time=0..3` | Night, late afternoon (`-day` does the same), sunset, early morning |
 | `-weather=0..2` | Clear, rain, fog; on the snow light snow, heavy snow, fog |
 | `-paint=0..10` | The colour of your car |
@@ -267,7 +296,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-lookback` | Looking back all the time, for pictures |
 | `-honk` | Your car sounds its horn every three seconds |
 | `-smashed` | Every car starts with its windows broken |
-| `-breakdown=N` | With `-test`: everybody's engine dies after N seconds on the hill |
+| `-breakdown=N` | With `-test`: everybody's engine dies after N seconds on the hill or in an arcade race |
 | `-playstation` | Calls a gamepad's buttons by PlayStation's names |
 | `-slide` | Your car pulls the handbrake every three seconds, to look at skid marks and smoke |
 | `-lineup` | With `-test`: takes a picture of everybody at the wheel, car by car, and counts them; with `-behind` from there, with `-honk` they honk |
@@ -276,7 +305,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-crash` | With `-test`: your car drives into the wall, is hit until it falls apart, and is repaired |
 | `-deck` | With `-test -bots=1`: your car is put on the trailer, drives to and fro there and shoves the other one off |
 | `-drive` | Your car drives itself |
-| `-test=2` | It drives itself for two rounds, two derbies with `-derby`, or a `-race`, `-eight` or `-road` over two laps (alone unless `-bots` says so), leaves a report and pictures in `Saved/Test` and quits |
+| `-test=2` | It drives itself for two rounds, two derbies with `-derby`, or a `-race`, `-eight`, `-road` or `-arcade` over two laps (alone unless `-bots` says so), leaves a report and pictures in `Saved/Test` and quits |
 | `-name=X` | With `-test`: leaves them in `Saved/Test/X` |
 | `-seed=N` | With `-test`: other bots |
 | `-record=N` | With `-test`: also leaves the first N seconds of sound there |
@@ -324,7 +353,8 @@ guests play over lines with lag, jitter and loss, and feeds them garbage. `Tests
 events each and checks that nobody gets stuck or into debt, that mending wrecks to sell them never pays, that a worn car
 comes back the same, and that a broken save file does no harm. `Tests/test_pads.cpp` reads what PlayStation gamepads send, broken packets too, and checks what's sent back to shake them. `Tests/test_tyres.cpp` laps and stops on every set on every
 surface, wet and dry, and checks that the right one wins, that nobody crashes on the wrong one, and that the bots know what they're on.
-`Tests/test_land.cpp` checks that no landscape reaches onto the track, stands in the fair's way or hides the sun or the moon; `land_tests FOLDER` also draws a map of each.
+`Tests/test_arcade.cpp` has bots race with crates on every circuit and surface, and checks each item, that whoever wins has to work for it, that
+nobody gets stuck, and that guests see what the host sees. `Tests/test_land.cpp` checks that no landscape reaches onto the track, stands in the fair's way or hides the sun or the moon; `land_tests FOLDER` also draws a map of each.
 
 For the comparison the port drives on the Godot game's springs and tyres. The cars may differ by at most 0.25 m/s, 2 degrees and 1.5 m. Measured: 0.09 m/s, 0.6 degrees and 0.82 m. The test
 stands a plain rigid body in for the engine, so it says nothing about Unreal's own physics.

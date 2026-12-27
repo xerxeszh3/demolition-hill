@@ -195,6 +195,8 @@ constexpr std::uint32_t kShotIds = 1u << 20;
 constexpr std::uint32_t kHornIds = kRainId - 256;
 constexpr Reach kHornReach{16.0, 280.0};
 constexpr double kHornDb = 1.0;
+constexpr int kPlainShot = -3, kItemShot = -4;  // instead of a car: in your ears, or out there
+constexpr Reach kPlainReach{9.0, 200.0, 20.0, 12000.0, 0.0};
 constexpr double kOutsideGain = 0.6, kOutsideTreble = 0.35;  // through the car's body and windows
 constexpr double kOwnTreble = 0.7;
 constexpr double kFromInside = 7.0;  // m; one's own car isn't louder for sitting in it
@@ -694,6 +696,10 @@ MixCue SoundScene::update(double dt, const Ear& ear, const std::vector<CarNoise>
         out.engines.push_back(engine);
     }
 
+    for (const ItemNoise& it : round.items) {
+        const bool along = it.car >= 0 && static_cast<std::size_t>(it.car) < cars.size();
+        shoot(it.kind, it.plain ? kPlainShot : along ? it.car : kItemShot, along ? Vec3{} : it.at, it.db, 1.0);
+    }
     watch(dt, cars, round);
     if (round.rain > 0.0) {
         voice(kRainId, bank_->find(kRain), true, Bus::Effects, ear.at, 0.0, kRainReach, 1.0, 0.0, true);
@@ -705,6 +711,12 @@ MixCue SoundScene::update(double dt, const Ear& ear, const std::vector<CarNoise>
         voice(id + 1, bank_->find("crowd_excited"), true, Bus::Crowd, seats_[i], 20.0 * std::log10(std::max(excitement_, 0.001)) + 5.0, kCrowdReach, 1.0, start);
     }
     for (Shot& shot : shots_) {
+        if (shot.car == kPlainShot || shot.car == kItemShot) {
+            const bool plain = shot.car == kPlainShot;
+            voice(shot.id, shot.clip, false, plain ? Bus::Effects : Bus::Impacts, plain ? ear.at : shot.at, shot.db, plain ? kPlainReach : kImpactReach, shot.pitch, 0.0, plain);
+            shot.left -= dt;
+            continue;
+        }
         const bool along = shot.car >= 0 && static_cast<std::size_t>(shot.car) < cars.size();
         voice(shot.id, shot.clip, false, along ? Bus::Impacts : Bus::Crowd, along ? cars[static_cast<std::size_t>(shot.car)].pose.to_world(shot.at) : shot.at,
               shot.db, along ? kImpactReach : kCrowdReach, shot.pitch, 0.0, along && cars[static_cast<std::size_t>(shot.car)].yours);

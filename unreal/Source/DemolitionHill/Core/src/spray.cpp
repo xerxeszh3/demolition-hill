@@ -243,6 +243,37 @@ void Spray::shatter(const std::vector<Vec3>& corners, const Vec3& carry) {
     }
 }
 
+void Spray::burst(Muck of, const Vec3& at, const Vec3& carry, double speed, double size, int count) {
+    for (; count > 0 && clods_.size() < kMostClods; --count) {
+        Clod c;
+        const Vec3 out = Vec3{roll(-1, 1), roll(-0.25, 1), roll(-1, 1)}.normalized();
+        c.at = c.before = at + out * roll(0.05, 0.4);
+        c.velocity = carry + out * speed * roll(0.3, 1.0);
+        c.size = size * roll(0.35, 1.0);
+        c.life = of == Muck::Spark ? roll(0.25, 0.8) : roll(3.0, 6.0);
+        c.shade = static_cast<float>(roll());
+        c.muck = of;
+        clods_.push_back(c);
+    }
+}
+
+void Spray::cloud(Muck of, const Vec3& at, double speed, double size, double life, double strength, int count) {
+    for (; count > 0 && puffs_.size() < kMostPuffs; --count) {
+        Puff p;
+        const Vec3 out = Vec3{roll(-1, 1), roll(-0.1, 1), roll(-1, 1)}.normalized();
+        p.at = at + out * size * roll();
+        p.velocity = out * speed * roll(0.3, 1.0);
+        p.size = size * roll(0.7, 1.3);
+        p.growth = size * 1.4 * roll(0.7, 1.3);
+        p.life = life * roll(0.7, 1.3);
+        p.lift = of == Muck::Soot || of == Muck::Smoke ? 1.3 : 0.0;
+        p.strength = static_cast<float>(strength * roll(0.6, 1.0));
+        p.seed = static_cast<float>(roll());
+        p.muck = of;
+        puffs_.push_back(p);
+    }
+}
+
 void Spray::drag(const Vec3& at, const Vec3& carry) {
     sparks(at, {0.0, 1.0, 0.0}, carry, 7);
 }

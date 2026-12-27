@@ -29,6 +29,8 @@ public:
 
 	void Follow(ADHTrack* InTrack, const TArray<TObjectPtr<ADHCar>>& InCars, ADHTrailer* InTrailer);
 	virtual void Tick(float DeltaSeconds) override;
+	/** For whatever else flies apart. */
+	dh::port::Spray& Air() { return Spray; }
 
 private:
 	void MarkTrack();

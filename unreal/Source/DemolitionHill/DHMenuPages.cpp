@@ -78,6 +78,8 @@ namespace
 		TEXT("Its rules, prices and leagues follow the career mode of Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
 		TEXT("#Tyres"),
 		TEXT("What each set does on each kind of ground, and its tread, follow Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
+		TEXT("#Arcade races"),
+		TEXT("The idea, the items, their rules and the recipes for their noises follow the arcade mode of Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill"),
 		TEXT("#Joining by code"),
 		TEXT("Follows Jim Smith's Demolition Hill (GPL 3.0 or later) - github.com/benzmac16v/demolition-hill. It runs on iroh by n0, inc. (MIT or Apache 2.0) and its public servers - iroh.computer"),
 		TEXT("#Engines"),
@@ -211,26 +213,41 @@ void ADHGameMode::AddPlanRows(FDHMenuPage& Page, TFunction<FDHMenuPage()> Again)
 		TEXT("A race on a track that crosses itself: look both ways."),
 		TEXT("Run into everybody, and be the last one running. A minute without a hit and you're out."),
 		TEXT("A race with seven bends, left and right. Brake before them, and take them wide, close and wide again."),
+		TEXT("A race with crates across the track. Smash one for something to throw, spill, burn or hide behind. Wrecks get towed back in."),
 	};
 	static_assert(UE_ARRAY_COUNT(About) == int32(EDHGame::Count));
 	Page.Rows.Add(Choice(TEXT("Game"), About[int32(It.Game)], [&It] {
-		const TCHAR* Names[] = {TEXT("King of the hill"), TEXT("Race"), TEXT("Figure 8"), TEXT("Demo derby"), TEXT("Road course")};
+		const TCHAR* Names[] = {TEXT("King of the hill"), TEXT("Race"), TEXT("Figure 8"), TEXT("Demo derby"), TEXT("Road course"), TEXT("Arcade race")};
 		return FString(Names[It.Game]);
 	}, [this, &It, Again](int32 By) {
 		It.Game = Around(It.Game, By, int32(EDHGame::Count));
 		Session->Remember();
 		Menu->Show(Again(), Menu->Row());  // with the laps or without
 	}));
+	if (It.Arcade())
+	{
+		Page.Rows.Add(Choice(TEXT("Circuit"), TEXT("Where the crates are: a long loop through the county that's made for it, or one of the tracks you know."), [&It] {
+			const TCHAR* Names[] = {TEXT("County loop"), TEXT("Oval"), TEXT("Figure 8"), TEXT("Road course")};
+			static_assert(UE_ARRAY_COUNT(Names) == FDHChoices::Circuits);
+			return FString(Names[It.Circuit]);
+		}, [this, &It](int32 By) {
+			It.Circuit = Around(It.Circuit, By, FDHChoices::Circuits);
+			It.ArcadeLaps = FDHChoices::UsualLaps(It.Circuit);
+			Session->Remember();
+		}));
+	}
 	if (It.Racing())
 	{
-		Page.Rows.Add(Choice(TEXT("Laps"), TEXT("Whoever has done them first wins. The others are home when they next cross the line."), [&It] { return FString::FromInt(It.Laps); }, [this, &It](int32 By) {
-			static const int32 Steps[] = {1, 3, 5, 10, 15, 25, 50};
+		Page.Rows.Add(Choice(TEXT("Laps"), TEXT("Whoever has done them first wins. The others are home when they next cross the line."), [&It] { return FString::FromInt(It.RaceLaps()); }, [this, &It](int32 By) {
+			static const int32 Steps[] = {1, 2, 3, 5, 10, 15, 25, 50};
 			int32 At = 0;
-			while (At < UE_ARRAY_COUNT(Steps) - 1 && Steps[At] < It.Laps)
+			while (At < UE_ARRAY_COUNT(Steps) - 1 && Steps[At] < It.RaceLaps())
 			{
 				++At;
 			}
-			It.Laps = Steps[Around(At, By, UE_ARRAY_COUNT(Steps))];
+			// From one in between it's up to the next.
+			const bool bBetween = By > 0 && Steps[At] > It.RaceLaps();
+			(It.Arcade() ? It.ArcadeLaps : It.Laps) = Steps[bBetween ? At : Around(At, By, UE_ARRAY_COUNT(Steps))];
 			Session->Remember();
 		}));
 	}
@@ -376,7 +393,7 @@ FDHMenuPage ADHGameMode::LobbyPage()
 		const dh::port::Plan& Plan = Guest->plan();
 		const TCHAR* Pavings[] = {TEXT("clay"), TEXT("asphalt"), TEXT("snow")};
 		Page.Text.Add(TEXT("#Next round"));
-		Page.Text.Add(FString::Printf(TEXT("%s on %s, %s, %s, %d bots"), Plan.hill ? TEXT("King of the hill") : Plan.derby ? TEXT("Demo derby") : *FString::Printf(TEXT("%s over %d %s"), Plan.eight ? TEXT("Figure 8") : Plan.road ? TEXT("Road course") : TEXT("Race"), Plan.laps, Plan.laps == 1 ? TEXT("lap") : TEXT("laps")), Pavings[Plan.paving], *FString(FDHChoices::TimeName(Plan.time)).ToLower(), *FString(FDHChoices::WeatherName(Plan.weather, Plan.paving)).ToLower(), Plan.bots));
+		Page.Text.Add(FString::Printf(TEXT("%s on %s, %s, %s, %d bots"), Plan.hill ? TEXT("King of the hill") : Plan.derby ? TEXT("Demo derby") : *FString::Printf(TEXT("%s over %d %s"), *((Plan.arcade ? FString(TEXT("Arcade race, ")) : FString()) + (Plan.county ? TEXT("County loop") : Plan.eight ? TEXT("Figure 8") : Plan.road ? TEXT("Road course") : Plan.arcade ? TEXT("Oval") : TEXT("Race"))), Plan.laps, Plan.laps == 1 ? TEXT("lap") : TEXT("laps")), Pavings[Plan.paving], *FString(FDHChoices::TimeName(Plan.time)).ToLower(), *FString(FDHChoices::WeatherName(Plan.weather, Plan.paving)).ToLower(), Plan.bots));
 	}
 	AddCarRows(Page);
 	if (Host)

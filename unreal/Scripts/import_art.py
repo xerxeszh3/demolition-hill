@@ -7,7 +7,7 @@ Run it once after building, and again when the art changes (from the repository'
         -script=<full path>/unreal/Scripts/import_art.py -unattended -nosplash -AllowCommandletRendering
 
 With -onlypeople it only sees to those who drive, with -onlycrowd to those who
-watch and with -onlyland to what's round the tracks. Nothing it makes is kept in git.
+watch, with -onlyland to what's round the tracks and with -onlyarcade to the arcade races' items. Nothing it makes is kept in git.
 """
 import json
 import os
@@ -1560,6 +1560,118 @@ def landscape(noise, sets=None):
     assets.delete_directory("/Game/Art/Incoming")
 
 
+# What arcade races are about (build_items.py). The colour's alpha: 0 paint, 0.5 bare metal, 1 it glows.
+ITEM = SAMPLE + """
+float grime = TEX(Noise, (Local.xy + Local.z * 0.7) * 0.013).r;
+float metal = saturate(1.0 - abs(Alpha - 0.5) * 4.0);
+float glows = saturate(Alpha * 4.0 - 3.0);
+Rough = lerp(lerp(0.42, 0.3, metal) + (grime - 0.5) * 0.35, 0.6, glows) * lerp(1.0, 0.6, Wet);
+Metal = metal;
+float3 color = Color.rgb * Color.rgb;
+Emit = color * glows * 14.0;
+return color * lerp(0.7, 1.1, grime) * lerp(1.0, 1.35, metal) * (1.0 - glows * 0.7);
+"""
+CRATE = SAMPLE + """
+float3 orh = TEX(BaseR, UV).rgb;
+Bump = BUMP(BaseN, UV);
+Rough = lerp(0.6, 1.0, orh.g) * lerp(1.0, 0.6, Wet);
+Spec = 0.4;
+return TEX(BaseC, UV).rgb * Color.rgb * Color.rgb * 1.25 * orh.r * lerp(1.0, 0.6, Wet);
+"""
+# Oil in the light goes through all colours, as thick as it is.
+SLICK = SAMPLE + """
+float2 q = World.xy * 0.01;
+float thick = TEX(Noise, q * 0.07).r + TEX(Noise, q * 0.19 + 0.3).r * 0.2;
+float3 film = 0.5 + 0.5 * cos(6.2832 * (thick * 2.2 + float3(0.0, 0.33, 0.67)));
+Rough = 0.07;
+Spec = 0.7;
+Metal = 0.35;
+film = lerp(dot(film, 0.333).xxx, film, 0.55);
+return 0.004 + film * film * 0.022;
+"""
+# Fire, seen through from any side: brightest where there's most of it on the way.
+FLAME = SAMPLE + """
+float deep = pow(saturate(abs(dot(normalize(Eye), normalize(Facing)))), 1.6);
+float2 at = float2(UV.x * 0.35, UV.y * 0.22 - Clock * 0.9);
+float lick = TEX(Noise, at + Seed).r * TEX(Noise, at * 2.3 + Seed * 1.7 - Clock * 0.4).r;
+float along = lerp(1.0, saturate(1.15 - UV.y) * saturate(UV.y * 12.0 + 0.5), Tail);
+return Color * Strength * deep * along * smoothstep(0.05, 0.4, lick);
+"""
+
+
+def arcade(noise):
+    each, three = unreal.MaterialExpressionPerInstanceCustomData, unreal.MaterialExpressionPerInstanceCustomData3Vector
+    glows = {"Rough": (F1, P.MP_ROUGHNESS), "Metal": (F1, P.MP_METALLIC), "Emit": (F3, P.MP_EMISSIVE_COLOR)}
+
+    item = Graph("M_Item")
+    item.feed("Color", item.node(unreal.MaterialExpressionVertexColor))
+    item.feed("Alpha", item.node(unreal.MaterialExpressionVertexColor), "A")
+    item.feed("Local", item.node(unreal.MaterialExpressionLocalPosition))
+    item.wet()
+    item.textures(Noise=noise)
+
+    wood = Graph("M_CrateWood")
+    wood.feed("UV", wood.node(unreal.MaterialExpressionTextureCoordinate))
+    wood.feed("Color", wood.node(unreal.MaterialExpressionVertexColor))
+    wood.wet()
+    planks = [unreal.load_asset("/Game/Art/Textures/T_planks023a_" + kind) for kind in "CNR"]
+    wood.textures(BaseC=planks[0], BaseN=planks[1], BaseR=planks[2])
+
+    slick = Graph("M_Slick")
+    slick.feed("World", slick.node(unreal.MaterialExpressionWorldPosition))
+    slick.textures(Noise=noise)
+
+    flame = Graph("M_Flame", unreal.MaterialShadingModel.MSM_UNLIT, blend_mode=unreal.BlendMode.BLEND_ADDITIVE, two_sided=True)
+    flame.feed("UV", flame.node(unreal.MaterialExpressionTextureCoordinate))
+    flame.feed("Eye", flame.node(unreal.MaterialExpressionCameraVectorWS))
+    flame.feed("Facing", flame.node(unreal.MaterialExpressionVertexNormalWS))
+    flame.feed("Clock", flame.node(unreal.MaterialExpressionTime))
+    flame.feed("Color", flame.node(three, data_index=0))
+    flame.feed("Strength", flame.node(each, data_index=3))
+    flame.feed("Seed", flame.node(each, data_index=4))
+    flame.feed("Tail", flame.node(each, data_index=5))
+    flame.textures(Noise=noise)
+
+    slots = {
+        "Item": item.finish(ITEM, glows),
+        "Wood": wood.finish(CRATE, SURFACE),
+        "Slick": slick.finish(SLICK, {"Rough": (F1, P.MP_ROUGHNESS), "Spec": (F1, P.MP_SPECULAR), "Metal": (F1, P.MP_METALLIC)}),
+        "Flame": flame.finish(FLAME, {}),
+    }
+
+    there = os.path.join(UNREAL, "Art", "arcade")
+    for name in ("items", "mud_splat"):
+        picture = texture(os.path.join(there, name + ".png"), "T_" + name, "color")
+        picture.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_EDITOR_ICON)
+        picture.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
+        picture.set_editor_property("never_stream", True)
+        assets.save_loaded_asset(picture)
+    for name in sorted(f[:-4] for f in os.listdir(there) if f.endswith(".glb")):
+        import_file(os.path.join(there, name + ".glb"), "/Game/Art/Incoming/" + name)
+        found = [a for a in assets.list_assets("/Game/Art/Incoming/" + name, recursive=True) if isinstance(unreal.load_asset(a), unreal.StaticMesh)]
+        if len(found) != 1:
+            problems.append("%s: %d meshes in the file" % (name, len(found)))
+            continue
+        target = "/Game/Art/Arcade/" + name
+        if assets.does_asset_exist(target):
+            assets.delete_asset(target)
+        assets.rename_asset(found[0].split(".")[0], target)
+        mesh = unreal.load_asset(target)
+        kinds = [str(slot.get_editor_property("material_slot_name")) for slot in mesh.get_editor_property("static_materials")]
+        for index, kind in enumerate(kinds):
+            mesh.set_material(index, slots[kind])
+        nanite = mesh.get_editor_property("nanite_settings")
+        nanite.set_editor_property("enabled", "Flame" not in kinds)
+        nanite.set_editor_property("fallback_target", unreal.NaniteFallbackTarget.PERCENT_TRIANGLES)
+        nanite.set_editor_property("fallback_percent_triangles", 0.3)
+        nanite.set_editor_property("fallback_relative_error", 0.0)
+        mesh.set_editor_property("nanite_settings", nanite)
+        box = mesh.get_bounding_box()
+        unreal.log("DHART %s size %s .. %s, triangles %d" % (target, box.min, box.max, mesh.get_num_triangles(0)))
+        assets.save_loaded_asset(mesh)
+    assets.delete_directory("/Game/Art/Incoming")
+
+
 def copy_sounds():
     """The game reads the recordings itself (DHSound.cpp)."""
     there = os.path.join(UNREAL, "Content", "Audio")
@@ -1579,6 +1691,8 @@ def main():
     elif "-onlyland" in unreal.SystemLibrary.get_command_line():
         sky()
         landscape(unreal.load_asset("/Game/Art/Textures/T_Noise"))
+    elif "-onlyarcade" in unreal.SystemLibrary.get_command_line():
+        arcade(unreal.load_asset("/Game/Art/Textures/T_Noise"))
     else:
         everything()
     for problem in problems:
@@ -1628,6 +1742,7 @@ def everything():
     people(noise)
     crowd()
     landscape(noise, sets)
+    arcade(noise)
 
     color = unreal.LinearColor
     slots = dict(car_slots(noise), **trailer_slots(noise), **{

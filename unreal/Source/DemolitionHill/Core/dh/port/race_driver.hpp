@@ -82,6 +82,8 @@ public:
     double pace = 0.95;             // share of the track's sensible corner speed
     double top_speed = std::numeric_limits<double>::infinity();  // m/s, for now
     double keep_off = std::nan("");  // see Traffic::pick_lane
+    double go_for = std::nan("");    // m off the centreline, where there's something for it
+    double sticky = 1.0;             // its grip against an ordinary car's
 
     vehicle::DriverInput update(const OvalTrack& track, const Chassis& car, const BodyState& body,
                                 const std::vector<SeenCar>& others, double dt);

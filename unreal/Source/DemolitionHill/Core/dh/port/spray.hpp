@@ -49,7 +49,7 @@ struct TyreMark {
 };
 TyreMark mark_left(const WheelTrace& wheel);
 
-enum class Muck : std::uint8_t { Mud, Dirt, Snow, Smoke, Steam, Soot, Spark, Splinter, Glass, Water };
+enum class Muck : std::uint8_t { Mud, Dirt, Snow, Smoke, Steam, Soot, Spark, Splinter, Glass, Water, Wood };
 
 // A lump of mud, a stone or a bit of snow in the air, or lying where it fell.
 struct Clod {
@@ -99,6 +99,10 @@ public:
     void crash(const Vec3& at, const Vec3& away, const Vec3& carry, double impulse, double damage);
     // A window that had its corners here is crumbs now.
     void shatter(const std::vector<Vec3>& corners, const Vec3& carry);
+    // Bits of something fly apart: sparks, splinters, wood or mud, of up to `size` (m).
+    void burst(Muck of, const Vec3& at, const Vec3& carry, double speed, double size, int count);
+    // And what's left hanging in the air.
+    void cloud(Muck of, const Vec3& at, double speed, double size, double life, double strength, int count);
     // Something hanging off a car scrapes along.
     void drag(const Vec3& at, const Vec3& carry);
 

@@ -11,9 +11,14 @@ namespace dh::port {
 // corners are those of Jim Smith's road course in Demolition Hill
 // (game/scripts/track/race_track.gd, github.com/benzmac16v/demolition-hill,
 // GPL-3.0-or-later). The racing line is worked out from them here.
+//
+// The other one is the long circuit of the arcade races, nearly four times as
+// far round: his County Loop (game/assets/tracks/county_loop.json), squared up
+// a little to have a straight for the grandstand.
 class Road {
 public:
-    static const Road& course();
+    static constexpr int kCourse = 0, kCounty = 1;
+    static const Road& course(int which = kCourse);
 
     double lap() const { return lap_; }
     Vec3 point(double along, double lateral) const;  // on level ground
@@ -30,8 +35,7 @@ public:
 
     // The quickest way round: m off the centreline, and how much it bends
     // there, 1/m, + = to the left.
-    // Somewhere in the infield from where all of the way round can be seen.
-    static constexpr Vec3 kInfield{32.0, 0.0, 2.0};
+    double reach_ahead() const;  // m from the middle to the centreline's furthest point north or south
     double line(double along) const { return at(line_, along); }
     double bend(double along) const { return at(bend_, along); }
 

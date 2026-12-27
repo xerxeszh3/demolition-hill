@@ -250,6 +250,32 @@ void test_session() {
     net.host.set_plan(plan);
     net.run(2.0);
     check(a.plan() == plan && c.plan().road, "or the road course");
+    plan.arcade = true;
+    net.host.set_plan(plan);
+    net.run(2.0);
+    check(a.plan() == plan && c.plan().arcade, "with crates across it");
+    plan.road = false;
+    plan.county = true;
+    net.host.set_plan(plan);
+    net.run(2.0);
+    check(a.plan() == plan && c.plan().county && c.plan().arcade, "or the long way round");
+    for (int bits = 0; bits < 64; ++bits) {
+        RoundConfig one;
+        one.plan.hill = (bits & 1) != 0;
+        one.plan.eight = (bits & 2) != 0;
+        one.plan.derby = (bits & 4) != 0;
+        one.plan.road = (bits & 8) != 0;
+        one.plan.county = (bits & 16) != 0;
+        one.plan.arcade = (bits & 32) != 0;
+        one.cars.push_back({});
+        one.cars[0].name = "One";
+        const int layouts = one.plan.hill + one.plan.eight + one.plan.derby + one.plan.road + one.plan.county;
+        const bool sense = layouts <= 1 && !(one.plan.arcade && (one.plan.hill || one.plan.derby));
+        const Bytes sent = encode_round(one);
+        Reader in(sent);
+        RoundConfig back;
+        check(decode_round(in, back) == sense && (!sense || back == one), "a plan of " + std::to_string(bits));
+    }
 
     const RoundConfig round = net.host.start(round_for(net.host, 3, true));
     net.run(2.0);
@@ -419,11 +445,14 @@ void test_packing() {
         check(decode_input(encode_input(sent), got) && got.input.gear == wanted, "gear " + std::to_string(gear) + " arrives as " + std::to_string(got.input.gear));
     }
 
-    for (int held = 0; held < 4; ++held) {
+    for (int held = 0; held < 8; ++held) {
         InputNews sent, got;
         sent.input.handbrake = (held & 1) != 0;
         sent.horn = (held & 2) != 0;
-        check(decode_input(encode_input(sent), got) && got.input.handbrake == sent.input.handbrake && got.horn == sent.horn, "handbrake and horn, " + std::to_string(held));
+        sent.back = (held & 4) != 0;
+        sent.uses = static_cast<std::uint8_t>(held * 31);
+        sent.resets = 9;
+        check(decode_input(encode_input(sent), got) && got.input.handbrake == sent.input.handbrake && got.horn == sent.horn && got.back == sent.back && got.uses == sent.uses && got.resets == 9, "handbrake, horn and what's used, " + std::to_string(held));
     }
 
     const CarSetup setup = car_setup(BodyStyle::Van);

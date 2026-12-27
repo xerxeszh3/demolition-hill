@@ -264,16 +264,17 @@ Bytes encode_input(const InputNews& news) {
     w.u8(share(news.input.throttle));
     w.u8(share(news.input.brake));
     w.u8(signed_share(news.input.steer));
-    w.u8(static_cast<std::uint8_t>((news.input.handbrake ? 1 : 0) | (news.horn ? 2 : 0)));
+    w.u8(static_cast<std::uint8_t>((news.input.handbrake ? 1 : 0) | (news.horn ? 2 : 0) | (news.back ? 4 : 0)));
     w.u8(gear_byte(news.input.gear));
     w.u8(news.resets);
+    w.u8(news.uses);
     return w.bytes();
 }
 
 bool decode_input(const Bytes& data, InputNews& news) {
     Reader in(data);
     std::uint8_t throttle = 0, brake = 0, steer = 0, held = 0, gear = 0;
-    if (!in.u8(news.round) || !in.u16(news.number) || !in.u8(throttle) || !in.u8(brake) || !in.u8(steer) || !in.u8(held) || held > 3 || !in.u8(gear) || !in.u8(news.resets) || in.remaining() != 0) {
+    if (!in.u8(news.round) || !in.u16(news.number) || !in.u8(throttle) || !in.u8(brake) || !in.u8(steer) || !in.u8(held) || held > 7 || !in.u8(gear) || !in.u8(news.resets) || !in.u8(news.uses) || in.remaining() != 0) {
         return false;
     }
     news.input = {};
@@ -282,6 +283,7 @@ bool decode_input(const Bytes& data, InputNews& news) {
     news.input.steer = from_signed(steer);
     news.input.handbrake = (held & 1) != 0;
     news.horn = (held & 2) != 0;
+    news.back = (held & 4) != 0;
     news.input.gear = gear_from(gear);
     return true;
 }

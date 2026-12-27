@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iterator>
+#include <numeric>
 
 #include "dh/port/road.hpp"
 
@@ -31,6 +32,8 @@ constexpr double kGrooveLoose = 1.05;
 constexpr double kRoadBank = 5.0;       // degrees, on clay
 constexpr double kRoadStand = 50.0;     // m
 constexpr double kEyesAhead = 70.0;     // m a driver looks for the next bend
+constexpr double kEyesFurther = 230.0;  // where the straights are long enough to get up speed
+constexpr double kCountyWidth = 22.0;   // m
 constexpr double kEyesStep = 2.0;
 constexpr double kTrailBraking = 0.62;  // of the brakes, as it turns in on them
 constexpr double kQuickHands = 0.93;    // of the grip, as the bends keep changing
@@ -143,25 +146,33 @@ OvalTrack OvalTrack::road_course(vehicle::Paving paving) {
     return it;
 }
 
+OvalTrack OvalTrack::county_loop(vehicle::Paving paving) {
+    OvalTrack it = road_course(paving);
+    it.circuit = Road::kCounty;
+    it.track_width = kCountyWidth;
+    it.lap_ = Road::course(it.circuit).lap();
+    return it;
+}
+
 double OvalTrack::lane_at(double along, double lane) const {
     if (!road) {
         return lane * swing(along);
     }
     const double most = track_width * 0.5 - kLaneRoom;
-    return std::clamp(Road::course().line(along) + lane - kGrooveLane, -most, most);
+    return std::clamp(Road::course(circuit).line(along) + lane - kGrooveLane, -most, most);
 }
 
 double OvalTrack::lane_of(const TrackCoords& at) const {
-    return road ? at.lateral - Road::course().line(at.along) + kGrooveLane : at.lateral * swing(at.along);
+    return road ? at.lateral - Road::course(circuit).line(at.along) + kGrooveLane : at.lateral * swing(at.along);
 }
 
 double OvalTrack::loose_at(double along, double lateral) const {
-    return road ? std::abs(lateral - Road::course().line(along)) + kGrooveLane : lateral * side(along);
+    return road ? std::abs(lateral - Road::course(circuit).line(along)) + kGrooveLane : lateral * side(along);
 }
 
 std::vector<OvalTrack::Turn> OvalTrack::turns() const {
     if (road) {
-        return Road::course().turns();
+        return Road::course(circuit).turns();
     }
     return {{straight_length, turn_length(), turn_radius, eight ? -1.0 : 1.0}, {2.0 * straight_length + turn_length(), turn_length(), turn_radius, 1.0}};
 }
@@ -169,7 +180,7 @@ std::vector<OvalTrack::Turn> OvalTrack::turns() const {
 std::vector<OvalTrack::Stand> OvalTrack::stands() const {
     const Vec3 up{0.0, 1.0, 0.0}, x{1.0, 0.0, 0.0}, z{0.0, 0.0, 1.0};
     if (road) {
-        return {{{{68.0, 0.0, -8.0}, x, up, z}, kRoadStand}};
+        return {{{{point_at(0.0).x, 0.0, -8.0}, x, up, z}, kRoadStand}};
     }
     // Along the back straight; on the eight it looks into the crossing. The
     // arena has one on either side.
@@ -183,7 +194,7 @@ double OvalTrack::past_crossing(double along) const {
 
 double OvalTrack::side(double along) const {
     if (road) {
-        return Road::course().side(along);
+        return Road::course(circuit).side(along);
     }
     const double d = wrap(along - straight_length * 0.5, lap_length());
     return eight && d < lap_length() * 0.5 ? -1.0 : 1.0;
@@ -191,7 +202,7 @@ double OvalTrack::side(double along) const {
 
 double OvalTrack::turn_side(double along) const {
     if (road) {
-        return Road::course().turn_side(along);
+        return Road::course(circuit).turn_side(along);
     }
     return eight && wrap(along, lap_length()) < lap_length() * 0.5 ? -1.0 : 1.0;
 }
@@ -217,6 +228,10 @@ std::vector<OvalTrack::Loop> OvalTrack::loops(double edge) const {
 }
 
 double OvalTrack::reach_ahead() const {
+    if (circuit == Road::kCounty) {
+        static const double county = Road::course(Road::kCounty).reach_ahead();
+        return county;
+    }
     return eight ? turn_radius * (1.0 + 1.0 / kDiagonal) : straight_length * 0.5 + turn_radius;
 }
 
@@ -229,7 +244,7 @@ double OvalTrack::bank_slope(double along) const {
         return 0.0;
     }
     if (road) {
-        return std::tan(banking() * kPi / 180.0) * Road::course().banked(along);
+        return std::tan(banking() * kPi / 180.0) * Road::course(circuit).banked(along);
     }
     const double turn = turn_length();
     const double d = wrap(along, straight_length + turn);
@@ -256,7 +271,7 @@ double OvalTrack::height_at(double along, double lateral) const {
 
 Vec3 OvalTrack::flat_point_at(double along, double lateral) const {
     if (road) {
-        return Road::course().point(along, lateral);
+        return Road::course(circuit).point(along, lateral);
     }
     double d = wrap(along, lap_length());
     if (eight) {
@@ -366,7 +381,7 @@ TrackCoords OvalTrack::coords_facing(const Vec3& point, const Vec3& ahead) const
 
 TrackCoords OvalTrack::coords(const Vec3& point) const {
     if (road) {
-        return Road::course().coords(point);
+        return Road::course(circuit).coords(point);
     }
     if (eight) {
         TrackCoords best = on_straight(point, 0);
@@ -390,7 +405,7 @@ TrackCoords OvalTrack::coords(const Vec3& point) const {
 
 double OvalTrack::distance_to_turn(double along) const {
     if (road) {
-        return Road::course().to_turn(along);
+        return Road::course(circuit).to_turn(along);
     }
     const double d = wrap(along, straight_length + turn_length());
     return d < straight_length ? straight_length - d : 0.0;
@@ -403,11 +418,12 @@ double OvalTrack::corner_speed_limit(double along, double lateral, double grip, 
         // Every bend of the racing line in sight, with room to brake for it.
         grip *= kQuickHands;
         braking *= kTrailBraking;
-        const Road& course = Road::course();
+        const Road& course = Road::course(circuit);
         const double off = lateral - course.line(along);
         const double furthest = track_width * 0.5 - kLaneRoom;
+        const double eyes = circuit == Road::kCounty ? kEyesFurther : kEyesAhead;
         double most = 1e9;
-        for (double ahead = 0.0; ahead < kEyesAhead; ahead += kEyesStep) {
+        for (double ahead = 0.0; ahead < eyes; ahead += kEyesStep) {
             const double there = along + ahead, bend = course.bend(there);
             if (std::abs(bend) < kStraightest) {
                 continue;
@@ -501,7 +517,6 @@ std::vector<Outline> outlines(const OvalTrack& track, double lateral) {
         }
     } else if (!track.eight) {
         all[0].pieces_.push_back(piece(loops[0], false));
-        all[0].middle = track.road ? Road::kInfield : Vec3{};
     } else if (lateral < 0.0) {
         for (std::size_t i = 0; i < loops.size(); ++i) {
             const Outline::Piece round = piece(loops[i], false);
@@ -521,6 +536,37 @@ std::vector<Outline> outlines(const OvalTrack& track, double lateral) {
         for (const Outline::Piece& each : line.pieces_) {
             line.length_ += each.length;
         }
+    }
+    return all;
+}
+
+std::vector<std::array<int, 3>> fill(const std::vector<Vec3>& ring) {
+    std::vector<int> left(ring.size());
+    std::iota(left.begin(), left.end(), 0);
+    const auto at = [&](std::size_t i) -> const Vec3& { return ring[static_cast<std::size_t>(left[i % left.size()])]; };
+    const auto turns = [](const Vec3& a, const Vec3& b, const Vec3& c) { return (b - a).cross(c - b).y; };
+    std::vector<std::array<int, 3>> all;
+    std::size_t i = 0;
+    for (std::size_t tried = 0; left.size() > 2 && tried <= left.size();) {
+        const std::size_t count = left.size();
+        const Vec3 &a = at(i), &b = at(i + 1), &c = at(i + 2);
+        // An ear: it turns inwards there, and nothing else is in the way.
+        bool ear = turns(a, b, c) > 1e-9;
+        for (std::size_t k = 3; ear && k < count; ++k) {
+            const Vec3& p = at(i + k);
+            ear = turns(a, b, p) < 0.0 || turns(b, c, p) < 0.0 || turns(c, a, p) < 0.0;
+        }
+        if (!ear) {
+            i = (i + 1) % count;
+            ++tried;
+            continue;
+        }
+        const std::size_t cut = (i + 1) % count;
+        all.push_back({left[i % count], left[cut], left[(i + 2) % count]});
+        left.erase(left.begin() + static_cast<std::ptrdiff_t>(cut));
+        // On to the next, or they'd all start at the same corner.
+        i = (cut > i ? i + 1 : i) % left.size();
+        tried = 0;
     }
     return all;
 }
@@ -659,11 +705,11 @@ TrackGround OvalTrack::ground() const {
         for (int row = 0; row < g.damp_rows; ++row) {
             const double along = (row + 0.5) / g.damp_rows * oval.lap_length();
             const double here = along / oval.lap_length() * lap_length();
-            const double banked = road ? Road::course().banked(here) : oval.bank_slope(along) / oval.bank_slope(oval.straight_length + 0.5 * oval.turn_length());
+            const double banked = road ? Road::course(circuit).banked(here) : oval.bank_slope(along) / oval.bank_slope(oval.straight_length + 0.5 * oval.turn_length());
             for (int column = 0; column < g.damp_columns; ++column) {
                 const double lateral = ((column + 0.5) / g.damp_columns * 2.0 - 1.0) * g.half_width;
                 const double old = paving == vehicle::Paving::Clay ? watered.dampness(along, lateral) : 0.0;
-                const double up = road ? std::clamp((lateral - kGrooveLane + Road::course().line(here)) / g.half_width, -1.0, 1.0) * side(here) : lateral / g.half_width;
+                const double up = road ? std::clamp((lateral - kGrooveLane + Road::course(circuit).line(here)) / g.half_width, -1.0, 1.0) * side(here) : lateral / g.half_width;
                 g.damp.push_back(static_cast<float>(std::max({old, rain_puddle(here, lateral, lap_length(), -up * banked), kRainSoaks[static_cast<int>(paving)]})));
             }
         }

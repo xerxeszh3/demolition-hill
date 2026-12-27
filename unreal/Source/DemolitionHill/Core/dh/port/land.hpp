@@ -43,6 +43,9 @@ public:
 
     static Scenery scenery_of(const OvalTrack& track);
     Scenery scenery() const { return scenery_; }
+    // Which of them all it is: there are two in farmland.
+    static constexpr int kLands = 5;
+    int which() const { return scenery_ == Scenery::Farmland && track_.road ? kLands - 1 : static_cast<int>(scenery_); }
 
     // Everything that has to do with the race stands on level ground, this far
     // from the middle.
@@ -57,7 +60,8 @@ public:
     // The fair's own: the big wheel, if it's there, and the middle of the front
     // row of the visitors' cars, which stand in rows further and further right.
     bool has_wheel() const { return scenery_ == Scenery::Farmland || scenery_ == Scenery::Harbour; }
-    Vec3 wheel() const { return {0.0, 0.0, -track_.reach_ahead() - 45.0}; }
+    static Vec3 wheel(const OvalTrack& track);
+    Vec3 wheel() const { return wheel(track_); }
     static constexpr int kParkingRows = 4;
     static constexpr double kParkingRow = 7.0;
     static constexpr double kParkingFrom = -47.0, kParkingTo = 27.0;  // z

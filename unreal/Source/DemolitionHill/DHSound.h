@@ -58,6 +58,9 @@ public:
 	void Follow(const ADHTrack* Track, const TArray<TObjectPtr<ADHCar>>& InCars, bool bInTruck, uint32 Seed);
 	virtual void Tick(float DeltaSeconds) override;
 
+	/** Something of an arcade race's items; with the car, if there is one, or only in the player's ears. */
+	void Play(const char* Kind, const dh::port::Vec3& At, double Db, int32 WithCar = INDEX_NONE, bool bPlain = false);
+
 	/** 0..1, how worked up the crowd is. */
 	float Excitement() const;
 
@@ -79,4 +82,5 @@ private:
 	TSet<int32> Honked;  // who used the horn
 	dh::port::MixCue Last;
 	std::vector<dh::port::CarNoise> Noises;
+	std::vector<dh::port::ItemNoise> Items;  // since the last frame
 };

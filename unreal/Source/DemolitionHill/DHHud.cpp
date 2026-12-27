@@ -12,6 +12,7 @@
 
 #include "CanvasItem.h"
 
+#include "DHArcade.h"
 #include "DHCar.h"
 #include "DHControls.h"
 #include "DHDial.h"
@@ -286,6 +287,10 @@ void ADHHud::DrawRace(const ADHCar& Car, const ADHGameMode& Mode)
 	{
 		Announce(TEXT("Engine's dead, and there's no other: Enter for the garage"), Alarm, 0.3f, 2.5f);
 	}
+	else if (Mine.Engine <= 0.0 && Mode.Items())
+	{
+		Announce(TEXT("Wrecked! The tow truck's on its way"), Alarm, 0.3f, 2.5f);
+	}
 	else if (Mine.Engine <= 0.0)
 	{
 		Announce(TEXT("Engine's dead: ") + DHControls::Hint(EDHAction::Reset) + (Mode.Online() ? TEXT(" for a repaired car") : TEXT(" for a repaired car, Enter for another race")), Alarm, 0.3f, 2.5f);
@@ -301,6 +306,59 @@ void ADHHud::DrawRace(const ADHCar& Car, const ADHGameMode& Mode)
 	else if (Mode.Laps() > 1 && Mine.Laps == Mode.Laps() - 1 && Mine.CurrentLap < 3.0)
 	{
 		Announce(TEXT("Last lap!"), Amber, 0.24f, 4.0f);
+	}
+}
+
+void ADHHud::DrawItems(const ADHGameMode& Mode)
+{
+	if (!Splat)
+	{
+		ItemPictures = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Art/Textures/T_items.T_items"));
+		Splat = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Art/Textures/T_mud_splat.T_mud_splat"));
+	}
+	const ADHArcade& Now = *Mode.Items();
+	const dh::port::Arcade::Car& Mine = Now.Mine();
+	const float Muddy = float(Mine.left[size_t(dh::port::Effect::Muddy)]);
+	if (Muddy > 0.0f && Splat && !Mode.RoundOver())
+	{
+		FCanvasTileItem Mud(FVector2D::ZeroVector, Splat->GetResource(), FVector2D(Canvas->ClipX, Canvas->ClipY), FLinearColor(0.3f, 0.25f, 0.2f, FMath::Clamp(Muddy / 1.6f, 0.0f, 1.0f)));
+		Mud.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Mud);
+	}
+	const float One = Unit();
+	const dh::port::Loot Shown = Now.Shown();
+	if (Shown != dh::port::Loot::None && ItemPictures && !Mode.RoundOver())
+	{
+		const bool bOpening = Mine.opening > 0.0;
+		const float Wide = 290.0f * One, Picture = 160.0f * One, High = 278.0f * One;
+		const float Left = Canvas->ClipX - Wide - 24.0f * One, Top = 24.0f * One;
+		DrawRect(FLinearColor(0.75f, 0.5f, 0.12f, 0.9f), Left - 3.0f * One, Top - 3.0f * One, Wide + 6.0f * One, High + 6.0f * One);
+		DrawRect(FLinearColor(0.012f, 0.012f, 0.016f, 1.0f), Left, Top, Wide, High);
+		constexpr float Looks = 24.0f, Kinds = 10.0f;
+		const float Look = FMath::RoundToFloat((0.5f + 0.5f * float(FMath::Sin(GetWorld()->GetTimeSeconds() * 1.3))) * (Looks - 1.0f));
+		const FVector2D From(Look / Looks, (float(Shown) - 1.0f) / Kinds);
+		FCanvasTileItem It(FVector2D(Left + (Wide - Picture) * 0.5f, Top + 10.0f * One), ItemPictures->GetResource(), FVector2D(Picture, Picture), From, From + FVector2D(1.0f / Looks, 1.0f / Kinds), FLinearColor::White);
+		It.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(It);
+		const auto Write = [&](const FString& Text, float Down, float Scale, const FLinearColor& Color) {
+			float W = 0.0f, H = 0.0f;
+			GetTextSize(Text, W, H, GEngine->GetLargeFont(), Scale * One);
+			const float Fits = FMath::Min(1.0f, (Wide - 12.0f * One) / FMath::Max(W, 1.0f));
+			DrawText(Text, Color, Left + (Wide - W * Fits) * 0.5f, Top + Down * One, GEngine->GetLargeFont(), Scale * One * Fits);
+		};
+		if (!bOpening)
+		{
+			const dh::port::LootInfo& Its = dh::port::loot(Mine.has);
+			Write(UTF8_TO_TCHAR(Its.name), 170.0f, 2.1f, FLinearColor::White);
+			Write(UTF8_TO_TCHAR(Its.about), 208.0f, 1.5f, FLinearColor(0.75f, 0.75f, 0.72f));
+			Write(DHControls::Hint(EDHAction::Use) + TEXT(" to use") + (Mine.uses > 1 ? FString::Printf(TEXT("  (%d left)"), Mine.uses) : FString()), 238.0f, 1.7f, Amber);
+		}
+	}
+	if (Now.NewsLeft() > 0.0f && !Mode.RoundOver())
+	{
+		FLinearColor Color = FLinearColor::White;
+		Color.A = FMath::Clamp(Now.NewsLeft() / 0.5f, 0.0f, 1.0f);
+		Announce(Now.News(), Color, 0.72f, 2.4f);
 	}
 }
 
@@ -446,6 +504,10 @@ void ADHHud::DrawHUD()
 		return;
 	}
 	const FDHCarStatus Now = Car->Status();
+	if (Mode->Items())
+	{
+		DrawItems(*Mode);
+	}
 	DrawDial(Now);
 	DrawCount();
 	FString Text;

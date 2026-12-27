@@ -22,6 +22,7 @@ enum class EDHAction : uint8
 	Horn,
 	View,
 	LookBack,
+	Use,
 	Count
 };
 
@@ -51,6 +52,8 @@ namespace DHControls
 	double Pull(const APlayerController& Player, EDHAction What);
 	/** Since the last frame, however short. */
 	bool Tapped(const APlayerController& Player, EDHAction What);
+	/** Ctrl, or the left stick pulled back: what's used goes over the shoulder. */
+	bool Backwards(const APlayerController& Player);
 	/**
 	 * Where the player looks, with the stick that nothing else needs: clockwise from
 	 * straight ahead, in degrees. 0 when it's let go of.

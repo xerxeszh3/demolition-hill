@@ -36,6 +36,7 @@ std::vector<Layout> layouts() {
     return {{"oval", OvalTrack(), {Thing::Broadleaf, Thing::Shrub, Thing::Corn, Thing::Bale, Thing::Barn, Thing::Silo, Thing::House, Thing::Windpump, Thing::WaterTower, Thing::Pole}},
             {"eight", OvalTrack::figure_eight(), {Thing::Wreck, Thing::Container, Thing::YardCrane, Thing::Shack, Thing::Cactus, Thing::Shrub, Thing::Boulder, Thing::WaterTower, Thing::Pole}},
             {"road", OvalTrack::road_course(), {Thing::Spruce, Thing::Boulder, Thing::Cabin, Thing::Shrub, Thing::Pole}},
+            {"county", OvalTrack::county_loop(), {Thing::Broadleaf, Thing::Shrub, Thing::Corn, Thing::Bale, Thing::Barn, Thing::Silo, Thing::House, Thing::Windpump, Thing::WaterTower, Thing::Pole}},
             {"arena", OvalTrack::derby_arena(), {Thing::Block, Thing::StreetLamp, Thing::QuayCrane, Thing::Ship, Thing::Container, Thing::Tank, Thing::Chimney, Thing::Broadleaf}}};
 }
 

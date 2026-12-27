@@ -38,6 +38,7 @@ void FDHField::Begin(double SimTime)
 			Go = When == dh::port::kNotYet ? Never : int64(When);
 			Tick = FMath::Max(FMath::FloorToInt64(View.present()), int64(0));
 		}
+		StepArcade();
 		FScopeLock Hold(&Post);
 		Aimed = {View.own, View.others, View.jumps, View.lifted, View.strayed, View.riding()};
 		return;
@@ -54,6 +55,16 @@ void FDHField::Begin(double SimTime)
 	if (Go == Never && !bWaiting)
 	{
 		Go = Tick + FMath::RoundToInt64(Countdown * StepsPerSecond);
+	}
+	StepArcade();
+}
+
+void FDHField::StepArcade()
+{
+	FScopeLock Hold(&Lock);
+	if (Arcade.on() && !Held())
+	{
+		Arcade.step(1.0 / StepsPerSecond, Race, !bGuest);
 	}
 }
 

@@ -37,6 +37,8 @@ namespace DHBody
 	void PushAll(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::Vec3& Force, const dh::port::Vec3& Torque);
 	/** Has it there, moving like that. */
 	void Put(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::BodyState& State);
+	/** Only the way it's moving. */
+	void Send(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::BodyState& State);
 	/** Puts it there, standing still. */
 	void Place(FBodyInstanceAsyncPhysicsTickHandle& Handle, const dh::port::Pose& To);
 }

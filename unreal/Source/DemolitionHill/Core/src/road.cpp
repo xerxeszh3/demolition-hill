@@ -8,6 +8,7 @@ namespace dh::port {
 namespace {
 
 constexpr double kLineRoom = 4.5;     // m either side of the centreline that the racing line keeps to
+constexpr double kCountyRoom = 6.0;   // the same where there's more of it
 constexpr double kSharedBank = 40.0;  // m of straight, at most, between two bends on one bank
 constexpr double kLongestLead = 30.0;
 constexpr double kMostInTurn = 20.0;
@@ -22,7 +23,13 @@ Vec3 right_of(const Vec3& ahead) { return {-ahead.z, 0.0, ahead.x}; }
 
 }  // namespace
 
-const Road& Road::course() {
+const Road& Road::course(int which) {
+    if (which == kCounty) {
+        static const Road county({{192.0, -158.0, 48.0}, {84.0, -158.0, 40.0}, {38.0, -62.0, 40.0}, {-62.0, -62.0, 40.0}, {-104.0, -160.0, 42.0}, {-194.0, -152.0, 45.0},
+                                  {-198.0, 128.0, 55.0}, {-84.0, 162.0, 45.0}, {-36.0, 60.0, 42.0}, {66.0, 56.0, 42.0}, {98.0, 162.0, 42.0}, {192.0, 152.0, 45.0}},
+                                 {192.0, 0.0, -12.0}, kCountyRoom);
+        return county;
+    }
     static const Road road({{68.0, -78.0, 27.0}, {8.0, -78.0, 22.0}, {8.0, -18.0, 20.0}, {-60.0, -18.0, 24.0}, {-60.0, 68.0, 21.0}, {4.0, 38.0, 34.0}, {68.0, 68.0, 23.0}},
                            {68.0, 0.0, -12.0}, kLineRoom);
     return road;
@@ -108,6 +115,14 @@ TrackCoords Road::coords(const Vec3& point) const {
     }
     best.along = wrap(best.along, lap_);
     return best;
+}
+
+double Road::reach_ahead() const {
+    double most = 0.0;
+    for (double along = 0.0; along < lap_; along += 1.0) {
+        most = std::max(most, std::abs(point(along, 0.0).z));
+    }
+    return most;
 }
 
 // The bank whose ground this is, and how far into it: - before or after.

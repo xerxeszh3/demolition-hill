@@ -39,6 +39,8 @@ private:
 	/** Who's still running, how long until you must have hit somebody, and in the end how everybody did. */
 	void DrawDerby(const ADHCar& Car, const ADHGameMode& Mode);
 	void DrawRace(const ADHCar& Car, const ADHGameMode& Mode);
+	/** What you carry, what just happened, and the mud on your windshield. */
+	void DrawItems(const ADHGameMode& Mode);
 	/** Who came where, with those still on their way at the bottom. */
 	void DrawResults(const std::vector<dh::port::Standing>& All, const ADHCar& Car, const ADHGameMode& Mode);
 
@@ -46,6 +48,10 @@ private:
 	TObjectPtr<UTexture2D> Face;
 	UPROPERTY()
 	TObjectPtr<UTexture2D> Needle;
+	UPROPERTY()
+	TObjectPtr<UTexture2D> ItemPictures;  // a row for each, turning to and fro
+	UPROPERTY()
+	TObjectPtr<UTexture2D> Splat;
 	double Swung = 0.0;  // rpm the needle has got to
 	double DrawnAt = 0.0;
 	int32 Counted = 0;  // frames, since CountedFrom

@@ -44,6 +44,8 @@ namespace
 			return {FLinearColor(0.2f, 0.27f, 0.25f), FLinearColor(0.75f, 0.85f, 0.82f), 0.06f};
 		case Muck::Water:
 			return {FLinearColor(0.16f, 0.17f, 0.18f), FLinearColor(0.5f, 0.52f, 0.54f), 0.08f};
+		case Muck::Wood:
+			return {FLinearColor(0.14f, 0.075f, 0.03f), FLinearColor(0.52f, 0.33f, 0.16f), 0.8f};
 		case Muck::Splinter:
 			return {FLinearColor(0.012f, 0.012f, 0.013f), FLinearColor(0.5f, 0.5f, 0.52f), 0.35f};
 		default:
@@ -218,6 +220,10 @@ void ADHSpray::DrawClods()
 		else if (Clod.muck == Muck::Splinter)
 		{
 			Scale.Z *= 0.25;
+		}
+		else if (Clod.muck == Muck::Wood)
+		{
+			Scale *= FVector(1.6, 0.35, 0.12);  // broken planks
 		}
 		Places[i] = FTransform(Turn, DHConvert::Position(Clod.at), Scale);
 		PlacesBefore[i] = FTransform(Turn, DHConvert::Position(Clod.before), Scale);

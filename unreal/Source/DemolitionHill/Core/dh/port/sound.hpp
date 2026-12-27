@@ -45,6 +45,10 @@ Horn horn_of(BodyStyle style);
 std::string horn_name(Horn which);
 Clip horn_noise(Horn which);
 
+// And what an arcade race's items sound like.
+const std::vector<std::string>& item_noises();
+Clip item_noise(const std::string& name);
+
 // The same seed always gives the same engine.
 EngineMake engine_for(BodyStyle style, std::uint32_t seed);
 EngineMake truck_engine(std::uint32_t seed);
@@ -72,12 +76,22 @@ struct CarNoise {
     Horn horn = Horn::None;      // while somebody leans on it
 };
 
+// Something of an arcade race's items goes off, once.
+struct ItemNoise {
+    std::string kind;
+    Vec3 at;
+    double db = 0.0;
+    int car = -1;        // goes along with this one
+    bool plain = false;  // only in your own ears, wherever you are
+};
+
 struct RoundNoise {
     bool racing = false;
     bool finished = false;
     std::vector<double> holds;  // 0..1 per car; not on the trailer = below 0
     double last_lap = 0.0;      // 0..1 of a race's
     double rain = 0.0;          // 0..1
+    std::vector<ItemNoise> items;  // since the last frame
 };
 
 // 0..1, as the sliders have it.

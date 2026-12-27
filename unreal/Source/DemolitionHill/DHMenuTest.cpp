@@ -19,6 +19,7 @@
 
 #include "DHBodywork.h"
 #include "DHCar.h"
+#include "DHArcade.h"
 #include "DHControls.h"
 #include "DHMenu.h"
 #include "DHNet.h"
@@ -59,7 +60,7 @@ namespace
 		TEXT("key Down"), TEXT("key Right"), TEXT("wait 8"), TEXT("is weather 1"), TEXT("is row 10"), TEXT("shot 06-heavy"), TEXT("key Right"), TEXT("is weather 2"), TEXT("key Right"), TEXT("wait 8"), TEXT("is weather 0"),
 		TEXT("key Down"), TEXT("key Right"), TEXT("is game 1"), TEXT("is row 11"), TEXT("wait 0.3"),
 		TEXT("key Down"), TEXT("is row 12"), TEXT("key Right"), TEXT("is laps 10"), TEXT("key Left"), TEXT("key Left"), TEXT("is laps 3"), TEXT("shot 06-laps"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("is row 7"), TEXT("wait 3"), TEXT("shot 06-longest"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 12"), TEXT("click 12 0.96"), TEXT("is laps 5"),
-		TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Escape"), TEXT("is row 15"), TEXT("click 11 0.96"), TEXT("is game 2"), TEXT("is row 11"), TEXT("shot 06-eight"), TEXT("click 11 0.96"), TEXT("is game 3"), TEXT("is row 11"), TEXT("wait 0.3"), TEXT("shot 06-derby"), TEXT("click 11 0.96"), TEXT("is game 4"), TEXT("is row 11"), TEXT("wait 0.3"), TEXT("shot 06-road"), TEXT("click 11 0.96"), TEXT("is game 0"), TEXT("is row 11"),
+		TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Escape"), TEXT("is row 15"), TEXT("click 11 0.96"), TEXT("is game 2"), TEXT("is row 11"), TEXT("shot 06-eight"), TEXT("click 11 0.96"), TEXT("is game 3"), TEXT("is row 11"), TEXT("wait 0.3"), TEXT("shot 06-derby"), TEXT("click 11 0.96"), TEXT("is game 4"), TEXT("is row 11"), TEXT("wait 0.3"), TEXT("shot 06-road"), TEXT("click 11 0.96"), TEXT("is game 5"), TEXT("is row 11"), TEXT("is circuit 0"), TEXT("is laps 3"), TEXT("wait 0.3"), TEXT("shot 06-arcade"), TEXT("key Down"), TEXT("is row 12"), TEXT("key Right"), TEXT("wait 1"), TEXT("is circuit 1"), TEXT("is laps 11"), TEXT("shot 06-circuit"), TEXT("key Right"), TEXT("key Right"), TEXT("is circuit 3"), TEXT("key Right"), TEXT("is circuit 0"), TEXT("is laps 3"), TEXT("key Down"), TEXT("key Left"), TEXT("is laps 2"), TEXT("key Up"), TEXT("key Right"), TEXT("key Left"), TEXT("is laps 3"), TEXT("click 11 0.96"), TEXT("is game 0"), TEXT("is row 11"),
 		TEXT("key Down"), TEXT("key Left"), TEXT("is bots 6"),
 		TEXT("key Down"), TEXT("is rough 1"), TEXT("key Right"), TEXT("is rough 2"), TEXT("wait 0.3"), TEXT("shot 06-mean"), TEXT("key Right"), TEXT("is rough 0"), TEXT("key Right"), TEXT("is rough 1"), TEXT("is row 13"),
 		TEXT("key Down"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Left"), TEXT("is volume 75"), TEXT("wait 0.5"), TEXT("shot 07-settings"),
@@ -76,7 +77,7 @@ namespace
 		TEXT("key Gamepad_DPad_Down"), TEXT("key Gamepad_DPad_Down"), TEXT("is row 0"), TEXT("key Gamepad_FaceButton_Bottom"),
 		TEXT("wait 10"), TEXT("is menu 0"), TEXT("is paused 0"), TEXT("is page -"), TEXT("is cars 7"), TEXT("is fitted 5"), TEXT("shot 13-playing"),
 		// the driver's seat, over the shoulder, and the horn, by the keys and on a gamepad
-		TEXT("is inside 0"), TEXT("is seat 0"), TEXT("key V"), TEXT("wait 0.5"), TEXT("is inside 1"), TEXT("is seat 1"), TEXT("shot 13-inside"), TEXT("hold C"), TEXT("wait 0.3"), TEXT("shot 13-inside-back"), TEXT("let C"), TEXT("hold H"), TEXT("wait 0.3"), TEXT("is horn 1"), TEXT("let H"), TEXT("wait 0.3"), TEXT("is horn 0"), TEXT("key Gamepad_RightThumbstick"), TEXT("wait 0.5"), TEXT("is seat 0"), TEXT("hold Gamepad_FaceButton_Right"), TEXT("wait 0.3"), TEXT("shot 13-back"), TEXT("let Gamepad_FaceButton_Right"), TEXT("hold Gamepad_FaceButton_Left"), TEXT("wait 0.3"), TEXT("is horn 1"), TEXT("let Gamepad_FaceButton_Left"), TEXT("wait 0.3"), TEXT("is horn 0"),
+		TEXT("is inside 0"), TEXT("is seat 0"), TEXT("key V"), TEXT("wait 0.5"), TEXT("is inside 1"), TEXT("is seat 1"), TEXT("shot 13-inside"), TEXT("hold C"), TEXT("wait 0.3"), TEXT("shot 13-inside-back"), TEXT("let C"), TEXT("hold H"), TEXT("wait 0.3"), TEXT("is horn 1"), TEXT("let H"), TEXT("wait 0.3"), TEXT("is horn 0"), TEXT("key Gamepad_RightThumbstick"), TEXT("wait 0.5"), TEXT("is seat 0"), TEXT("hold Gamepad_LeftThumbstick"), TEXT("wait 0.3"), TEXT("shot 13-back"), TEXT("let Gamepad_LeftThumbstick"), TEXT("hold Gamepad_FaceButton_Left"), TEXT("wait 0.3"), TEXT("is horn 1"), TEXT("let Gamepad_FaceButton_Left"), TEXT("wait 0.3"), TEXT("is horn 0"),
 		TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page PAUSED"), TEXT("is paused 1"), TEXT("mark"), TEXT("wait 3"), TEXT("is moved 0"), TEXT("shot 14-paused"),
 		TEXT("key Escape"), TEXT("is page -"), TEXT("is paused 0"), TEXT("wait 0.05"), TEXT("is jumped 0"), TEXT("wait 2"), TEXT("is moved 1"),
 		TEXT("key Gamepad_Special_Right"), TEXT("wait 0.3"), TEXT("is paused 1"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 1"), TEXT("is paused 0"), TEXT("is held 1"),
@@ -104,12 +105,15 @@ namespace
 		TEXT("wait 8"), TEXT("until held 0"), TEXT("wait 1"), TEXT("is menu 0"), TEXT("is cars 7"), TEXT("is running 7"), TEXT("is timed 1"), TEXT("wait 3"), TEXT("shot 25-derby"),
 		TEXT("key Enter"), TEXT("wait 0.4"), TEXT("is held 0"), TEXT("key Enter"), TEXT("wait 0.5"), TEXT("is held 1"), TEXT("is timed 0"), TEXT("wait 4"), TEXT("is held 0"), TEXT("is timed 1"),
 		TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page PAUSED"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 8"), TEXT("is menu 1"), TEXT("is game 3"),
+		// an arcade race: something found, and used with the key and on a gamepad
+		TEXT("until page DEMO HILL"), TEXT("is row 0"), TEXT("click 11 0.96"), TEXT("click 11 0.96"), TEXT("is game 5"), TEXT("is row 11"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("is row 0"), TEXT("key Enter"), TEXT("wait 8"), TEXT("until held 0"), TEXT("is menu 0"), TEXT("is cars 7"), TEXT("is places 7"), TEXT("is has 0"), TEXT("key F"), TEXT("is has 0"), TEXT("give 2"), TEXT("wait 0.4"), TEXT("shot 25-opening"), TEXT("wait 1.4"), TEXT("is has 2"), TEXT("shot 25-found"), TEXT("key F"), TEXT("wait 0.3"), TEXT("is has 0"), TEXT("give 4"), TEXT("wait 1.8"), TEXT("is uses 3"), TEXT("key Gamepad_FaceButton_Right"), TEXT("wait 0.3"), TEXT("is uses 2"), TEXT("is page -"),
+		TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page PAUSED"), TEXT("shot 25-paused"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 8"), TEXT("is menu 1"), TEXT("until page DEMO HILL"), TEXT("is game 5"), TEXT("click 11 0.96"), TEXT("click 11 0.96"), TEXT("click 11 0.96"), TEXT("click 11 0.96"), TEXT("is game 3"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("is row 0"),
 		// keys of the player's own, and the manual driven with them
 		TEXT("until page DEMO HILL"), TEXT("is row 0"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("is row 14"), TEXT("key Enter"), TEXT("is page SETTINGS"), TEXT("key Up"), TEXT("key Up"), TEXT("is row 8"), TEXT("key Enter"), TEXT("is page CONTROLS"), TEXT("is row 0"), TEXT("wait 0.3"), TEXT("shot 26-controls"),
 		TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 6"), TEXT("is up E"), TEXT("key Enter"), TEXT("is listening 1"), TEXT("wait 0.3"), TEXT("shot 27-listening"), TEXT("key P"), TEXT("is listening 0"), TEXT("is row 6"), TEXT("is up P"), TEXT("is down Q"),
 		TEXT("key Enter"), TEXT("key Escape"), TEXT("is listening 0"), TEXT("is page CONTROLS"), TEXT("is up P"), TEXT("key Enter"), TEXT("key Enter"), TEXT("is listening 0"), TEXT("is up P"), TEXT("wait 0.3"), TEXT("shot 28-taken"), TEXT("key Enter"), TEXT("key Q"), TEXT("is up Q"), TEXT("is down P"),
 		TEXT("key Enter"), TEXT("key W"), TEXT("is up W"), TEXT("is throttle Up"), TEXT("key Enter"), TEXT("key Gamepad_FaceButton_Left"), TEXT("is uppad X"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("is listening 1"), TEXT("key Gamepad_FaceButton_Bottom"), TEXT("is uppad A"), TEXT("is handpad X"), TEXT("is hornpad RB"), TEXT("wait 0.3"), TEXT("shot 29-swapped"),
-		TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 13"), TEXT("key Enter"), TEXT("is up E"), TEXT("is down Q"), TEXT("is throttle W or Up"), TEXT("is uppad RB"), TEXT("is handpad A"), TEXT("click 6 0.9"), TEXT("is listening 1"), TEXT("key P"), TEXT("is up P"), TEXT("click 0 0.96"), TEXT("is manual 1"), TEXT("reload"), TEXT("is up P"), TEXT("is down Q"), TEXT("is throttle W or Up"), TEXT("is uppad RB"), TEXT("is manual 1"),
+		TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 14"), TEXT("key Enter"), TEXT("is up E"), TEXT("is down Q"), TEXT("is throttle W or Up"), TEXT("is uppad RB"), TEXT("is handpad A"), TEXT("click 6 0.9"), TEXT("is listening 1"), TEXT("key P"), TEXT("is up P"), TEXT("click 0 0.96"), TEXT("is manual 1"), TEXT("reload"), TEXT("is up P"), TEXT("is down Q"), TEXT("is throttle W or Up"), TEXT("is uppad RB"), TEXT("is manual 1"),
 		TEXT("key Escape"), TEXT("is page SETTINGS"), TEXT("is row 8"), TEXT("key Escape"), TEXT("is page DEMO HILL"), TEXT("is row 14"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 0"), TEXT("key Enter"),
 		TEXT("wait 8"), TEXT("until held 0"), TEXT("is menu 0"), TEXT("wait 0.5"), TEXT("is gear 1"), TEXT("shot 30-manual"), TEXT("key P"), TEXT("wait 0.3"), TEXT("is gear 2"), TEXT("key E"), TEXT("wait 0.3"), TEXT("is gear 2"), TEXT("key Q"), TEXT("wait 0.3"), TEXT("is gear 1"), TEXT("key Q"), TEXT("wait 0.3"), TEXT("is gear 0"), TEXT("key Q"), TEXT("wait 0.3"), TEXT("is gear -1"), TEXT("key Q"), TEXT("wait 0.3"), TEXT("is gear -1"), TEXT("shot 31-reverse"),
 		TEXT("key Gamepad_RightShoulder"), TEXT("wait 0.3"), TEXT("is gear 0"), TEXT("key Gamepad_RightShoulder"), TEXT("wait 0.3"), TEXT("is gear 1"), TEXT("key G"), TEXT("wait 0.3"), TEXT("is manual 0"), TEXT("shot 32-automatic"), TEXT("key Gamepad_DPad_Up"), TEXT("wait 0.3"), TEXT("is manual 1"), TEXT("shot 33-gamepad"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page PAUSED"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 8"), TEXT("is menu 1"), TEXT("is manual 1"), TEXT("is up P"),
@@ -120,7 +124,7 @@ namespace
 		DH_CAREER_STEPS
 	};
 	const TCHAR* const HostScript[] = {
-		TEXT("wait 7"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("until people 2"), TEXT("wait 1"), TEXT("is row 0"), TEXT("shot 1-lobby"), TEXT("key Enter"),
+		TEXT("wait 7"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("until people 2"), TEXT("wait 1"), TEXT("is row 0"), TEXT("shot 1-lobby"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 9"), TEXT("key Left"), TEXT("is game 5"), TEXT("wait 5"), TEXT("shot 1-arcade"), TEXT("key Right"), TEXT("is game 0"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"), TEXT("is row 0"), TEXT("key Enter"),
 		TEXT("wait 1"), TEXT("until menu 0"), TEXT("until held 0"), TEXT("is cars 9"),
 		// the guest leaves, and comes back while we play
 		TEXT("until people 1"), TEXT("wait 1"), TEXT("is menu 0"), TEXT("is cars 9"), TEXT("until people 2"), TEXT("wait 4"), TEXT("is menu 0"),
@@ -129,7 +133,7 @@ namespace
 		TEXT("key Up"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is online 0"),
 	};
 	const TCHAR* const GuestScript[] = {
-		TEXT("wait 7"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("until found 1"), TEXT("wait 0.3"), TEXT("is row 0"), TEXT("key Up"), TEXT("is row 5"), TEXT("key Up"), TEXT("is row 4"), TEXT("shot 1-found"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("until in 1"), TEXT("wait 0.5"), TEXT("is playing 0"), TEXT("shot 2-lobby"),
+		TEXT("wait 7"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("until found 1"), TEXT("wait 0.3"), TEXT("is row 0"), TEXT("key Up"), TEXT("is row 5"), TEXT("key Up"), TEXT("is row 4"), TEXT("shot 1-found"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("until in 1"), TEXT("wait 0.5"), TEXT("is playing 0"), TEXT("shot 2-lobby"), TEXT("wait 4.5"), TEXT("shot 2-arcade"),
 		TEXT("until menu 0"), TEXT("wait 1"), TEXT("until held 0"), TEXT("is cars 9"), TEXT("wait 4"), TEXT("shot 3-playing"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page MENU"), TEXT("is paused 0"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"),
 		TEXT("wait 1"), TEXT("until menu 1"), TEXT("until page DEMO HILL"), TEXT("wait 3"), TEXT("is online 0"),
 		TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("until found 1"), TEXT("wait 0.3"), TEXT("key Up"), TEXT("key Up"), TEXT("key Enter"), TEXT("until in 1"), TEXT("wait 0.5"), TEXT("is playing 1"), TEXT("is menu 1"), TEXT("shot 4-waiting"),
@@ -244,7 +248,10 @@ FString ADHGameMode::TestValue(const FString& Of) const
 		: Of == TEXT("bots") ? It.Bots
 		: Of == TEXT("rough") ? It.Rough
 		: Of == TEXT("cars") ? Cars.Num()
-		: Of == TEXT("laps") ? It.Laps
+		: Of == TEXT("laps") ? It.RaceLaps()
+		: Of == TEXT("circuit") ? It.Circuit
+		: Of == TEXT("has") ? (Items_ ? int32(Items_->Mine().has) : -1)
+		: Of == TEXT("uses") ? (Items_ ? Items_->Mine().uses : -1)
 		: Of == TEXT("running") ? Derby().running()
 		: Of == TEXT("timed") ? Derby().time() > 0.0
 		: Of == TEXT("places") ? int32(Standings().size())
@@ -425,6 +432,11 @@ void ADHGameMode::RunMenuTest()
 			++Wrong;
 			Session->TestReport += FString::Printf(TEXT("step %d: the career's file: read back %d, a new one %d, %d put aside, written %d\n"), Session->TestStep, bSame, bNew, Aside.Num(), bBack);
 		}
+	}
+	else if (What == TEXT("give") && Items_)
+	{
+		FScopeLock Hold(&Field->Lock);
+		Field->Arcade.give(Field->Me, static_cast<dh::port::Loot>(FCString::Atoi(*Rest)));
 	}
 	else if (What == TEXT("mark"))
 	{

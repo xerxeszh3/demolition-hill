@@ -89,7 +89,7 @@ namespace
 	}
 
 	/** The slope behind the inner wall, and grass from its foot to the infield's middle. */
-	void BuildInnerBank(const dh::port::OvalTrack& Oval, FMeshBuffers& Mesh, int32 Middle)
+	void BuildInnerBank(const dh::port::OvalTrack& Oval, FMeshBuffers& Mesh)
 	{
 		const Vec3 Up{0.0, 1.0, 0.0};
 		const Vec3 Right{1.0, 0.0, 0.0};
@@ -97,6 +97,8 @@ namespace
 		const dh::port::Outline Crest = dh::port::outlines(Oval, -Oval.crest())[0];
 		const std::vector<double> Stops = Edge.stops();
 		constexpr int32 Count = 4;
+		std::vector<Vec3> Foot;
+		TArray<int32> Feet;
 		for (int32 Row = 0; Row < int32(Stops.size()); ++Row)
 		{
 			const dh::port::Pose Top = Crest.at(Stops[Row]);
@@ -118,11 +120,16 @@ namespace
 				{
 					Mesh.Quad(Index - Count - 1, Index - Count, Index - 1, Index);
 				}
-				if (Row > 0 && i == 3)
+				if (i == 3 && Row + 1 < int32(Stops.size()))
 				{
-					Mesh.Triangle(Middle, Index - Count, Index);
+					Foot.push_back(Points[i]);
+					Feet.Add(Index);
 				}
 			}
+		}
+		for (const std::array<int, 3>& It : dh::port::fill(Foot))
+		{
+			Mesh.Triangle(Feet[It[0]], Feet[It[1]], Feet[It[2]]);
 		}
 	}
 }
@@ -423,14 +430,14 @@ void ADHTrack::BuildGround()
 	FMeshBuffers Infield;
 	for (const dh::port::Outline& Line : dh::port::outlines(Oval, -Half - Oval.wall_thickness))
 	{
-		const Vec3 Centre = Line.middle + Up * 0.02;
-		const int32 Middle = Infield.Add(Centre, Up, Right, FVector2D(Centre.x, Centre.z));
 		if (Oval.road)
 		{
 			// Some of its bends lean over this side: down the slope behind the wall first.
-			BuildInnerBank(Oval, Infield, Middle);
+			BuildInnerBank(Oval, Infield);
 			continue;
 		}
+		const Vec3 Centre = Line.middle + Up * 0.02;
+		const int32 Middle = Infield.Add(Centre, Up, Right, FVector2D(Centre.x, Centre.z));
 		for (const double Stop : Line.stops())
 		{
 			Vec3 Point = Line.at(Stop).origin;

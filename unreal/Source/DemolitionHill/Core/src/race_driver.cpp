@@ -300,7 +300,7 @@ vehicle::DriverInput RaceDriver::update(const OvalTrack& track, const Chassis& c
         no_progress_for_ += dt;
     }
 
-    const double gain = tyre_gain(car.tyres, track.paving, track.raining);
+    const double gain = tyre_gain(car.tyres, track.paving, track.raining) * sticky;
     traffic_.rough = rough;
     traffic_.grip = gain;
     traffic_.look(track, body, speed, others, dt);
@@ -309,7 +309,7 @@ vehicle::DriverInput RaceDriver::update(const OvalTrack& track, const Chassis& c
     if (!unstick(track, body, here, speed, dt, out)) {
         const double ahead = std::max(speed, 0.0);
         const double look = here.along + kLookNear + kLookPerSpeed * ahead;
-        double lane = traffic_.pick_lane(track.road ? favourite_lane : track.lane_at(look, favourite_lane), keep_off);
+        double lane = traffic_.pick_lane(std::isnan(go_for) ? (track.road ? favourite_lane : track.lane_at(look, favourite_lane)) : track.road ? track.lane_of({look, go_for}) : go_for, keep_off);
         double aim = 0.0;  // where it means to be by then
         if (track.road) {
             lane_ += std::clamp(lane - lane_, -kLaneChange * dt, kLaneChange * dt);

@@ -37,7 +37,8 @@ namespace
 			{TEXT("Reset"), TEXT("Back on the track"), TEXT(""), EKeys::R, FKey(), EKeys::Gamepad_FaceButton_Top},
 			{TEXT("Horn"), TEXT("Horn"), TEXT("For as long as you hold it. Everybody hears it."), EKeys::H, FKey(), EKeys::Gamepad_FaceButton_Left},
 			{TEXT("View"), TEXT("Change view"), TEXT("From behind the car to the driver's seat and back. The right stick looks around in both."), EKeys::V, FKey(), EKeys::Gamepad_RightThumbstick},
-			{TEXT("LookBack"), TEXT("Look back"), TEXT("For as long as you hold it."), EKeys::C, FKey(), EKeys::Gamepad_FaceButton_Right},
+			{TEXT("LookBack"), TEXT("Look back"), TEXT("For as long as you hold it."), EKeys::C, FKey(), EKeys::Gamepad_LeftThumbstick},
+			{TEXT("Use"), TEXT("Use item"), TEXT("What you got out of a crate, in an arcade race. With Ctrl held, or the left stick pulled back, it goes behind you."), EKeys::F, FKey(), EKeys::Gamepad_FaceButton_Right},
 		};
 		return All[FMath::Clamp(int32(What), 0, kActions - 1)];
 	}
@@ -142,6 +143,13 @@ bool DHControls::Allowed(const FKey& Key)
 void DHControls::Clean(TArray<FDHBinding>& Bindings)
 {
 	TArray<FDHBinding> All = Defaults();
+	// Looking back had the button that items want now. Whoever left it there gets the new one.
+	const auto Has = [&Bindings](const TCHAR* Action) { return Bindings.FindByPredicate([Action](const FDHBinding& Any) { return Any.Action == Action; }); };
+	FDHBinding* Back = Has(TEXT("LookBack"));
+	if (Back && !Has(TEXT("Use")) && Back->Pad == EKeys::Gamepad_FaceButton_Right && !Bindings.ContainsByPredicate([](const FDHBinding& Any) { return Any.Pad == EKeys::Gamepad_LeftThumbstick; }))
+	{
+		Back->Pad = EKeys::Gamepad_LeftThumbstick;
+	}
 	// What the player chose comes first: something new that wants one of those keys goes without.
 	TSet<FKey> Taken;
 	const auto Fits = [](const FKey& Key, bool bPad) { return Allowed(Key) && Key.IsGamepadKey() == bPad; };
@@ -267,6 +275,11 @@ bool DHControls::Tapped(const APlayerController& Player, EDHAction What)
 	return bPad || bKey;
 }
 
+bool DHControls::Backwards(const APlayerController& Player)
+{
+	return Player.IsInputKeyDown(EKeys::LeftControl) || Player.IsInputKeyDown(EKeys::RightControl) || Player.GetInputAnalogKeyState(EKeys::Gamepad_LeftY) < -0.5f;
+}
+
 double DHControls::Look(const APlayerController& Player)
 {
 	for (const FDHBinding& Each : UDHUserSettings::Get()->Bindings)
@@ -330,9 +343,9 @@ FString DHControls::Summary()
 		// "Left stick" will do for "Left stick left and left stick right".
 		const FString Both = Left.EndsWith(TEXT(" left")) ? Left.LeftChop(5) : FString();
 		const FString Steer = !Both.IsEmpty() && Right == Both + TEXT(" right") ? Both : Left + TEXT(" and ") + (Right.Len() > 1 ? Right.ToLower() : Right);
-		return FString::Printf(TEXT("%s throttle, %s brake, %s to steer, %s handbrake, %s and %s to shift, %s back on the track, %s horn, %s changes the view, %s for a break."),
+		return FString::Printf(TEXT("%s throttle, %s brake, %s to steer, %s handbrake, %s and %s to shift, %s back on the track, %s horn, %s changes the view, %s uses an item, %s for a break."),
 			*Key(EDHAction::Throttle), *Key(EDHAction::Brake), *Steer, *Key(EDHAction::Handbrake),
-			*Key(EDHAction::ShiftUp), *Key(EDHAction::ShiftDown), *Key(EDHAction::Reset), *Key(EDHAction::Horn), *Key(EDHAction::View), bPad ? BreakButton() : TEXT("Esc"));
+			*Key(EDHAction::ShiftUp), *Key(EDHAction::ShiftDown), *Key(EDHAction::Reset), *Key(EDHAction::Horn), *Key(EDHAction::View), *Key(EDHAction::Use), bPad ? BreakButton() : TEXT("Esc"));
 	};
 	return UDHUserSettings::OnDeck() ? All(true) : All(false) + TEXT("\nGamepad: ") + All(true);
 }

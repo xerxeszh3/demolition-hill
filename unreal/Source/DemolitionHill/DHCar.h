@@ -9,6 +9,7 @@
 #include "HAL/CriticalSection.h"
 #include "PhysicsEngine/BodyInstance.h"
 
+#include "dh/port/arcade.hpp"
 #include "dh/port/car_specs.hpp"
 #include "dh/port/chassis.hpp"
 #include "dh/port/conditions.hpp"
@@ -83,11 +84,12 @@ struct FDHField
 	static constexpr double StepsPerSecond = dh::port::kTicksPerSecond;
 	static constexpr int64 Never = MAX_int64;
 
-	FCriticalSection Lock;  // of Cars, Round, Race, Derby and Rounds, which the game reads as well
+	FCriticalSection Lock;  // of Cars, Round, Race, Derby, Arcade and Rounds, which the game reads as well
 	std::vector<dh::port::SeenCar> Cars;
 	dh::port::HillRound Round;  // with a trailer
 	dh::port::RaceRound Race;   // without
 	dh::port::DerbyRound Derby;  // in the arena
+	dh::port::Arcade Arcade;     // crates and what's in them, if it's that kind of race
 	int32 Rounds = 0;
 
 	// Set before play begins.
@@ -151,6 +153,8 @@ struct FDHField
 	void StartRace(const dh::port::OvalTrack& Oval);
 
 private:
+	/** Physics thread: the crates and all that, once a step. */
+	void StepArcade();
 	double LastTime = -1.0;  // of the simulation
 	FShot Taking;
 	mutable FCriticalSection Post;  // of what follows
@@ -192,6 +196,8 @@ public:
 	void Setup(const ADHTrack* Track, int32 Style, EDHDriver Who);
 	/** The same for the tow truck, which nothing can break. */
 	void SetupTruck(const ADHTrack* Track);
+	/** Before Setup: it's for an arcade race. */
+	bool bArcade = false;
 	/** Before BeginPlay: joins a race as car Index, held on the grid to begin with. */
 	void Join(const TSharedRef<FDHField>& Race, int32 Index);
 	/** Before BeginPlay: what it crashes with. */
@@ -237,6 +243,15 @@ public:
 	dh::vehicle::DriverInput Steering() const;
 	/** A guest's: how often it wanted to be put back on the track. */
 	uint8 ResetsWanted() const { return Wanted; }
+	/** Throws, spills or burns what it has; over the shoulder if bBack. */
+	void UseItem(bool bBack);
+	/** A guest's: how often it wanted to, and whether the last time was over the shoulder. */
+	uint8 ItemsWanted() const { return Uses; }
+	bool WantedBack() const { return bUsedBack; }
+	/** The tow truck's been: whole again, and on the track. */
+	void Tow();
+	/** Something hits it, at a place in the world. */
+	void Struck(const dh::port::Vec3& At, double Impulse);
 	/** Knocks since last asked, for the guests. */
 	void TakeNews(std::vector<dh::port::KnockNews>& Into, int32 Index);
 	UDHBodywork& Outside() { return *Body; }
@@ -355,6 +370,9 @@ private:
 	std::vector<dh::port::Impact> Knocks;  // since the last TakeNoise
 	std::vector<dh::port::KnockNews> News;  // since the last TakeNews
 	std::atomic<uint8> Wanted{0};
+	uint8 Uses = 0;
+	bool bUsedBack = false;
+	uint64 Strikes = 0;
 	int32 PiecesOff = 0;
 	std::vector<dh::port::Vec3> GlassBroken;
 	bool bDragging = false;

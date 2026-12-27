@@ -18,6 +18,7 @@
 
 #include "DHGameMode.generated.h"
 
+class ADHArcade;
 class ADHCar;
 class ADHFair;
 class ADHLand;
@@ -42,7 +43,9 @@ struct FPostProcessSettings;
  * Command line, over what the player chose last time: -play (skips the menu),
  * -paint=0..10, -paving=0..2 (clay, asphalt, snow), -car=0..5, -bots=0..15
  * (7 without it), -race (no trailer, just a race), -eight (on the figure
- * eight), -road (on the road course), -derby (the last one running wins), -frail=N (every knock costs so
+ * eight), -road (on the road course), -derby (the last one running wins),
+ * -arcade (a race with crates to smash; -circuit=0..3 has it on the long loop, the oval,
+ * the figure eight or the road course, and -items with -test goes through what's in them, with -closeup from close by), -frail=N (every knock costs so
  * much more, for quick tests), -laps=1..50 (of the race), -day (the fair is at night otherwise), -drive (your car
  * drives itself), -test=N (drives itself for N laps, writes down how it went
  * and the frame rate, takes pictures and quits; alone unless -bots says so.
@@ -81,6 +84,9 @@ public:
 	bool InDerby() const;
 	/** How that stands. */
 	dh::port::DerbyRound Derby() const;
+
+	/** The crates and all that, or nothing. */
+	const ADHArcade* Items() const { return Items_; }
 
 	/** King of the hill, not just a race. */
 	bool OnTheHill() const { return Trailer != nullptr; }
@@ -122,6 +128,10 @@ private:
 	void NewRound();
 	/** The host's: who's still running, and who has hidden for too long. */
 	void RunDerby(float DeltaSeconds);
+	/** What the crates did to the cars, for all to see. */
+	void RunArcade();
+	void RunItemsTest();
+	void BreakDown(float DeltaSeconds);
 	/** Has the bots that broke down put back in. */
 	void RunHill(float DeltaSeconds);
 
@@ -244,6 +254,7 @@ private:
 		uint16 Number = 0;
 		double HeardAt = 0.0;
 		uint8 Resets = 0;
+		uint8 Uses = 0;
 		double ResetAt = 0.0;
 	};
 	TArray<FRemote> Remotes;  // the host's, one for each car
@@ -276,6 +287,11 @@ private:
 	TObjectPtr<ADHFair> Fair;
 	UPROPERTY()
 	TObjectPtr<ADHLand> Land;
+	UPROPERTY()
+	TObjectPtr<ADHArcade> Items_;
+	int32 ItemStep = 0;
+	int32 ItemsTried = 0, ItemsGone = 0, HadUses = 0;
+	double UseAt = 0.0;
 	int32 LookedInto = -1;  // which car a line-up is at
 	double FirstAboard = 0.0;
 	bool bDeckTest = false;

@@ -19,6 +19,7 @@ enum class EDHGame : int32
 	Eight,  // a race too, on the figure eight
 	Derby,  // the last one running, in the arena
 	Road,   // a race on the road course
+	Arcade,  // a race with crates to smash, on a track of your choice
 	Count
 };
 
@@ -54,6 +55,10 @@ struct FDHChoices
 	UPROPERTY()
 	int32 Laps = 5;  // of a race
 	UPROPERTY()
+	int32 Circuit = 0;  // of an arcade race: the long loop, the oval, the figure eight or the road course
+	UPROPERTY()
+	int32 ArcadeLaps = 3;
+	UPROPERTY()
 	FString Name = TEXT("Driver");  // what others see
 	UPROPERTY()
 	FString Address;  // of the game last joined
@@ -62,11 +67,17 @@ struct FDHChoices
 	static FString TyreGain(int32 Set, int32 Paving, int32 Weather);
 
 	bool Hill() const { return Game == int32(EDHGame::Hill); }
-	bool Eight() const { return Game == int32(EDHGame::Eight); }
+	static constexpr int32 Circuits = 4;
+	bool Arcade() const { return Game == int32(EDHGame::Arcade); }
+	bool County() const { return Arcade() && Circuit == 0; }
+	bool Eight() const { return Game == int32(EDHGame::Eight) || (Arcade() && Circuit == 2); }
 	bool Derby() const { return Game == int32(EDHGame::Derby); }
-	bool Road() const { return Game == int32(EDHGame::Road); }
+	bool Road() const { return Game == int32(EDHGame::Road) || (Arcade() && Circuit == 3); }
 	/** Whoever has gone round often enough wins it. */
-	bool Racing() const { return Game == int32(EDHGame::Race) || Eight() || Road(); }
+	bool Racing() const { return Game == int32(EDHGame::Race) || Eight() || Road() || Arcade(); }
+	int32 RaceLaps() const { return Arcade() ? ArcadeLaps : Laps; }
+	/** How many laps make an arcade race of the usual length. */
+	static int32 UsualLaps(int32 Circuit);
 	void Clamp();
 
 	struct FPaint

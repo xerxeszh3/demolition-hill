@@ -29,6 +29,7 @@
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
 
+#include "DHArcade.h"
 #include "DHBodywork.h"
 #include "DHCar.h"
 #include "DHConvert.h"
@@ -105,8 +106,9 @@ void ADHGameMode::StartPlay()
 		Chosen.Paving = Round.plan.paving;
 		Chosen.Time = Round.plan.time;
 		Chosen.Weather = Round.plan.weather;
-		Chosen.Game = int32(Round.plan.hill ? EDHGame::Hill : Round.plan.eight ? EDHGame::Eight : Round.plan.derby ? EDHGame::Derby : Round.plan.road ? EDHGame::Road : EDHGame::Race);
-		Chosen.Laps = Round.plan.laps;
+		Chosen.Game = int32(Round.plan.arcade ? EDHGame::Arcade : Round.plan.hill ? EDHGame::Hill : Round.plan.eight ? EDHGame::Eight : Round.plan.derby ? EDHGame::Derby : Round.plan.road ? EDHGame::Road : EDHGame::Race);
+		Chosen.Circuit = Round.plan.county ? 0 : Round.plan.eight ? 2 : Round.plan.road ? 3 : 1;
+		Chosen.Laps = Chosen.ArcadeLaps = Round.plan.laps;
 		Chosen.Bots = int32(Round.cars.size()) - 1;
 	}
 	const int32 Paving = Chosen.Paving;
@@ -124,8 +126,9 @@ void ADHGameMode::StartPlay()
 	// The trailer goes round behind the menu, whatever's chosen.
 	const bool bHill = bShow || (!bShowOff && !bRunAmok && Chosen.Hill());
 	const bool bDerby = !bShow && !bShowOff && !bRunAmok && Chosen.Derby();
+	const bool bArcade = !bShow && !bShowOff && !bRunAmok && Chosen.Arcade();
 	const auto On = static_cast<dh::vehicle::Paving>(FMath::Clamp(Paving, 0, 2));
-	dh::port::OvalTrack Shape = bDerby ? dh::port::OvalTrack::derby_arena(On) : Chosen.Eight() && !bShow ? dh::port::OvalTrack::figure_eight(On) : Chosen.Road() && !bShow ? dh::port::OvalTrack::road_course(On) : dh::port::OvalTrack();
+	dh::port::OvalTrack Shape = bDerby ? dh::port::OvalTrack::derby_arena(On) : Chosen.Eight() && !bShow ? dh::port::OvalTrack::figure_eight(On) : Chosen.Road() && !bShow ? dh::port::OvalTrack::road_course(On) : Chosen.County() && !bShow ? dh::port::OvalTrack::county_loop(On) : dh::port::OvalTrack();
 	Shape.paving = On;
 	Shape.raining = dh::port::rains(Weather, On);
 	UKismetMaterialLibrary::SetScalarParameterValue(World, LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/Art/Materials/Weather.Weather")), TEXT("Wet"), Shape.raining ? 1.0f : 0.0f);
@@ -149,7 +152,7 @@ void ADHGameMode::StartPlay()
 	const bool bRace = !bHill && !bDerby && !bShowOff && !bRunAmok;
 	const bool bRacing = Bots > 0 || bHill || bDerby || bOnline;
 	SpawnCars(Track, Chosen.Car, Bots, !bSelf ? EDHDriver::Player : bRacing ? EDHDriver::Racer : EDHDriver::TestDriver,
-		bHill ? EDHGame::Hill : bDerby ? EDHGame::Derby : EDHGame::Race, bRace ? Chosen.Laps : 0);
+		bHill ? EDHGame::Hill : bDerby ? EDHGame::Derby : bArcade ? EDHGame::Arcade : EDHGame::Race, bRace ? Chosen.RaceLaps() : 0);
 	Car->bShowOff = bShowOff;
 	Car->bRunAmok = bRunAmok;
 	Car->bScripted = bDeckTest;
@@ -163,11 +166,17 @@ void ADHGameMode::StartPlay()
 	{
 		Contacts.Start(World, Car, TArray<const ADHCar*>(Dirty));
 	}
-	World->SpawnActor<ADHSpray>()->Follow(Track, Dirty, Trailer);
+	ADHSpray* Spray = World->SpawnActor<ADHSpray>();
+	Spray->Follow(Track, Dirty, Trailer);
 	Sound = World->SpawnActor<ADHSound>();
 	Sound->bInBackground = bShow;
 	Sound->Follow(Track, Dirty, Truck != nullptr, Field->Seed);
 	Fair->Follow(Sound);
+	if (Field->Arcade.on())
+	{
+		Items_ = World->SpawnActor<ADHArcade>();
+		Items_->Follow(Track, Cars, Field.ToSharedRef(), Spray, Sound);
+	}
 	APlayerController* Player = World->GetFirstPlayerController();
 	if (Player && bShow)
 	{
@@ -222,12 +231,13 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 	const int32 Count = Bots + 1;
 	const bool bHill = Game == EDHGame::Hill;
 	const bool bDerby = Game == EDHGame::Derby;
+	const bool bArcade = Game == EDHGame::Arcade;
 	const bool bTogether = Bots > 0 || bHill || bDerby || RaceLaps > 0;
 	Field = MakeShared<FDHField>();
 	Crashes = MakeShared<FDHCrashes>(Track);
 	Field->Laps = RaceLaps;
 	Field->bDerby = bDerby;
-	Field->Frailty = bDerby ? dh::port::DerbyRound::frailty(Track->Shape()) : 1.0;
+	Field->Frailty = bDerby ? dh::port::DerbyRound::frailty(Track->Shape()) : bArcade ? dh::port::kArcadeFrailty : 1.0;
 	FParse::Value(FCommandLine::Get(), TEXT("-frail="), Field->Frailty);
 	const FDHChoices Chosen = Session->bInMenu ? Session->Choices : Session->Playing();
 	const bool bCareer = InCareer();
@@ -270,6 +280,10 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 		Dice.Initialize(Seed);
 	}
 	Field->Seed = uint32(Dice.RandRange(1, 1 << 30));
+	if (bArcade)
+	{
+		Field->Arcade = dh::port::Arcade(Track->Shape(), Count, Field->Seed);
+	}
 	const double FirstHue = Dice.FRandRange(0.0f, 360.0f);
 	// Behind the menu it's all bots.
 	std::vector<int> Taken;
@@ -299,6 +313,7 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 	{
 		ADHCar* New = GetWorld()->SpawnActorDeferred<ADHCar>(ADHCar::StaticClass(), Places[i], nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		const bool bBot = i != Me || Session->bInMenu;
+		New->bArcade = bArcade;
 		if (Given)
 		{
 			const bool bElsewhere = !Field->bGuest && (*Given)[i].player > 0;
@@ -442,9 +457,45 @@ void ADHGameMode::RunDerby(float DeltaSeconds)
 	}
 }
 
-void ADHGameMode::RunHill(float DeltaSeconds)
+void ADHGameMode::RunArcade()
 {
-	// -breakdown: everybody's engine dies after so many seconds, for tests.
+	std::vector<dh::port::ArcadeEvent> Events;
+	std::vector<dh::port::Arcade::Order> Orders;
+	{
+		FScopeLock Hold(&Field->Lock);
+		Events = Field->Arcade.take_events();
+		Orders = Field->Arcade.take_orders();
+	}
+	for (const dh::port::Arcade::Order& Each : Orders)
+	{
+		ADHCar* Whose = Cars[Each.car];
+		switch (Each.kind)
+		{
+		case dh::port::Arcade::Order::Hit:
+			Whose->Struck(Each.at, Each.impulse);
+			break;
+		case dh::port::Arcade::Order::Mend:
+			Whose->Repair();
+			break;
+		default:
+			Whose->Tow();
+			++Towed;
+			break;
+		}
+	}
+	Items_->Show(Events);
+	if (Online() && !IsGuest())
+	{
+		for (const dh::port::Bytes& Each : dh::port::encode_arcade(Net().Round->number, Events))
+		{
+			Net().Hosting()->tell(Each);
+		}
+	}
+}
+
+/** -breakdown: everybody's engine dies after so many seconds, for tests. */
+void ADHGameMode::BreakDown(float DeltaSeconds)
+{
 	float At = 0.0f;
 	if (TestLaps > 0 && !Field->bGuest && FParse::Value(FCommandLine::Get(), TEXT("-breakdown="), At) && Elapsed >= At && Elapsed - DeltaSeconds < At)
 	{
@@ -453,6 +504,11 @@ void ADHGameMode::RunHill(float DeltaSeconds)
 			Each->Stop();
 		}
 	}
+}
+
+void ADHGameMode::RunHill(float DeltaSeconds)
+{
+	BreakDown(DeltaSeconds);
 	DeadFor.SetNumZeroed(Cars.Num());
 	if (Field->bGuest)
 	{
@@ -532,6 +588,11 @@ void ADHGameMode::Tick(float DeltaSeconds)
 	if (Trailer)
 	{
 		RunHill(DeltaSeconds);
+	}
+	if (Items_)
+	{
+		BreakDown(DeltaSeconds);
+		RunArcade();
 	}
 	const bool bStart = Player && Player->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right);
 	bool bHome = false;
@@ -613,6 +674,10 @@ void ADHGameMode::Tick(float DeltaSeconds)
 		else if (Field->bDerby)
 		{
 			RunDerbyTest();
+		}
+		else if (Items_ && FParse::Param(FCommandLine::Get(), TEXT("items")))
+		{
+			RunItemsTest();
 		}
 		else
 		{
@@ -1073,6 +1138,16 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 				{
 					Look(FVector(-15500.0, 3000.0, 9500.0), FVector(-500.0, 400.0, 0.0));
 				}
+				else if (Session->Playing().County())
+				{
+					const dh::port::OvalTrack Loop = dh::port::OvalTrack::county_loop();
+					FBox All(ForceInit);
+					for (int32 i = 0; i < 100; ++i)
+					{
+						All += DHConvert::Position(Loop.pose_at(Loop.lap_length() * i / 100.0, 0.0).origin);
+					}
+					Look(All.GetCenter() + FVector(-All.GetExtent().X * 1.35, 0.0, All.GetExtent().GetMax() * 0.75), All.GetCenter());
+				}
 				else
 				{
 					Look(FVector(-9500.0, 3000.0, 1500.0), FVector(3000.0, 0.0, 0.0));
@@ -1087,6 +1162,13 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 				else if (Session->Playing().Road())
 				{
 					Look(FVector(-1200.0, 3800.0, 420.0), FVector(3800.0, -200.0, 300.0));  // over the infield at the bends before the straight's end
+				}
+				else if (Session->Playing().County())
+				{
+					// The first crates, from the way they're come at.
+					const dh::port::OvalTrack Loop = dh::port::OvalTrack::county_loop();
+					const double There = Field->Arcade.crates()[0].on.along;
+					Look(DHConvert::Position(Loop.pose_at(There - 11.0, 3.0).origin) + FVector(0.0, 0.0, 190.0), DHConvert::Position(Loop.pose_at(There, 0.0).origin) + FVector(0.0, 0.0, 90.0));
 				}
 				else
 				{
@@ -1190,5 +1272,69 @@ void ADHGameMode::RunTest(float DeltaSeconds)
 		const UDHBodywork& Its = Each->Bodywork();
 		Report += FString::Printf(TEXT("  knocks %d, hardest %.0f N s and %.0f g, shaken %.0f%%, engine %.0f%%, lost %d pieces and %d windows\n"), Its.Hits(), Its.HardestHit(), Each->WorstCrash(), Each->WorstShake() * 100.0, Its.State().health(dh::damage::kEngine), Its.PiecesLost(), Its.PanesLost());
 	}
+	if (Items_)
+	{
+		Report += Items_->Tally() + FString::Printf(TEXT("towed %d times\n"), Towed);
+	}
 	Finish(Report + Rounds);
+}
+
+/** One item after another, for pictures: found, opened, used, and what comes of it. */
+void ADHGameMode::RunItemsTest()
+{
+	constexpr double From = 9.0, Each = 4.0;
+	const TPair<double, const TCHAR*> Moments[] = {{0.0, nullptr}, {0.55, TEXT("opening")}, {1.5, TEXT("has")}, {1.7, nullptr}, {1.8, TEXT("used")}, {2.4, TEXT("after")}, {2.6, nullptr}};
+	// The hook first, while there's somebody ahead.
+	const int32 Order[] = {7, 1, 2, 3, 4, 5, 6, 8, 9, 10};
+	const int32 Count = UE_ARRAY_COUNT(Moments);
+	const int32 Turn = ItemStep / Count;
+	if (Turn >= int32(UE_ARRAY_COUNT(Order)))
+	{
+		Finish(Items_->Tally());
+		return;
+	}
+	const int32 Item = Order[Turn];
+	Car->bScripted = true;  // it waits for us
+	const auto& [At, Name] = Moments[ItemStep % Count];
+	if (Elapsed < From + Turn * Each + At)
+	{
+		return;
+	}
+	if (Name)
+	{
+		TakePicture(*FString::Printf(TEXT("item%02d-%s.png"), Item, Name));
+	}
+	else if (ItemStep % Count == 6)
+	{
+		GetWorld()->GetFirstPlayerController()->SetViewTarget(Car);
+	}
+	else
+	{
+		if (ItemStep % Count == 3 && FParse::Param(FCommandLine::Get(), TEXT("closeup")))
+		{
+			const bool bAhead = Item >= 3 && Item <= 5 || Item == 7;
+			ACameraActor* Camera = GetWorld()->SpawnActor<ACameraActor>();
+			Camera->GetRootComponent()->SetMobility(EComponentMobility::Movable);
+			const FVector Eye = bAhead ? FVector(-250.0, 330.0, 210.0) : FVector(-720.0, 330.0, 200.0);
+			const FTransform Aim((FVector(bAhead ? 900.0 : -200.0, 0.0, 30.0) - Eye).Rotation(), Eye);
+			Camera->SetActorTransform(Aim * Car->GetActorTransform());
+			if (Item != 2)  // a slick stays where it is
+			{
+				Camera->AttachToComponent(Car->GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
+			}
+			GetWorld()->GetFirstPlayerController()->SetViewTarget(Camera);
+		}
+		FScopeLock Hold(&Field->Lock);
+		dh::port::Arcade& All = Field->Arcade;
+		if (ItemStep % Count == 0)
+		{
+			All.give(Field->Me, static_cast<dh::port::Loot>(Item));
+		}
+		else if (ItemStep % Count == 3)
+		{
+			const bool bDone = All.use(Field->Me, Field->Race, Item == int32(dh::port::Loot::Tire));
+			UE_LOG(LogDemolitionHill, Display, TEXT("%s %s"), UTF8_TO_TCHAR(dh::port::loot(static_cast<dh::port::Loot>(Item)).name), bDone ? TEXT("used") : TEXT("can't be used now"));
+		}
+	}
+	++ItemStep;
 }
