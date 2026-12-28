@@ -7,7 +7,7 @@ Run it once after building, and again when the art changes (from the repository'
         -script=<full path>/unreal/Scripts/import_art.py -unattended -nosplash -AllowCommandletRendering
 
 With -onlypeople it only sees to those who drive, with -onlycrowd to those who
-watch, with -onlyland to what's round the tracks and with -onlyarcade to the arcade races' items. Nothing it makes is kept in git.
+watch, with -onlycars to what's on wheels, with -onlyland to what's round the tracks and with -onlyarcade to the arcade races' items. Nothing it makes is kept in git.
 """
 import json
 import os

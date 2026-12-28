@@ -169,6 +169,17 @@ are meant to go from one game to the other: tyres, hay, booths, trees and parked
 file's comment, which his game leaves alone, and what only his knows stays in the file. `Core/src/own_track.cpp` makes a road of the corners and says
 what's wrong with them, `DHTrackMap.cpp` is the map, `DHTracks.cpp` the files.
 
+## Mods
+
+*Body shop* in the menu has paint jobs, a number for them, and things to bolt on the roof, the hood, the trunk, the bumpers and the sides: ten and fourteen come with the game. They bend with the
+car, leave with the panel that they're on, and some change how it drives. *Mods* lists what players have made: cars, paint jobs, accessories and tracks, each a text file
+in `Saved/Mods`. [MODDING.md](MODDING.md) says how to make them. A third of the bots have been to the body shop, and a quarter bring a mod's car if you have any.
+Playing together there are none of these yet, and in a career there won't be.
+
+The idea, the files, how a paint job goes round a car and how accessories come loose follow the mods of Jim Smith's [Demolition Hill](https://github.com/benzmac16v/demolition-hill)
+(GPL-3.0-or-later). `Core/src/mods.cpp` reads the files and makes cars of them, `paint_sheet.cpp` paints, `gear.cpp` builds accessories, `DHMods.cpp` finds it all, and
+`Scripts/paint_jobs.py` and `Scripts/gear.py` have what comes with the game.
+
 ## Horn and view
 
 H, or the left one of the four buttons (X, Square), is the horn: a meep in the hatch, two tones in the sedan, coupe and van,
@@ -372,6 +383,10 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-league=0..4` | With `-career`: in which league (the backyard without it) |
 | `-leave` | With `-career`: closes the game in the middle of the event |
 | `-menutest=career` | Only the career part of `-menutest` |
+| `-menutest=mods` | Only the body shop and mods: the example, every paint job, accessories, cars as odd as they get, files that are no good |
+| `-modcar=ID`, `-job=ID`, `-number=N`, `-gear=ID,ID` | What you drive: a mod's `mod/file`, or the name of one that comes with the game |
+| `-mods=FOLDER` | Where the mods are, in a test |
+| `-jobs=N`, `-gears=N` | Every bot has a paint job, or accessories everywhere, from the Nth on. With `-lineup -outside`, and `-after=SECONDS` if you like, a picture of each |
 | `-menutest=editor` | Only the track editor: draws a track with mouse, keys and gamepad, drives it, saves it, races it and deletes it |
 | `-menutest=code -code=CODE` | Codes that are none, that nobody hosts, and one's own. Needs the internet |
 | `-steamdeck` | Pretends to be on a Steam Deck: its settings, its buttons' names, larger writing |
@@ -405,7 +420,7 @@ events each and checks that nobody gets stuck or into debt, that mending wrecks 
 comes back the same, and that a broken save file does no harm. `Tests/test_pads.cpp` reads what PlayStation gamepads send, broken packets too, and checks what's sent back to shake them. `Tests/test_tyres.cpp` laps and stops on every set on every
 surface, wet and dry, and checks that the right one wins, that nobody crashes on the wrong one, and that the bots know what they're on.
 `Tests/test_arcade.cpp` has bots race with crates on every circuit and surface, and checks each item, that whoever wins has to work for it, that
-nobody gets stuck, and that guests see what the host sees. `Tests/test_land.cpp` checks that no landscape reaches onto the track, stands in the fair's way or hides the sun or the moon; `land_tests FOLDER` also draws a map of each. `Tests/test_editor.cpp` draws tracks at random
+nobody gets stuck, and that guests see what the host sees. `Tests/test_land.cpp` checks that no landscape reaches onto the track, stands in the fair's way or hides the sun or the moon; `land_tests FOLDER` also draws a map of each. `Tests/test_mods.cpp` reads mods, good ones, bad ones and damaged ones, drives the cars, and checks that accessories are whole and sit on the car. `Tests/test_editor.cpp` draws tracks at random
 and checks that whatever the editor lets you race can be built, that the others get round it on every surface, and that undo goes all the way back.
 
 Every test in the game also checks that the road is solid where it's drawn. Unreal 5.9's editor caches the collision of large meshes made
@@ -426,6 +441,7 @@ rotation or torque becomes (z, -x, -y).
 ## On the list
 
 - A first run on a real Steam Deck, and tuning for it.
+- Mods while playing together.
 
 ## Licence
 

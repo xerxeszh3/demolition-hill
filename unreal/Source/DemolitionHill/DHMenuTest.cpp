@@ -10,6 +10,7 @@
 #include "DHGameMode.h"
 
 #include "Engine/World.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
@@ -267,6 +268,20 @@ namespace
 }
 
 /** How many mounts have something on them. */
+// The real mouse stays out of it, or a test goes wrong whenever somebody's at the computer.
+class FDHOwnMouse : public IInputProcessor
+{
+public:
+	bool bTest = false;  // it's the test that is at it
+
+	virtual void Tick(const float, FSlateApplication&, TSharedRef<ICursor>) override {}
+	virtual bool HandleMouseMoveEvent(FSlateApplication&, const FPointerEvent&) override { return !bTest; }
+	virtual bool HandleMouseButtonDownEvent(FSlateApplication&, const FPointerEvent&) override { return !bTest; }
+	virtual bool HandleMouseButtonUpEvent(FSlateApplication&, const FPointerEvent&) override { return !bTest; }
+	virtual bool HandleMouseButtonDoubleClickEvent(FSlateApplication&, const FPointerEvent&) override { return !bTest; }
+	virtual bool HandleMouseWheelOrGestureEvent(FSlateApplication&, const FPointerEvent&, const FPointerEvent*) override { return !bTest; }
+};
+
 static int64 CountOn(const dh::port::GearSet& Set) { return std::count_if(Set.begin(), Set.end(), [](int Each) { return Each >= 0; }); }
 
 FString ADHGameMode::TestValue(const FString& Of) const
@@ -298,7 +313,7 @@ FString ADHGameMode::TestValue(const FString& Of) const
 	{
 		return Of == TEXT("modcar") ? It.ModCar : It.PaintJob;
 	}
-	if (Of.StartsWith(TEXT("gear")))
+	if (Of.StartsWith(TEXT("gear")) && Of.Len() == 5)  // without a number it's the gearbox's
 	{
 		const int32 Which = FCString::Atoi(*Of.Mid(4));
 		return It.Gear.IsValidIndex(Which) ? It.Gear[Which] : FString();
@@ -432,6 +447,13 @@ FString ADHGameMode::TestValue(const FString& Of) const
 
 void ADHGameMode::RunMenuTest()
 {
+	static TSharedPtr<FDHOwnMouse> Filter;
+	if (!Filter)
+	{
+		Filter = MakeShared<FDHOwnMouse>();
+		FSlateApplication::Get().RegisterInputPreProcessor(Filter, 0);
+	}
+	const TGuardValue<bool> Ours(Filter->bTest, true);
 	const double Now = FPlatformTime::Seconds();
 	if (Held.IsValid())
 	{

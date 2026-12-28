@@ -18,6 +18,7 @@ Default license for original contributions: CC-BY-SA 4.0.
 | `game/assets/textures/muddytracks/` (`tread.jpg` aside) | Poly Haven | [Muddy Tracks](https://polyhaven.com/a/muddy_tracks) | CC0 1.0 |
 | `game/assets/textures/muddytracks/tread.jpg` | Poly Haven | [Aerial Mud 1](https://polyhaven.com/a/aerial_mud_1) | CC0 1.0 |
 | `game/assets/textures/numbers/digits.png` | Drawn from Noto Sans Condensed Black (The Noto Project Authors) | [Noto Fonts](https://github.com/notofonts/latin-greek-cyrillic) | Font: SIL OFL 1.1; image: CC-BY-SA 4.0 |
+| `unreal/Source/DemolitionHill/Core/src/letters.inc`, letters of the Unreal port's paint jobs and accessories | Outlines of Alfa Slab One (The Alfa Slab One Project Authors) and Barlow Condensed Bold (The Barlow Project Authors) | [Alfa Slab One](https://fonts.google.com/specimen/Alfa+Slab+One), [Barlow](https://github.com/jpt/barlow) | SIL OFL 1.1 |
 | `game/assets/textures/asphalt031/` | ambientCG | [Asphalt031](https://ambientcg.com/a/Asphalt031) | CC0 1.0 |
 
 Each texture set was repacked from the source's colour, OpenGL normal,
@@ -135,6 +136,7 @@ Everything else is generated at runtime by GPL-3.0 code in this repository:
 | Lump of mud for the Unreal port (`unreal/Art/Clod.obj`), its snow and flying dirt | A ball with its corners pushed about at random; `unreal/Scripts/import_art.py`, `unreal/Source/DemolitionHill/DHSpray.cpp` |
 | Landscapes of the Unreal port: trees, shrubs, cacti, corn, boulders (`unreal/Art/land/`), the ground, water and buildings | `unreal/Scripts/grow_plants.py`, `unreal/Scripts/import_art.py`, `unreal/Source/DemolitionHill/Core/src/land.cpp`, `unreal/Source/DemolitionHill/DHLand.cpp` |
 | Arcade races of the Unreal port: crates, items, plates, flames and their pictures (`unreal/Art/arcade/`) | `unreal/Scripts/build_items.py`, `unreal/Scripts/import_art.py` |
+| Paint jobs and accessories of the Unreal port | `unreal/Scripts/paint_jobs.py`, `unreal/Scripts/gear.py`, `unreal/Source/DemolitionHill/Core/src/paint_sheet.cpp`, `gear.cpp` |
 | Noises of the arcade items (synthesized) | `unreal/Source/DemolitionHill/Core/src/arcade_sound.cpp`, after `scripts/build-arcade-sounds.py` of [Jim Smith's version](https://github.com/benzmac16v/demolition-hill) (GPL-3.0-or-later) |
 | Engine sounds (synthesized live) | `native/core/src/audio/engine_synth.cpp` |
 | Font | Godot's built-in default font (MIT, part of the engine) |
