@@ -18,6 +18,7 @@ measured against.
 | `Scripts/build_items.py` | Builds the crates of arcade races, what's in them and its pictures into `Art/arcade` | Works |
 | `Scripts/fit_trailer.py` | The same for the trailer and its ramp | Works |
 | `Scripts/get_fsr.py` | Fetches AMD's libraries for it into `build/fsr`, at one fixed version and checked | Works |
+| `Scripts/release.py`, `Scripts/installer.iss` | Make what `Scripts/package.bat` has built into a zip and an installer to hand out | Works |
 | `Scripts/import_art.py` | Makes Unreal materials and meshes out of `Art` and `game/assets`, and brings the recordings over | Works |
 | `Tests` | Recordings of the Godot game and the test that holds `Core` against them | Runs without either engine |
 
@@ -224,6 +225,16 @@ picture that gets a little softer rather than slower when there's much going on 
 stays put). There's no ray tracing unless you turn it on, and whatever the quality no Nanite, and at night only the two nearest light towers throw shadows. Names and
 codes are typed with the buttons: A on the row brings up the letters; a finger on the screen works as well. All of it's in the settings to change. Your career and
 settings are in Proton's folder for the game, so they stay when you copy a newer version over the old one at the same place.
+
+To hand it out:
+
+```bat
+python unreal\Scripts\release.py 0.2.0 "C:\path\to\Inno Setup\ISCC.exe"
+```
+
+puts a zip for all of these, an installer for Windows and their checksums into `build\release\0.2.0`, with the name of whoever built it taken out. The
+installer is made by [Inno Setup](https://jrsoftware.org/isinfo.php); without its `ISCC.exe` there's only the zip. It's for one user, so it asks for no administrator, and
+updating or uninstalling leaves careers, settings, tracks and mods where they are. Neither is signed, so Windows warns about both.
 
 So far this has only run on a PC that pretended to be a Deck. If you try it on one, the *Performance Overlay* (the button with the three dots) shows the
 frame rate.
