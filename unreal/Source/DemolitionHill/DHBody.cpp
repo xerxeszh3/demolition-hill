@@ -30,7 +30,7 @@ UStaticMesh* DHBody::Mesh(const FString& Name, bool bNeeded)
 
 namespace
 {
-	/** Slots go by their ImportedMaterialSlotNames. */
+	/** Slots go by their names: the imported ones in the editor, the others in a packaged game. Give them both the same. */
 	UStaticMesh* Finished(FMeshDescription& Mesh, const TArray<FStaticMaterial>& Slots, const FString& Name)
 	{
 		UStaticMesh* Made = NewObject<UStaticMesh>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UStaticMesh::StaticClass(), FName(*Name)), RF_Transient);
@@ -114,7 +114,7 @@ namespace
 		TArray<FStaticMaterial> Slots = From->GetStaticMaterials();
 		for (int32 i = 0; i < Slots.Num(); ++i)
 		{
-			Slots[i].ImportedMaterialSlotName = FName(*FString::Printf(TEXT("Slot%d"), i));
+			Slots[i].MaterialSlotName = Slots[i].ImportedMaterialSlotName = FName(*FString::Printf(TEXT("%s Slot%d"), *Slots[i].MaterialSlotName.ToString(), i));
 		}
 		for (const FStaticMeshSection& Section : Lod.Sections)
 		{
@@ -163,7 +163,8 @@ namespace
 			}
 			const FString Path = FString::Printf(TEXT("/Game/Art/Materials/%s.%s"), Looks[Look].Value, Looks[Look].Value);
 			UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, *Path);
-			Slots.Add(FStaticMaterial(Material, Looks[Look].Key, Looks[Look].Key));
+			FStaticMaterial& Slot = Slots.Add_GetRef(FStaticMaterial(Material, Looks[Look].Key));
+			Slot.ImportedMaterialSlotName = Looks[Look].Key;
 			const FPolygonGroupID Group = Mesh.CreatePolygonGroup();
 			All.GetPolygonGroupMaterialSlotNames()[Group] = Looks[Look].Key;
 			TArray<FVertexInstanceID> Corners;

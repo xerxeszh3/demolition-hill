@@ -173,7 +173,7 @@ Lump box(const Vec3& size) {
         }
     }
     for (int corner = 0; corner < 8; ++corner) {
-        const bool odd = (corner & 1) + (corner >> 1 & 1) + (corner >> 2 & 1) & 1;
+        const bool odd = (((corner & 1) + (corner >> 1 & 1) + (corner >> 2 & 1)) & 1) != 0;
         out.tri(at[corner][0], at[corner][odd ? 1 : 2], at[corner][odd ? 2 : 1]);
     }
     return out;
