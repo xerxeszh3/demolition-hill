@@ -73,6 +73,9 @@ constexpr double kBodyBounce = 0.08;
 
 // What's left inside the crushable metal, that the others hit as a solid thing.
 ColliderBox core_of(const CarSetup& car);
+// Whether its wheels are big enough to go over other cars (climb.hpp).
+constexpr double kBigWheel = 0.5;  // m, radius
+bool climbs(const CarSetup& car);
 ColliderBox core_cabin_of(const CarSetup& car);
 
 // From flat ground to the body's origin, with a little to drop.

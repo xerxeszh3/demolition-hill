@@ -9,6 +9,7 @@
 
 #include "dh/port/car_specs.hpp"
 #include "dh/port/chassis.hpp"
+#include "dh/port/climb.hpp"
 #include "dh/port/crash.hpp"
 #include "dh/port/driving_aids.hpp"
 #include "dh/port/line_driver.hpp"
@@ -124,6 +125,32 @@ struct CrashTest {
 
     explicit CrashTest(const dh::port::OvalTrack& track) : all(track) {}
     void add(const dh::port::CarSetup& setup) { all.bodies.push_back(dh::port::CrashBody::car(setup)); }
+
+    // Before the wheels, after find_ground: some may be on somebody's car.
+    void climb(std::vector<TestCar>& cars) {
+        for (std::size_t i = 0; i < cars.size(); ++i) {
+            all.bodies[i].state = cars[i].body;
+            all.bodies[i].there = true;
+            all.bodies[i].stands_on(cars[i].chassis);
+        }
+        for (std::size_t i = 0; i < cars.size(); ++i) {
+            for (int k = 0; k < dh::vehicle::kWheelCount; ++k) {
+                dh::port::WheelHit& hit = cars[i].hits[static_cast<std::size_t>(k)];
+                hit = all.under_wheel(static_cast<int>(i), cars[i].chassis, k, cars[i].body.pose, hit);
+            }
+        }
+    }
+    // What car i's wheels did, to it and to whoever is under them.
+    void tread(std::vector<TestCar>& cars, std::size_t i, const dh::port::ChassisForces& forces, double dt) {
+        const dh::port::Crashes::Climb climb = all.climb(static_cast<int>(i), cars[i].chassis, cars[i].body, cars[i].hits, forces, dt);
+        cars[i].torque += climb.torque;
+        for (const dh::port::Crashes::Trodden& each : climb.wheels) {
+            if (each.who != dh::port::kNobody) {
+                cars[i].push(each.back, each.point);
+                cars[static_cast<std::size_t>(each.who)].push(each.down, each.point);
+            }
+        }
+    }
 
     // After the wheels, before anything speeds up. `of`: the TestCar in each.
     template <class Cars, class Of>

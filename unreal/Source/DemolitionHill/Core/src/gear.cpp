@@ -35,6 +35,7 @@ static_assert(std::size(kSpots) == static_cast<std::size_t>(BodyStyle::Count));
 
 // The room accessories are drawn for. Where there's less they come smaller.
 constexpr double kRoofWide = 1.45, kRoofLong = 1.5, kHoodWide = 1.6, kHoodLong = 1.3, kTrunkWide = 1.6, kTrunkLong = 0.8, kEndWide = 1.9, kSideLong = 2.1;
+constexpr double kNoDeck = 0.25, kTailgate = 0.35, kGlass = 0.5;  // m; behind a roof without a trunk
 constexpr double kSmallest = 0.35, kSmallestOnTrunk = 0.75;
 constexpr double kOffLid = 0.035, kOffEnd = 0.02, kUpSides = 0.3;  // m
 constexpr double kWellLong = 0.42;                                 // of a wheel arch, from the axle
@@ -459,6 +460,22 @@ Vec3 turned(const Vec3& p, const Vec3& turn) { return p.rotated({0.0, 0.0, 1.0},
 const char* const kMountNames[] = {"Roof", "Hood", "Trunk", "Front", "Rear", "Sides"};
 
 }  // namespace
+
+CarTop top_of(const CarSetup& car) {
+    if (car.indestructible) {
+        // The truck: only its boxes are known.
+        const double top = car.lower.center.y + car.lower.size.y * 0.5, from = car.cabin.center.z - car.cabin.size.z * 0.5, to = from + car.cabin.size.z;
+        const double half = car.lower.size.z * 0.5;
+        return {top, -half + kTailgate, from - kGlass, car.cabin.center.y + car.cabin.size.y * 0.5, from, to, car.cabin.size.x, top, to + 0.1, half - kTailgate};
+    }
+    const GearSpots& spots = kSpots[std::clamp(car.built_on, 0, static_cast<int>(std::size(kSpots)) - 1)];
+    const auto at = [&car](double y, double z) { return car.fit.at({0.0, y, z}); };
+    const double hood = spots.hood.length * 0.5, end = kLowerBox.size.z * 0.5 - kTailgate;
+    const Vec3 hood_from = at(spots.hood.y, spots.hood.z - hood), hood_to = at(spots.hood.y, spots.hood.z + hood);
+    const Vec3 roof_from = at(spots.roof.y, spots.roof.from), roof_to = at(spots.roof.y, spots.roof.to);
+    const Vec3 deck = spots.trunk.length > 0.0 ? at(spots.trunk.y, spots.trunk.z - spots.trunk.length * 0.5) : at(kNoDeck, std::min(spots.roof.to + kGlass, end));
+    return {hood_from.y, hood_from.z, hood_to.z, roof_from.y, roof_from.z, roof_to.z, spots.roof.wide * car.fit.wide, deck.y, deck.z, std::max(at(deck.y, end).z, deck.z)};
+}
 
 const char* mount_name(Mount mount) { return kMountNames[static_cast<std::size_t>(mount)]; }
 

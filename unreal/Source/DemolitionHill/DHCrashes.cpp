@@ -55,6 +55,14 @@ void FDHCrashes::Begin(double SimTime, double DeltaTime)
 	}
 }
 
+void FDHCrashes::Push(int32 Index, const dh::port::Vec3& Force, const dh::port::Vec3& Point)
+{
+	if (Cars[Index])
+	{
+		Cars[Index]->TakePush(Body(Index).state, Force, Point);
+	}
+}
+
 uint64 FDHCrashes::Who(const AActor* Actor, const UPrimitiveComponent* Part) const
 {
 	if (Part && Part->GetCollisionObjectType() == Wall)

@@ -247,6 +247,7 @@ private:
 	void RunLineUp();
 	/** Looks at the crowd, bored and then not. */
 	void RunCrowdTest();
+	void RunClimbTest();
 	void RunLandTest();
 	void RunThingsTest();
 	void RunDeckTest();
@@ -346,6 +347,8 @@ private:
 	TArray<double> Holds;
 	TArray<TPair<float, double>> SlowFrames;  // ms, when
 	int32 Pictures = 0;
+	double ClimbHigh = 0.0, ClimbTilt = 1.0;
+	FString ClimbReport;
 	mutable uint64 PictureFrame = 0;
 	int32 ScriptStep = 0;  // pictures of them
 	float Crashed = 0.0f;  // s since

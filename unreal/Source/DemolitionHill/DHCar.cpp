@@ -254,11 +254,13 @@ void ADHCar::Used(const dh::port::Wear& Was)
 
 void ADHCar::BeforeCrashes(dh::port::CrashBody& Crash)
 {
+	Crash.stands_on(Chassis);
 	FScopeLock Hold(&Lock);
 	if (Mended != Repairs)
 	{
 		Mended = Repairs;
 		Crash.metal.reset();
+		Crash.flat = {};
 		Crash.shaken = {};
 	}
 	constexpr double MostCrushed = 0.9;
@@ -275,6 +277,20 @@ void ADHCar::BeforeCrashes(dh::port::CrashBody& Crash)
 			Crash.metal.ensure_crushed(Face, (1.0 - Health[Zones[Face]] / dh::damage::kFullHealth) * MostCrushed);
 		}
 	}
+}
+
+void ADHCar::Stand(double Along, double Lateral, double Yaw, double Speed)
+{
+	StandAlong = Along;
+	StandLateral = Lateral;
+	StandYaw = Yaw;
+	StandSpeed = Speed;
+	bStand = true;
+}
+
+void ADHCar::TakePush(const dh::port::BodyState& State, const Vec3& Force, const Vec3& Point)
+{
+	DHBody::Push(Handle, State, Force, Point);
 }
 
 void ADHCar::AfterCrashes(dh::port::CrashBody& Crash)
@@ -776,6 +792,12 @@ int32 ADHCar::FindGround(const dh::port::BodyState& State, std::array<dh::port::
 				++OnTrailer;
 			}
 		}
+		if (Crashes)
+		{
+			const bool bWasOnTrailer = Hits[i].blocks_reverse;
+			Hits[i] = Crashes->All.under_wheel(CrashIndex, Chassis, i, State.pose, Hits[i]);
+			OnTrailer -= bWasOnTrailer && !Hits[i].blocks_reverse ? 1 : 0;
+		}
 	}
 	return OnTrailer;
 }
@@ -884,6 +906,17 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		Foot = {};
 		Aids = {};
 	}
+	if (bStand.exchange(false))
+	{
+		dh::port::Pose There = Oval.pose_at(StandAlong, StandLateral);
+		There.back = There.back.rotated(There.up, StandYaw * dh::port::kPi / 180.0);
+		There.right = There.up.cross(There.back);
+		There.origin += There.up * kRideHeight;
+		Place(There);
+		State = Read();
+		State.linear_velocity = There.back * -StandSpeed;
+		DHBody::Send(Handle, State);
+	}
 	if (bInField)
 	{
 		FScopeLock Hold(&Field->Lock);
@@ -967,6 +1000,16 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		{
 			const dh::port::CrashBody& Crash = Crashes->Body(CrashIndex);
 			DHBody::PushAll(Handle, Crash.force, Crash.torque);
+			const dh::port::Crashes::Climb Climb = Crashes->All.climb(CrashIndex, Chassis, State, Hits, Push, DeltaTime);
+			DHBody::PushAll(Handle, {}, Climb.torque);
+			for (const dh::port::Crashes::Trodden& Each : Climb.wheels)
+			{
+				if (Each.who != dh::port::kNobody)
+				{
+					DHBody::Push(Handle, State, Each.back, Each.point);
+					Crashes->Push(Each.who, Each.down, Each.point);
+				}
+			}
 		}
 		if (Items.any())
 		{

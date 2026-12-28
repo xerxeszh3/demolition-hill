@@ -57,6 +57,15 @@ std::string effect_of(const Gear& it);
 // What isn't for that mount is left off.
 void bolt_on(CarSetup& car, const GearSet& set);
 
+// Its outline from the side, m in its own space: the hood, up the windscreen to
+// the roof, down to the trunk or the bed.
+struct CarTop {
+    double hood, hood_from, hood_to;
+    double roof, roof_from, roof_to, roof_wide;
+    double deck, deck_from, deck_to;
+};
+CarTop top_of(const CarSetup& car);
+
 // What of it is where. Two for the sides.
 struct GearOn {
     int number = -1;

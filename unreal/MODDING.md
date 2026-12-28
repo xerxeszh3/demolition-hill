@@ -49,7 +49,7 @@ drives like his `fleet`, `wedge`, `econobox`, `cruiser`, `compact`, `minivan`, `
 | --- | --- | --- | --- |
 | `length`, `width` | 2.6, 1.2 | 14, 3.6 | more than 6.0 by 2.2 is made that here: the grid has no room for it |
 | `wheelbase`, `track` | 1.0, 0.8 | 6.0, 3.0 | between the axles, and between the wheels of one |
-| `wheel_radius`, `wheel_width` | 0.2, 0.1 | 1.0, 0.8 | |
+| `wheel_radius`, `wheel_width` | 0.2, 0.1 | 1.0, 0.8 | From 0.5 on they climb over other cars and flatten them. `lift` helps, a high `height` tips it over |
 | `lift` | -0.2 | 1.2 | how much higher it stands |
 
 `shape.cabin.height` (0.2 to 4) is how high the cabin is above the doors; a sedan's is 0.53.

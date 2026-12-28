@@ -281,6 +281,8 @@ public:
 	bool bRunAmok = false;
 	/** Stands it on the trailer, so far ahead of the middle of the deck. For tests. */
 	void Board(double Ahead, double Rolling = 0.0) { BoardAt = Ahead; BoardSpeed = Rolling; bBoard = true; }
+	/** Stands it there from the start line, m, turned by that many degrees and rolling. Only its driver stays out of it. For tests. */
+	void Stand(double Along, double Lateral, double Yaw, double Speed);
 	/** Only Steer drives it, not the keys. For tests. */
 	bool bScripted = false;
 	/** Whoever drives it, does so with the manual. For tests. */
@@ -307,6 +309,8 @@ public:
 	void BeforeCrashes(dh::port::CrashBody& Crash);
 	/** What there is to hear, see and suffer of it. */
 	void AfterCrashes(dh::port::CrashBody& Crash);
+	/** Physics thread: somebody's wheel is on it. */
+	void TakePush(const dh::port::BodyState& State, const dh::port::Vec3& Force, const dh::port::Vec3& Point);
 	dh::port::BodyState Read();
 	double GroundSpeed() const { return Chassis.ground_speed(); }
 	bool WantsRigReset() const { return Tower.needs_reset(); }
@@ -433,6 +437,8 @@ private:
 	std::atomic<int32> Shifts{0};  // up, less down
 	std::atomic<double> HardestPull{0.0};
 	std::atomic<double> MostShaken{0.0};
+	std::atomic<bool> bStand{false};
+	std::atomic<double> StandAlong{0.0}, StandLateral{0.0}, StandYaw{0.0}, StandSpeed{0.0};
 	std::atomic<bool> bBoard{false};
 	std::atomic<double> BoardAt{0.0};
 	std::atomic<double> BoardSpeed{0.0};  // m/s over the deck

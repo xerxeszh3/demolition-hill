@@ -162,7 +162,7 @@ void ADHGameMode::StartPlay()
 	}
 
 	const int32 Bots = bShow ? 7 : Chosen.Bots;
-	bDeckTest = TestLaps > 0 && FParse::Param(Line, TEXT("deck"));
+	bDeckTest = TestLaps > 0 && (FParse::Param(Line, TEXT("deck")) || FParse::Param(Line, TEXT("climb")));
 	const bool bSelf = !bDeckTest && (bShow || TestLaps > 0 || FParse::Param(Line, TEXT("drive")));
 	const bool bRace = !bHill && !bDerby && !bShowOff && !bRunAmok;
 	const bool bRacing = Bots > 0 || bHill || bDerby || bOnline;
@@ -728,6 +728,10 @@ void ADHGameMode::Tick(float DeltaSeconds)
 		{
 			RunCareerTest();
 		}
+		else if (FParse::Param(FCommandLine::Get(), TEXT("climb")))
+		{
+			RunClimbTest();
+		}
 		else if (bDeckTest)
 		{
 			RunDeckTest();
@@ -905,6 +909,80 @@ void ADHGameMode::RunThingsTest()
 		bAimed = false;
 		TakePicture(*FString::Printf(TEXT("%02d-%s.png"), Pictures, UTF8_TO_TCHAR(dh::port::props()[size_t(Now.what)].key)));
 		++Pictures;
+	}
+}
+
+/** Drives the player's car at a parked one, from every side, and looks on from beside it. */
+void ADHGameMode::RunClimbTest()
+{
+	struct FRun
+	{
+		const TCHAR* Name;
+		double Yaw, Aside, Speed;  // degrees, m, m/s
+	};
+	const FRun Runs[] = {{TEXT("behind"), 0.0, 0.0, 8.0}, {TEXT("behind-one-side"), 0.0, 1.0, 8.0}, {TEXT("side"), 90.0, 0.0, 8.0}, {TEXT("side-slow"), 90.0, 0.0, 3.0},
+		{TEXT("head-on"), 180.0, 0.0, 8.0}, {TEXT("askew"), 35.0, 0.0, 12.0}, {TEXT("behind-fast"), 0.0, 0.0, 18.0}, {TEXT("side-fast"), 90.0, 1.0, 18.0}};
+	constexpr double From = 60.0, Off = 9.0, Settles = 1.0, Lasts = 6.0;  // m, s
+	constexpr int32 Looks = 8;
+	if (FramesToLoad > 0 || Elapsed < 5.0 || Cars.Num() < 2)
+	{
+		return;  // held on the grid until then
+	}
+	ADHCar* Under = Cars[0] == Car ? Cars[1] : Cars[0];
+	const int32 Index = Pictures / Looks;
+	if (Index >= UE_ARRAY_COUNT(Runs))
+	{
+		if (Elapsed > AimedAt + Lasts)
+		{
+			Finish(ClimbReport);
+		}
+		return;
+	}
+	const FRun& Now = Runs[Index];
+	const dh::port::Pose Line = Fair->Shape().pose_at(From, 0.0);
+	if (!bAimed)
+	{
+		bAimed = true;
+		AimedAt = Elapsed;
+		ClimbHigh = 0.0;
+		ClimbTilt = 1.0;
+		for (ADHCar* Each : {Car.Get(), Under})
+		{
+			Each->Repair();
+		}
+		Under->Stand(From, 0.0, Now.Yaw, 0.0);
+		Car->Stand(From - Off - Now.Speed * Settles, Now.Aside, 0.0, Now.Speed);
+		ACameraActor* Camera = GetWorld()->SpawnActor<ACameraActor>();
+		const FVector Mid = DHConvert::Position(Line.to_world({0.0, 1.0, -1.0})), Eye = DHConvert::Position(Line.to_world({-9.0, 2.6, -5.0}));
+		Camera->SetActorLocationAndRotation(Eye, (Mid - Eye).Rotation());
+		Camera->GetCameraComponent()->SetFieldOfView(70.0f);
+		GetWorld()->GetFirstPlayerController()->SetViewTarget(Camera);
+	}
+	Under->Stop();
+	dh::vehicle::DriverInput Keys;
+	Keys.throttle = Now.Speed > 12.0 ? 0.3 : 0.5;
+	Car->Steer(Keys);
+	const double Since = Elapsed - AimedAt - 0.35;
+	const dh::port::Vec3 Here = Line.to_local(DHConvert::Position(Car->GetActorLocation()));
+	const double Upright = Car->GetActorUpVector().Z;
+	if (Since > 0.0)
+	{
+		ClimbHigh = FMath::Max(ClimbHigh, Here.y);
+		ClimbTilt = FMath::Min(ClimbTilt, Upright);
+	}
+	const int32 Look = Pictures % Looks;
+	// From when it gets there.
+	const double Next = Settles + 0.35 + Look * (Now.Speed > 12.0 ? 0.15 : 0.3);
+	if (Since > Next && Look < Looks - 1)
+	{
+		TakePicture(*FString::Printf(TEXT("%d-%s-%d.png"), Index, Now.Name, Look));
+		++Pictures;
+	}
+	else if (Since > Lasts - 1.0 && Look == Looks - 1)
+	{
+		ClimbReport += FString::Printf(TEXT("%s: rose to %.2f m, upright %.2f, ended %.1f m past, %s\n"), Now.Name, ClimbHigh, ClimbTilt, -Here.z, *Car->Title);
+		++Pictures;
+		bAimed = false;
 	}
 }
 

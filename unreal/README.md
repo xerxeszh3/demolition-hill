@@ -261,6 +261,11 @@ In the Godot game cars are stiff boxes that bounce off each other. Here what sti
 of a second. Walls don't shake you, and leaning on somebody leaves no dent. The truck and the trailer don't fold. The
 dents you see come in over the same 75 ms (`UDHBodywork::Fold`).
 
+A mod's car on wheels of half a metre or more goes over the others (`Core/src/climb.cpp`): a wheel that meets a car rolls up
+its hood, windscreen and roof and flattens them, and the car underneath carries the weight. Metal gives way before it throws
+anybody into the air. A van's side is too tall to climb at speed, so there it's a crash. The wheels of our own cars are too
+small for any of it.
+
 This follows Jim Smith's work on [his version of the Godot game](https://github.com/benzmac16v/demolition-hill)
 (GPL-3.0-or-later), and so does this: tyres push at the middle of their tread, not at the outer edge, which used to hold
 cars up in turns. The springs are softer and the rear roll bar is stiffer to go with it, so cars lean about 4 degrees per
@@ -361,6 +366,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-playstation` | Calls a gamepad's buttons by PlayStation's names |
 | `-slide` | Your car pulls the handbrake every three seconds, to look at skid marks and smoke |
 | `-lineup` | With `-test`: takes a picture of everybody at the wheel, car by car, and counts them; with `-behind` from there, with `-honk` they honk |
+| `-climb` | With `-test`: your car is driven at a parked one from every side; for mods with big wheels |
 | `-crowd` | With `-test`: takes pictures of the stand, calm and cheering, near and far |
 | `-land` | With `-test`: takes pictures of the landscape, all round from the start line and from above |
 | `-crash` | With `-test`: your car drives into the wall, is hit until it falls apart, and is repaired |
@@ -413,7 +419,8 @@ it's meant to and doesn't spin. `Tests/test_hill.cpp` parks and tows the
 trailer and has bots play whole rounds on every surface. `Tests/test_derby.cpp` has them fight
 whole derbies on every surface, and checks that each has a winner, that nobody leaves the arena and that few get stuck
 or hide. `Tests/test_crash.cpp` drives them into
-walls, the rig and each other, and checks how long that takes, how hard it is and what's left. `Tests/test_sound.cpp` checks what is heard when and how
+walls, the rig and each other, and checks how long that takes, how hard it is and what's left. `Tests/test_climb.cpp` drives
+cars on big wheels over a sedan and a van from every side; `climb_tests talk` says how each went. `Tests/test_sound.cpp` checks what is heard when and how
 loud it comes out; `sound_tests out.wav` also writes half a minute to listen to. `Tests/test_net.cpp` has a host and
 guests play over lines with lag, jitter and loss, and feeds them garbage. `Tests/test_career.cpp` plays 40 careers of 400
 events each and checks that nobody gets stuck or into debt, that mending wrecks to sell them never pays, that a worn car

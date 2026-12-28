@@ -28,13 +28,16 @@ struct FDHCrashes
 	/** Physics thread, by whatever moves before it does anything else in a step. */
 	void Begin(double SimTime, double DeltaTime);
 	dh::port::CrashBody& Body(int32 Index) { return All.bodies[size_t(Index)]; }
+	/** What a body feels from somebody's wheels on top of it, N and m in the world. */
+	void Push(int32 Index, const dh::port::Vec3& Force, const dh::port::Vec3& Point);
 
 	/** Game thread: whom a knock came from, the same as in a Press. */
 	uint64 Who(const AActor* Actor, const UPrimitiveComponent* Part) const;
 	static uint64 Who(const dh::port::Press& Press) { return uint64(Press.other + 1); }
 
-private:
 	dh::port::Crashes All;
+
+private:
 	TArray<ADHCar*> Cars;  // in order; null for the trailer
 	ADHTrailer* Trailer = nullptr;
 	int32 TrailerIndex = INDEX_NONE;

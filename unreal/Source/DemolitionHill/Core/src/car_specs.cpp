@@ -45,13 +45,22 @@ Vec3 BodyFit::at(const Vec3& ours) const {
     return {ours.x * wide, ours.y > kBeltLine ? kBeltLine + (ours.y - kBeltLine) * high : ours.y, along};
 }
 
+bool climbs(const CarSetup& car) { return !car.indestructible && car.params.wheel_radius >= kBigWheel; }
+
 // Our cars' is 1.6 m wide and 4.2 long. A wide car's is as wide as its wheels
-// stand, or they'd end up inside a wall.
+// stand, or they'd end up inside a wall. One on big wheels gets to others with
+// those first, or it would never climb them.
 ColliderBox core_of(const CarSetup& car) {
     const double wide = car.lower.size.x;
     ColliderBox core = car.lower;
     core.size.x = std::max(std::max(wide - 0.4, std::min(car.params.track_width, wide - 0.1)), 0.6);
     core.size.z = std::max(car.lower.size.z - 1.2, 1.0);
+    if (climbs(car)) {
+        core.size.z = std::min(core.size.z, car.params.wheelbase + car.params.wheel_radius * 0.8);
+        const double top = core.center.y + core.size.y * 0.5;
+        core.size.y *= 0.6;
+        core.center.y = top - core.size.y * 0.5;
+    }
     return core;
 }
 

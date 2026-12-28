@@ -109,6 +109,7 @@ CrashBody CrashBody::car(const CarSetup& setup) {
     CrashBody body;
     body.setup = setup;
     body.folds = true;
+    body.top = top_of(setup);
     body.metal = Crumple(setup.lower.size.x * 0.5, setup.lower.size.z * 0.5);
     return body;
 }
@@ -116,6 +117,7 @@ CrashBody CrashBody::car(const CarSetup& setup) {
 CrashBody CrashBody::solid(const CarSetup& setup, std::vector<SolidBox> boxes) {
     CrashBody body;
     body.setup = setup;
+    body.top = top_of(setup);
     body.boxes = std::move(boxes);
     return body;
 }
@@ -161,6 +163,8 @@ void Crashes::step(double dt) {
                 // Each one's strips carry half of it.
                 press_on_car(a, b, false);
                 press_on_car(b, a, true);
+                press_on_wheels(a, b, false);
+                press_on_wheels(b, a, true);
             }
             apply(a, b, dt);
         }
