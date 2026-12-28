@@ -49,9 +49,17 @@ Clip horn_noise(Horn which);
 const std::vector<std::string>& item_noises();
 Clip item_noise(const std::string& name);
 
-// The same seed always gives the same engine.
+// The same seed always gives the same engine. It idles and revs out where the
+// car's own does.
 EngineMake engine_for(BodyStyle style, std::uint32_t seed);
 EngineMake truck_engine(std::uint32_t seed);
+
+// How hard the engine is working, 0..1, whoever does the shifting: the pedal
+// that drives (backwards, an automatic's brake), less while it shifts and
+// nothing at the rev limit.
+double engine_load(const vehicle::DriverInput& pedals, const vehicle::VehicleTelemetry& now, const vehicle::EngineParams& engine);
+// How rough an engine of this health runs: hardly at first, badly from half dead.
+double engine_roughness(double health);
 
 // Which recordings a hit calls for, null when it's too soft for any, how loud
 // (dB) and how deep it sounds.
@@ -64,8 +72,8 @@ struct CarNoise {
     Pose pose;
     Vec3 velocity;
     double rpm = 0.0;
-    double throttle = 0.0;
-    double engine = 1.0;  // health
+    double throttle = 0.0;  // engine_load
+    double engine = 1.0;    // health
     bool alive = true;
     bool yours = false;  // the camera follows it
     std::array<WheelTrace, vehicle::kWheelCount> wheels;
@@ -130,6 +138,9 @@ private:
         double last_hit = 0.0;
         Horn horn = Horn::None;  // the last one that was heard
         double horn_db = -80.0;
+        double load_db = 0.0;
+        double stumbles_in = 1.0;  // s of pulling
+        double stumbles_for = 0.0;
     };
     struct Shot {
         std::uint32_t id = 0;
@@ -144,6 +155,7 @@ private:
     void rank(const Ear& ear, const std::vector<CarNoise>& cars);
     void tyres(Car& car, const CarNoise& now, double dt);
     void drive(Loop& loop, double level, double trim, double dt);
+    void stumble(Car& car, const CarNoise& now, double dt);
     void hit(int index, Car& car, const CarNoise& now, const Impact& impact);
     void shoot(const std::string& kind, int car, const Vec3& at, double db, double pitch);
     void watch(double dt, const std::vector<CarNoise>& cars, const RoundNoise& round);

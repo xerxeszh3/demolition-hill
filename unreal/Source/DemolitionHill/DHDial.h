@@ -12,12 +12,13 @@ class UTexture2D;
  */
 namespace DHDial
 {
-	constexpr double FullScale = 6000.0;
-	constexpr double Redline = 5000.0;
-
+	/** What the scale goes up to for an engine that takes so many revs. */
+	double FullScale(double Redline);
 	/** Where the needle points at so many revs: degrees clockwise from the right. */
-	double Angle(double Rpm);
-	UTexture2D* Face(int32 Size);
+	double Angle(double Rpm, double Redline);
+	UTexture2D* Face(int32 Size, double Redline);
 	/** Pointing to the right. */
 	UTexture2D* Needle(int32 Size);
+	/** An engine, as on a dashboard; white, to be lit in any colour. */
+	UTexture2D* Lamp(int32 Size);
 }

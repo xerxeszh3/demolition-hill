@@ -6,12 +6,18 @@
 namespace dh::port {
 
 // Which gear a car's manual is asked for: -1 reverse, 0 neutral, 1..4. A gear
-// that would over-rev the engine, or go backwards at speed, is refused, as in
-// Jim Smith's Demolition Hill (player_driver.gd).
+// that would over-rev the engine is refused. Forward gears always go in while
+// it rolls backwards. Reverse at speed is remembered, and Chassis puts it in
+// once the car is slow enough, unless the lever has moved on by then.
 class GearLever {
 public:
+    // Where the lever is. The gearbox is in the same gear as soon as it has
+    // shifted, or it's the one waiting().
     int gear() const { return gear_; }
-    // One up (+1) or down (-1). False if it's refused.
+    // The gear it's in that can't go in yet, or kNotWaiting (0 is neutral).
+    int waiting(const Chassis& car) const { return car.waiting() == gear_ ? gear_ : kNotWaiting; }
+    // One up (+1) or down (-1). False if it's refused. Up from neutral at speed
+    // it's the lowest gear that will do.
     bool move(int step, const Chassis& car);
     // From an automatic that's on its way: the gear that suits its speed.
     void take_over(const Chassis& car);
@@ -25,8 +31,8 @@ private:
 double manual_revs(const Chassis& car, int gear);
 int manual_gears(const Chassis& car);
 
-// More of these and the next gear up pulls as hard.
-constexpr double kShiftUpRevs = 4500.0;
+// More of these and the next gear up pulls as hard: a little short of the redline.
+double shift_up_revs(const Chassis& car);
 // Time to shift up.
 bool shift_light(const Chassis& car);
 

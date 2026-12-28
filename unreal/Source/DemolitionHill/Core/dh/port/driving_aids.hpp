@@ -14,6 +14,9 @@ public:
     vehicle::DriverInput update(const Chassis& car, const BodyState& body, const vehicle::DriverInput& raw, double dt);
 
     static double pedal_curve(double pedal, double grip);
+    // The share of its full torque an engine gives at `revs`, of its redline,
+    // with the throttle opened so far: 0..1 each.
+    static double torque_share(double opened, double revs);
 
 private:
     double throttle_limit_ = 1.0;

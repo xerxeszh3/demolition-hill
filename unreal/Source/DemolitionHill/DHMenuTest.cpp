@@ -124,6 +124,16 @@ namespace
 		TEXT("key Gamepad_RightShoulder"), TEXT("wait 0.3"), TEXT("is gear 0"), TEXT("key Gamepad_RightShoulder"), TEXT("wait 0.3"), TEXT("is gear 1"), TEXT("key G"), TEXT("wait 0.3"), TEXT("is manual 0"), TEXT("shot 32-automatic"), TEXT("key Gamepad_DPad_Up"), TEXT("wait 0.3"), TEXT("is manual 1"), TEXT("shot 33-gamepad"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page PAUSED"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("wait 8"), TEXT("is menu 1"), TEXT("is manual 1"), TEXT("is up P"),
 		DH_CAREER_STEPS
 	};
+	// Driven with the keys: up to speed backwards, and from there into first; reverse asked for too early; the automatic out
+	// of reverse with its brake on; and a shift that nobody wants from it.
+	const TCHAR* const DriveScript[] = {
+		TEXT("wait 7"), TEXT("until page DEMO HILL"), TEXT("is row 0"), TEXT("key Enter"), TEXT("wait 8"), TEXT("until held 0"), TEXT("is menu 0"), TEXT("is manual 0"), TEXT("is ignored 0"), TEXT("key E"), TEXT("wait 0.3"), TEXT("is ignored 1"), TEXT("is manual 0"), TEXT("shot 01-ignored"), TEXT("key G"), TEXT("wait 0.3"), TEXT("is manual 1"), TEXT("is gear 1"),
+		TEXT("key Q"), TEXT("wait 0.3"), TEXT("key Q"), TEXT("until gear -1"), TEXT("hold W"), TEXT("until way -1"), TEXT("wait 0.7"), TEXT("shot 02-backwards"), TEXT("let W"), TEXT("key E"), TEXT("key E"), TEXT("wait 0.4"), TEXT("is gear 1"), TEXT("hold W"), TEXT("until way 1"), TEXT("shot 03-first"), TEXT("is gear 1"), TEXT("is refused 0"), TEXT("wait 1.2"), TEXT("let W"),
+		TEXT("key Q"), TEXT("wait 0.05"), TEXT("key Q"), TEXT("wait 0.3"), TEXT("is waits 1"), TEXT("is gear 0"), TEXT("shot 04-waiting"), TEXT("hold S"), TEXT("until way 0"), TEXT("until gear -1"), TEXT("let S"), TEXT("is waits 0"), TEXT("is refused 0"), TEXT("hold W"), TEXT("until way -1"), TEXT("let W"),
+		TEXT("key E"), TEXT("key E"), TEXT("hold W"), TEXT("until way 1"), TEXT("let W"), TEXT("hold S"), TEXT("until way 0"), TEXT("let S"), TEXT("key G"), TEXT("wait 0.3"), TEXT("is manual 0"),
+		TEXT("hold S"), TEXT("until way -1"), TEXT("is gear -1"), TEXT("let S"), TEXT("hold W"), TEXT("until way 1"), TEXT("let W"), TEXT("is gear 1"), TEXT("shot 05-automatic"),
+		TEXT("key Escape"), TEXT("wait 0.3"), TEXT("is page PAUSED")
+	};
 	const TCHAR* const CareerScript[] = {
 		TEXT("wait 7"), TEXT("key Down"), TEXT("key Down"), TEXT("key Down"), TEXT("key Right"), TEXT("key Right"), TEXT("is car 2"), TEXT("key Up"), TEXT("key Up"), TEXT("key Up"),
 		DH_CAREER_STEPS
@@ -265,7 +275,7 @@ namespace
 	{
 		FString Which;
 		FParse::Value(FCommandLine::Get(), TEXT("-menutest="), Which);
-		return Which == TEXT("host") ? TArrayView<const TCHAR* const>(HostScript) : Which == TEXT("guest") ? TArrayView<const TCHAR* const>(GuestScript) : Which == TEXT("hostmods") ? TArrayView<const TCHAR* const>(HostModsScript) : Which == TEXT("guestmods") ? TArrayView<const TCHAR* const>(GuestModsScript) : Which == TEXT("mods") ? TArrayView<const TCHAR* const>(ModsScript) : Which == TEXT("deck") ? TArrayView<const TCHAR* const>(DeckScript) : Which == TEXT("code") ? TArrayView<const TCHAR* const>(CodeScript) : Which == TEXT("career") ? TArrayView<const TCHAR* const>(CareerScript) : Which == TEXT("editor") ? TArrayView<const TCHAR* const>(EditorScript) : Which == TEXT("people") ? TArrayView<const TCHAR* const>(PeopleScript) : TArrayView<const TCHAR* const>(Script);
+		return Which == TEXT("host") ? TArrayView<const TCHAR* const>(HostScript) : Which == TEXT("guest") ? TArrayView<const TCHAR* const>(GuestScript) : Which == TEXT("hostmods") ? TArrayView<const TCHAR* const>(HostModsScript) : Which == TEXT("guestmods") ? TArrayView<const TCHAR* const>(GuestModsScript) : Which == TEXT("mods") ? TArrayView<const TCHAR* const>(ModsScript) : Which == TEXT("deck") ? TArrayView<const TCHAR* const>(DeckScript) : Which == TEXT("code") ? TArrayView<const TCHAR* const>(CodeScript) : Which == TEXT("drive") ? TArrayView<const TCHAR* const>(DriveScript) : Which == TEXT("career") ? TArrayView<const TCHAR* const>(CareerScript) : Which == TEXT("editor") ? TArrayView<const TCHAR* const>(EditorScript) : Which == TEXT("people") ? TArrayView<const TCHAR* const>(PeopleScript) : TArrayView<const TCHAR* const>(Script);
 	}
 	FKey Held;
 	double Until = 0.0;
@@ -457,6 +467,10 @@ FString ADHGameMode::TestValue(const FString& Of) const
 		: Of == TEXT("jumped") ? Away > 300.0
 		: Of == TEXT("manual") ? Settings->bManual
 		: Of == TEXT("gear") ? Cars[0]->Status().Gear
+		: Of == TEXT("way") ? (Cars[0]->Status().Speed > 3.5) - (Cars[0]->Status().Speed < -3.5)
+		: Of == TEXT("waits") ? Cars[0]->Status().bGearWaits
+		: Of == TEXT("refused") ? Cars[0]->Status().Refused
+		: Of == TEXT("ignored") ? Cars[0]->Status().ShiftsIgnored
 		: Of == TEXT("listening") ? Menu && Menu->Listening()
 		: Of == TEXT("money") ? Session->Career().money
 		: Of == TEXT("owned") ? int32(Session->Career().cars.size())

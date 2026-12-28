@@ -103,10 +103,51 @@ Vec3 CarSetup::turned_by(const Pose& pose, const Vec3& torque) const {
     return pose.turn({t.x / inertia_xx, (inertia_zz * t.y - inertia_yz * t.z) / det, (inertia_yy * t.z - inertia_yz * t.y) / det});
 }
 
-// With the automatic's gears first would do for the whole track. On this axle
-// it's good for 50 km/h, second for 72 and third for 102, and a lap shifted
-// well takes about as long as one with the automatic.
-constexpr double kManualAxle = 4.6;
+// The engines. What's published of each is two points: the most torque and the
+// most power, and at what revs. The curve between and around them is our own
+// fit: a parabola with its top at the first that goes through the second,
+// held up at the bottom end. Nobody measured it.
+//
+// The big sedans, the coupe, the wagon and the van: a 5.8 l (355 cu in) V8
+// with a stock cam, a two-barrel carburettor and headers, on a dyno: 364 lb-ft
+// at 3000/min and 246 hp at 4500 (speedmaster79.com).
+// The muscle car: a 6.5 l (396 cu in) V8, 410 lb-ft at 3200/min and 325 hp at
+// 4800, as its maker rated it (chevellestuff.net).
+// The hatch: the shape of a 2.3 l four's, 120 lb-ft at 3000/min and 89 hp at
+// 4800 (ultimatespecs.com). With no more than that it would only be in the
+// way, so its top is as high as the V8's; kSpecs has it at 0.8 of that.
+constexpr double kPoundFeet = 1.3558179, kHorsepowerRevs = 5252.0;
+constexpr double kLeastTorque = 0.55;    // of the most, however slow it turns
+constexpr double kPastMostPower = 500.0;  // 1/min from there to the redline
+constexpr double kShiftsBefore = 400.0;   // 1/min short of it the automatic shifts, flat out
+
+struct Rated {
+    double torque, at;       // lb-ft, 1/min
+    double power, power_at;  // hp, 1/min
+    double scale;
+};
+constexpr Rated kV8{364.0, 3000.0, 246.0, 4500.0, 1.0};
+constexpr Rated kBigV8{410.0, 3200.0, 325.0, 4800.0, 1.0};
+constexpr Rated kFour{120.0, 3000.0, 89.0, 4800.0, 364.0 / 120.0};
+
+void fit_engine(vehicle::VehicleParams& p, const Rated& rated) {
+    const double top = rated.torque, then = rated.power * kHorsepowerRevs / rated.power_at;
+    p.engine.redline_rpm = rated.power_at + kPastMostPower;
+    p.engine.torque_curve.clear();
+    for (double revs = p.engine.idle_rpm; revs < p.engine.redline_rpm + 50.0; revs += 100.0) {
+        const double off = (revs - rated.at) / (rated.power_at - rated.at);
+        const double fitted = top - (top - then) * off * off;
+        p.engine.torque_curve.push_back({revs, std::max(fitted, top * kLeastTorque) * rated.scale * kPoundFeet});
+    }
+    p.gearbox.upshift_rpm = p.engine.redline_rpm - kShiftsBefore;
+}
+
+// The gears of two boxes that went behind engines like these, from published
+// lists of ratios: a TH350 automatic (gearstar.com, curbsideclassic.com) and
+// the widest of the Saginaw four-speeds, the one with 3.50 for first. Both turn
+// the same axle. A Muncie M20's 2.52, 1.88 and 1.46 have first do for a whole
+// lap of the short tracks, and then nobody needs to shift.
+constexpr double kAxle = 3.73;
 
 CarSetup godot_setup(BodyStyle style) {
     const int index = static_cast<int>(style);
@@ -147,8 +188,25 @@ CarSetup car_setup(BodyStyle style) {
     p.front_anti_roll *= kFrontRoll;
     p.rear_anti_roll *= kRearRoll;
     p.steering = {kFullLock, kLockRate, kLockRate, 1e6, p.steering.ackermann};
-    p.gearbox.manual_ratios = {2.78, 1.93, 1.36, 1.0};
-    p.gearbox.manual_final_drive = kManualAxle;
+    const bool muscle = car.built_on == static_cast<int>(BodyStyle::Muscle);
+    if (muscle) {
+        p.engine.torque_scale = 1.0;  // it has an engine of its own for that
+    }
+    fit_engine(p, muscle ? kBigV8 : car.built_on == static_cast<int>(BodyStyle::Hatch) ? kFour : kV8);
+    p.engine.converter_multiplier = 2.1;
+    p.engine.clutch_rpm = p.engine.stall_rpm;  // nobody lets a clutch in any lower who is in a hurry
+    p.gearbox.forward_ratios = {2.52, 1.52, 1.0};
+    p.gearbox.reverse_ratio = 2.07;
+    // At 2400 a light foot had it change up and straight down again.
+    p.gearbox.light_throttle_upshift_rpm = 3000.0;
+    p.gearbox.manual_ratios = {3.50, 2.46, 1.65, 1.0};
+    // Off the throttle the engine holds the back wheels as hard as it did on
+    // the Godot game's axle: any harder and the tail comes round.
+    p.engine.engine_brake_torque *= p.gearbox.final_drive / kAxle;
+    p.gearbox.final_drive = p.gearbox.manual_final_drive = kAxle;
+    // The clutch takes it whichever way the car rolls. When reverse may go in
+    // is up to Chassis.
+    p.gearbox.manual_direction_speed = 1e9;
     return car;
 }
 

@@ -26,6 +26,16 @@ namespace
 	// Of the rev counter, on a screen 1080 high.
 	constexpr float Dial = 210.0f, Margin = 34.0f, Beside = Margin + Dial + 26.0f;
 
+	const FLinearColor Backwards(0.08f, 0.45f, 1.0f);  // the gear, when it's reverse
+	// Of an engine's health: below the first it has less and less power (dh::port, wreck.cpp), below the second it's nearly done for.
+	constexpr double Weak = 0.5, Feeble = 0.25;
+	constexpr double MilesPerHour = 2.23694;  // in a m/s
+
+	FLinearColor Lit(double Engine)
+	{
+		return Engine < Feeble ? FLinearColor(1.0f, 0.1f, 0.05f) : Engine < Weak ? Amber : FLinearColor::White;
+	}
+
 	FString GearName(int32 Gear)
 	{
 		return Gear < 0 ? FString(TEXT("R")) : Gear == 0 ? FString(TEXT("N")) : FString::FromInt(Gear);
@@ -80,13 +90,20 @@ void ADHHud::DrawDial(const FDHCarStatus& Now)
 {
 	const float One = Unit();
 	const int32 Size = FMath::Max(FMath::RoundToInt32(Dial * One), 32);
-	if (!Face || Face->GetSizeX() != Size)
+	const bool bResized = !Face || Face->GetSizeX() != Size;
+	if (bResized || FaceRedline != Now.Redline)
 	{
-		Face = DHDial::Face(Size);
-		Needle = DHDial::Needle(Size);
+		Face = DHDial::Face(Size, Now.Redline);
+		FaceRedline = Now.Redline;
 	}
+	if (bResized)
+	{
+		Needle = DHDial::Needle(Size);
+		Lamp = DHDial::Lamp(FMath::RoundToInt32(Size * 0.19));
+	}
+	const double FullScale = DHDial::FullScale(Now.Redline);
 	const double Time = FPlatformTime::Seconds();
-	Swung = FMath::Lerp(Swung, FMath::Clamp(Now.Rpm, 0.0, DHDial::FullScale), 1.0 - FMath::Exp(-18.0 * FMath::Min(Time - DrawnAt, 0.2)));
+	Swung = FMath::Lerp(Swung, FMath::Clamp(Now.Rpm, 0.0, FullScale), 1.0 - FMath::Exp(-18.0 * FMath::Min(Time - DrawnAt, 0.2)));
 	DrawnAt = Time;
 	const FVector2D At(FMath::RoundToDouble(Margin * One), FMath::RoundToDouble(Canvas->ClipY - Margin * One - Size));
 	FCanvasTileItem Plate(At, Face->GetResource(), FVector2D(Size, Size), FLinearColor::White);
@@ -94,7 +111,7 @@ void ADHHud::DrawDial(const FDHCarStatus& Now)
 	Canvas->DrawItem(Plate);
 	FCanvasTileItem Hand(At, Needle->GetResource(), FVector2D(Size, Size), FLinearColor::White);
 	Hand.BlendMode = SE_BLEND_Translucent;
-	Hand.Rotation = FRotator(0.0, DHDial::Angle(Swung), 0.0);
+	Hand.Rotation = FRotator(0.0, DHDial::Angle(Swung, Now.Redline), 0.0);
 	Hand.PivotPoint = FVector2D(0.5, 0.5);
 	Canvas->DrawItem(Hand);
 	const FVector2D Middle = At + FVector2D(Size, Size) * 0.5;
@@ -104,13 +121,34 @@ void ADHHud::DrawDial(const FDHCarStatus& Now)
 		DrawText(Text, Color, float(Where.X) - Wide * 0.5f, float(Where.Y) - High * 0.5f, GEngine->GetLargeFont(), Scale * One);
 	};
 	const FLinearColor Ink(0.9f, 0.88f, 0.82f), Red(0.9f, 0.05f, 0.02f);
-	for (int32 i = 0; i <= int32(DHDial::FullScale / 1000.0); ++i)
+	for (int32 i = 0; i <= int32(FullScale / 1000.0); ++i)
 	{
-		const double Angle = FMath::DegreesToRadians(DHDial::Angle(i * 1000.0));
-		Write(FString::FromInt(i), Middle + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Size * 0.35, 1.2f, i * 1000.0 >= DHDial::Redline ? Red : Ink);
+		const double Angle = FMath::DegreesToRadians(DHDial::Angle(i * 1000.0, Now.Redline));
+		Write(FString::FromInt(i), Middle + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Size * 0.35, 1.2f, i * 1000.0 >= Now.Redline ? Red : Ink);
 	}
-	Write(GearName(Now.Gear), Middle, 3.0f, Now.bShiftUp ? Red : Ink);
-	Write(FString::Printf(TEXT("%.0f km/h"), FMath::Abs(Now.Speed) * 3.6), Middle + FVector2D(0.0, Size * 0.36), 1.25f, Ink);
+	const int32 Gear = Now.bGearWaits ? Now.Waiting : Now.Gear;
+	const bool bDrive = !Now.bManual && Gear > 0;
+	FLinearColor GearColor = Gear < 0 ? Backwards : Now.bShiftUp ? Red : Ink;
+	if (Now.bGearWaits)
+	{
+		GearColor.A = FMath::Fmod(Time, 0.4) < 0.2 ? 0.75f : 0.2f;  // not in yet
+	}
+	const FVector2D GearAt = Middle - FVector2D(0.0, Size * 0.03);
+	Write(bDrive ? FString(TEXT("D")) : GearName(Gear), GearAt, 3.0f, GearColor);
+	if (bDrive)
+	{
+		Write(GearName(Gear), GearAt + FVector2D(Size * 0.135, Size * 0.045), 1.5f, FLinearColor(0.6f, 0.59f, 0.55f));
+	}
+	Write(FString::Printf(TEXT("%.0f mph"), FMath::Abs(Now.Speed) * MilesPerHour), Middle + FVector2D(0.0, Size * 0.36), 1.25f, Ink);
+	const bool bWeak = Now.Engine < Weak;
+	if (bWeak)
+	{
+		const FVector2D Its(Lamp->GetSizeX(), Lamp->GetSizeY());
+		const FVector2D LampAt = Middle + FVector2D(0.0, Size * 0.225) - Its * 0.5;
+		FCanvasTileItem Light(FVector2D(FMath::RoundToDouble(LampAt.X), FMath::RoundToDouble(LampAt.Y)), Lamp->GetResource(), Its, Lit(Now.Engine));
+		Light.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Light);
+	}
 
 	if (Now.bManual != bWasManual)
 	{
@@ -123,9 +161,26 @@ void ADHHud::DrawDial(const FDHCarStatus& Now)
 	if (Now.Refused != RefusedBefore)
 	{
 		RefusedBefore = Now.Refused;
-		Notice = Now.RefusedGear < 0 ? FString(TEXT("Too fast for reverse")) : Now.Speed < 0.0 ? FString(TEXT("Still rolling backwards")) : FString::Printf(TEXT("Too fast for %s"), *Nth(Now.RefusedGear));
+		Notice = Now.RefusedGear < 0 ? FString(TEXT("Too fast for reverse")) : FString::Printf(TEXT("Too fast for %s"), *Nth(Now.RefusedGear));
 		bBadNews = true;
 		NoticeTill = Time + 1.2;
+	}
+	if (Now.ShiftsIgnored != IgnoredBefore)
+	{
+		IgnoredBefore = Now.ShiftsIgnored;
+		Notice = FString::Printf(TEXT("Automatic: press %s for manual"), *DHControls::Hint(EDHAction::Gearbox));
+		bBadNews = false;
+		NoticeTill = Time + 3.0;
+	}
+	if (bWeak != bWasWeak)
+	{
+		bWasWeak = bWeak;
+		if (bWeak && Now.Engine > 0.0)
+		{
+			Notice = TEXT("Engine damaged: it's losing power");
+			bBadNews = true;
+			NoticeTill = Time + 4.0;
+		}
 	}
 	if (Time < NoticeTill)
 	{
@@ -510,10 +565,10 @@ void ADHHud::DrawHUD()
 	}
 	DrawDial(Now);
 	DrawCount();
-	FString Text;
+	FString Text, Health;
 	if (Mode->InDerby())
 	{
-		Text += FString::Printf(TEXT("Engine %.0f%%"), Now.Engine * 100.0);
+		Health = FString::Printf(TEXT("Engine %.0f%%"), Now.Engine * 100.0);
 	}
 	else if (Mode->Laps() == 0)
 	{
@@ -533,11 +588,18 @@ void ADHHud::DrawHUD()
 	}
 	if (Now.Engine < 0.995 && !Mode->InDerby())
 	{
-		Text += FString::Printf(TEXT("   engine %.0f%%"), Now.Engine * 100.0);
+		Health = FString::Printf(TEXT("   engine %.0f%%"), Now.Engine * 100.0);
 	}
 	// The table of results says all that, and the line below it needs the room.
 	const bool bResults = !Mode->InDerby() && Mode->Laps() > 0 && (Now.Laps >= Mode->Laps() || Mode->RoundOver());
-	DrawText(bResults ? FString() : Text, FLinearColor::White, Beside * Unit(), Canvas->ClipY - 74.0f * Unit(), GEngine->GetLargeFont(), 1.6f * Unit());
+	if (!bResults)
+	{
+		const float Down = Canvas->ClipY - 74.0f * Unit();
+		float Wide = 0.0f, High = 0.0f;
+		GetTextSize(Text, Wide, High, GEngine->GetLargeFont(), 1.6f * Unit());
+		DrawText(Text, FLinearColor::White, Beside * Unit(), Down, GEngine->GetLargeFont(), 1.6f * Unit());
+		DrawText(Health, Lit(Now.Engine), Beside * Unit() + Wide, Down, GEngine->GetLargeFont(), 1.6f * Unit());
+	}
 
 	if (Mode->Online())
 	{

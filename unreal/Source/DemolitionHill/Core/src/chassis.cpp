@@ -9,12 +9,26 @@ namespace dh::port {
 namespace {
 constexpr double kMovingGroundSpeed = 0.5;  // m/s
 constexpr double kBrakePressed = 0.1;
+constexpr double kResting = 0.15;  // of a pedal: no more than a foot on it, or a worn trigger
+constexpr double kClearly = 0.05;  // more than the other pedal
+constexpr double kReverseBelow = 3.0;  // m/s ahead a manual's reverse goes in at
+constexpr double kIdlePull = 0.05;     // of the throttle
+constexpr double kDriveBelow = 3.0, kDriveAfter = 1.0, kDriveAnyway = 2.5;  // m/s backwards, s and s
 // Lean (sine) at which a tyre is fully on its edge. Next to nothing, but it
 // keeps the contact point from jumping about on level ground.
 constexpr double kEdgeLean = 0.0005;
 // An axle keeps its tyres flat on the ground until the car has leaned this
 // far; from there it goes up on their edges.
 constexpr double kFlatUntil = 0.2, kOnEdgeFrom = 0.4;
+}
+
+vehicle::DriverInput without_resting(const vehicle::DriverInput& pedals) {
+    vehicle::DriverInput out = pedals;
+    double& lesser = out.brake < out.throttle ? out.brake : out.throttle;
+    if (std::abs(out.throttle - out.brake) > kClearly && lesser <= kResting) {
+        lesser = 0.0;
+    }
+    return out;
 }
 
 Vec3 Chassis::mount(int wheel) const {
@@ -60,6 +74,61 @@ void Chassis::reset() {
     sim_.reset();
     input_ = {};
     braked_ = may_back_up_ = false;
+    waiting_ = kNotWaiting;
+    turning_back_ = 0.0;
+}
+
+bool Chassis::goes_in(int gear) const {
+    return gear < 0 ? ground_speed_ < kReverseBelow : sim_.can_engage(gear, ground_speed_);
+}
+
+vehicle::DriverInput Chassis::to_gearbox(bool stays, double dt) {
+    vehicle::DriverInput out = without_resting(vehicle::sanitize(input_));
+    waiting_ = kNotWaiting;
+    if (on_edges) {
+        return input_;  // the Godot game's cars do what that has them do
+    }
+    const int now = sim_.telemetry().gear;
+    const bool automatic = out.gear == vehicle::kAutomatic;
+    const bool ahead = out.throttle > std::max(out.brake + kClearly, kBrakePressed);
+    const bool stopped = std::abs(ground_speed_) < params_.gearbox.reverse_engage_speed;
+
+    if (automatic && now < 0 && ahead) {
+        // Brakes, and drive once it has all but stopped. If it doesn't stop,
+        // because somebody pushes it, drive all the same.
+        out.brake = 0.0;
+        turning_back_ += dt;
+        const bool in_time = turning_back_ > (ground_speed_ > -kDriveBelow ? kDriveAfter : kDriveAnyway);
+        if (in_time && !stays && !stopped) {
+            out.gear = 1;  // for one tick, as if with a lever
+        }
+    } else {
+        turning_back_ = 0.0;
+    }
+    if (automatic && now >= 0 && stopped && out.brake <= kResting) {
+        out.brake = std::min(out.brake, kBrakePressed);  // not enough to ask for reverse
+    }
+
+    if (!automatic && out.gear != now && out.gear != 0 && !goes_in(out.gear)) {
+        waiting_ = out.gear;
+        if (out.gear < 0) {
+            out.gear = 0;
+        } else {
+            const int top = static_cast<int>(params_.gearbox.manual_ratios.empty() ? params_.gearbox.forward_ratios.size() : params_.gearbox.manual_ratios.size());
+            while (out.gear <= top && !goes_in(out.gear)) {
+                ++out.gear;
+            }
+            out.gear = out.gear > top ? 0 : out.gear;
+        }
+    }
+
+    // An engine that's turned against its gear with the throttle shut would
+    // push the way the car rolls. At idle it holds it back a little instead.
+    if (now * ground_speed_ < 0.0 && !stopped) {
+        double& pedal = automatic && now < 0 ? out.brake : out.throttle;
+        pedal = std::max(pedal, kIdlePull);
+    }
+    return out;
 }
 
 ChassisForces Chassis::step(double dt, const BodyState& body,
@@ -110,7 +179,7 @@ ChassisForces Chassis::step(double dt, const BodyState& body,
         may_back_up_ = brakes && backs_up_aboard && std::abs(ground_speed_) < params_.gearbox.reverse_engage_speed;
     }
     const bool stays = on_moving_ground && !may_back_up_ && !(backs_up_aboard && sim_.telemetry().gear < 0);
-    sim_.step(dt, input_, ground_speed_, contacts, stays);
+    sim_.step(dt, to_gearbox(stays, dt), ground_speed_, contacts, stays);
 
     for (std::size_t i = 0; i < hits_.size(); ++i) {
         const vehicle::WheelOutput& w = sim_.wheels()[i];

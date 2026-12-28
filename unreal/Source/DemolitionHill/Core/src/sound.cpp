@@ -27,6 +27,16 @@ constexpr std::size_t kCloseEngines = 2;
 constexpr double kCloseMetres = 40.0;
 constexpr double kSilent = -50.0;  // dB
 constexpr double kSoundSpeed = 343.0;
+// A GasEngine evens out its own level, so how far down the foot is has to be
+// put back: this much less with it off, once it's well above idle.
+constexpr double kNoLoadDb = -7.0;
+constexpr double kLoadFrom = 900.0, kLoadFull = 2200.0;  // rpm
+constexpr double kLeastOpen = 0.2;  // it takes a pedal below this for a closed one
+constexpr double kShiftLoad = 0.35;  // an automatic keeps its foot down
+// A hurt engine cuts out for a moment, the more often the worse it is.
+constexpr double kStumblesBelow = 0.6;  // health
+constexpr double kSeldom = 3.0, kOften = 0.6;  // s between them
+constexpr double kStumbleThrottle = 0.05, kStumbleRevs = 0.93;
 
 struct LoopKind {
     const char* clip;
@@ -49,11 +59,11 @@ struct Exhaust {
 // EngineVoice is what's left of these from afar.
 constexpr Exhaust kStockV8{8, {700, 900}, {0.1, 0.2}, {2.7, 3.1}, {4000, 5000}, {110, 135}, {0.1, 0.25}, {0.1, 0.3}, {0.9, 1.0}};
 constexpr Exhaust kOpenHeaderV8{8, {2000, 2500}, {0.55, 0.75}, {1.5, 1.9}, {7000, 8000}, {85, 105}, {0.6, 0.9}, {0.1, 0.3}, {0.95, 1.08}};
-constexpr Exhaust kCammedV8{8, {1250, 1550}, {0.4, 0.6}, {2.1, 2.5}, {6000, 7000}, {140, 165}, {0.85, 1.0}, {0.1, 0.3}, {0.82, 0.9}};
+constexpr Exhaust kCammedV8{8, {1250, 1550}, {0.4, 0.6}, {2.1, 2.5}, {6000, 7000}, {140, 165}, {0.85, 1.0}, {0.1, 0.3}, {0.92, 1.0}};
 constexpr Exhaust kGlasspackV8{8, {1000, 1200}, {0.25, 0.45}, {3.4, 3.8}, {5000, 6000}, {220, 265}, {0.25, 0.45}, {0.05, 0.15}, {1.05, 1.15}};
 constexpr Exhaust kStraightSix{6, {900, 1100}, {0.15, 0.35}, {3.0, 3.4}, {4500, 5500}, {185, 215}, {0.0, 0.2}, {0.25, 0.45}, {1.02, 1.15}};
 constexpr Exhaust kHoledSix{6, {1800, 2200}, {0.5, 0.7}, {2.0, 2.4}, {6500, 7500}, {290, 330}, {0.3, 0.5}, {0.3, 0.5}, {0.88, 1.0}};
-constexpr Exhaust kBuzzyFour{4, {1600, 2000}, {0.5, 0.7}, {1.4, 1.7}, {7500, 8500}, {310, 350}, {0.05, 0.25}, {0.2, 0.4}, {1.18, 1.32}};
+constexpr Exhaust kBuzzyFour{4, {1600, 2000}, {0.5, 0.7}, {1.4, 1.7}, {7500, 8500}, {310, 350}, {0.05, 0.25}, {0.2, 0.4}, {1.08, 1.18}};
 constexpr Exhaust kWornFour{4, {900, 1100}, {0.2, 0.4}, {1.9, 2.3}, {5000, 6000}, {240, 280}, {0.4, 0.6}, {0.7, 0.9}, {1.0, 1.12}};
 
 // The same engines with everything in them, for close up.
@@ -86,7 +96,7 @@ GasSpec cammed_v8() {
     out.exhaust_opens = 110.0, out.exhaust_shuts = 394.0, out.intake_opens = 326.0, out.intake_shuts = 606.0;
     out.burn_varies = 0.08;
     out.exhaust = {{1.1, 0.070, 8000, 0.97}, {0.45, 0.140, 3000, 0.93}, {0.35, 0.068, 8000, 0.97}};
-    out.crossover = 0.3, out.crackle = 0.4;
+    out.crossover = 0.3, out.crackle = 0.4, out.idle_level = 0.75;
     out.trim = {0.000498, 0.0109, 0.888};
     return out;
 }
@@ -355,6 +365,16 @@ std::shared_ptr<const Clip> SoundBank::take(const std::string& kind, int index) 
 
 // --- Engines --------------------------------------------------------------------
 
+namespace {
+// In the engine's own revs, which are `gearing` times the simulated ones.
+void revs_like(EngineMake& make, const vehicle::EngineParams& engine) {
+    make.voice.redline_rpm = make.gas.redline = engine.redline_rpm * make.gearing;
+    const double idles = engine.idle_rpm / vehicle::EngineParams{}.idle_rpm;
+    make.voice.idle_rpm *= idles;
+    make.gas.idle *= idles;
+}
+}  // namespace
+
 EngineMake engine_for(BodyStyle style, std::uint32_t seed) {
     Dice dice = dice_for(seed);
     const std::vector<Choice> choices = engines_for(style);
@@ -374,11 +394,10 @@ EngineMake engine_for(BodyStyle style, std::uint32_t seed) {
     out.voice.lope = pick(has.lope);
     out.voice.clatter = pick(has.clatter);
     out.gearing = pick(has.gearing);
-    out.voice.redline_rpm = 5000.0 * std::max(out.gearing, 1.0);
-    // No two exhausts are bent alike.
     out.gas = choice.near();
+    revs_like(out, car_setup(style).params.engine);
+    // No two exhausts are bent alike.
     out.gas.seed = out.voice.seed;
-    out.gas.redline = out.voice.redline_rpm;
     for (GasPipe& pipe : out.gas.exhaust) {
         pipe.length *= dice.roll(0.88, 1.14);
         pipe.loss_hz *= dice.roll(0.85, 1.2);
@@ -406,7 +425,24 @@ EngineMake truck_engine(std::uint32_t seed) {
     out.gas = truck_diesel();
     out.gas.seed = out.voice.seed;
     out.gearing = 0.8;
+    revs_like(out, truck_setup(vehicle::Paving::Clay).params.engine);
     return out;
+}
+
+double engine_load(const vehicle::DriverInput& pedals, const vehicle::VehicleTelemetry& now, const vehicle::EngineParams& engine) {
+    const bool automatic = pedals.gear == vehicle::kAutomatic;
+    if (now.engine_rpm >= engine.redline_rpm) {
+        return 0.0;
+    }
+    const double pedal = std::clamp(automatic && now.gear < 0 ? pedals.brake : pedals.throttle, 0.0, 1.0);
+    // Nobody keeps their foot down while they shift, though nobody has to lift it.
+    return now.shifting ? pedal * (automatic ? kShiftLoad : 0.0) : pedal;
+}
+
+double engine_roughness(double health) {
+    const double hurt = 1.0 - std::clamp(health, 0.0, 1.0);
+    // Past 1 it's worse than the engines were made for, and still runs.
+    return hurt < 0.3 ? hurt * 0.4 : hurt < 0.5 ? 0.12 + (hurt - 0.3) * 2.4 : 0.6 + (hurt - 0.5) * 2.0;
 }
 
 // --- Hits -----------------------------------------------------------------------
@@ -547,6 +583,19 @@ void SoundScene::tyres(Car& car, const CarNoise& now, double dt) {
     car.scraping = toward(car.scraping, 0.0, dt * 3.0);
     drive(car.loops[Car::Scrape], car.scraping, -5.0, dt);
     car.loops[Car::Scrape].pitch = std::clamp(0.75 + speed * 0.025, 0.75, 1.35);
+}
+
+void SoundScene::stumble(Car& car, const CarNoise& now, double dt) {
+    car.stumbles_for = std::max(car.stumbles_for - dt, 0.0);
+    if (!now.alive || now.engine >= kStumblesBelow || now.throttle < 0.1) {
+        return;
+    }
+    car.stumbles_in -= dt;
+    if (car.stumbles_in <= 0.0) {
+        const double worse = std::clamp(1.0 - now.engine / kStumblesBelow, 0.0, 1.0);
+        car.stumbles_in = (kSeldom + (kOften - kSeldom) * std::sqrt(worse)) * dice_.roll(0.5, 1.5);
+        car.stumbles_for = dice_.roll(0.07, 0.12) + 0.06 * worse;
+    }
 }
 
 // Many engines at one level blur into a buzz, so past the nearest couple each
@@ -694,13 +743,19 @@ MixCue SoundScene::update(double dt, const Ear& ear, const std::vector<CarNoise>
         const Vec3 away = (here - ear.at).normalized();
         const double doppler = std::clamp((kSoundSpeed + ear.velocity.dot(away)) / (kSoundSpeed + now.velocity.dot(away)), 0.8, 1.25);
         EngineCue engine;
-        engine.rpm = now.alive ? static_cast<float>(now.rpm * gearings_[i] * doppler) : 0.0f;
-        engine.throttle = static_cast<float>(now.throttle);
-        // A battered engine misfires and runs lumpy.
-        engine.roughness = static_cast<float>(1.0 - std::clamp(now.engine, 0.0, 1.0));
-        engine.heard = listen(here, car.engine_db, kEngineReach, now.yours);
-        engine.own = now.yours ? 1.0f : 0.0f;
         engine.close = now.yours || car.close;
+        stumble(car, now, dt);
+        const bool cuts_out = car.stumbles_for > 0.0;
+        const double load = cuts_out ? 0.0 : std::clamp(now.throttle, 0.0, 1.0);
+        const double turns = std::clamp((now.rpm - kLoadFrom) / (kLoadFull - kLoadFrom), 0.0, 1.0);
+        car.load_db = toward(car.load_db, engine.close ? kNoLoadDb * (1.0 - load) * turns : 0.0, 200.0 * dt);
+        const double open = engine.close ? load + kLeastOpen * std::min(load / 0.1, 1.0) * (1.0 - load) : load;
+        engine.rpm = now.alive ? static_cast<float>(now.rpm * gearings_[i] * doppler * (cuts_out ? kStumbleRevs : 1.0)) : 0.0f;
+        engine.throttle = static_cast<float>(cuts_out ? kStumbleThrottle : open);
+        // A battered engine misfires and runs lumpy.
+        engine.roughness = static_cast<float>(engine_roughness(now.engine));
+        engine.heard = listen(here, car.engine_db + car.load_db, kEngineReach, now.yours);
+        engine.own = now.yours ? 1.0f : 0.0f;
         out.engines.push_back(engine);
     }
 

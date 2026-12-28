@@ -185,7 +185,7 @@ void test_laps() {
     }
 }
 
-// Metres to a stop from 40 km/h, flat out on the brake, on ground that's all one.
+// Metres to a stop from 25 mph (40 km/h), flat out on the brake, on ground that's all one.
 double stops_in(int surface, Tyres tyres) {
     constexpr double kStep = 1.0 / 120.0;
     TestCar car(BodyStyle::Sedan, surface);
@@ -217,7 +217,7 @@ void test_stops() {
     for (const auto& it : kStops) {
         const int on = static_cast<int>(it.surface);
         const double usual = stops_in(on, Tyres::AllTerrain), good = stops_in(on, it.good), bad = stops_in(on, it.bad);
-        std::printf("from 40 km/h on %-12s all-terrains %.1f m, %s %.1f, %s %.1f\n", it.name, usual, tyre_set(it.good).name, good, tyre_set(it.bad).name, bad);
+        std::printf("from 25 mph on %-12s all-terrains %.1f m, %s %.1f, %s %.1f\n", it.name, usual, tyre_set(it.good).name, good, tyre_set(it.bad).name, bad);
         check(good < usual * 0.95 && bad > usual * 1.04, std::string("stopping on ") + it.name);
     }
 }

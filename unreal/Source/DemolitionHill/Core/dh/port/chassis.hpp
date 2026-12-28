@@ -48,6 +48,12 @@ constexpr double kMinGroundNormalDot = 0.35;
 
 constexpr double kWheelWidth = 0.24;  // m
 
+// Chassis::waiting() when it isn't. Neutral is 0 and reverse -1.
+constexpr int kNotWaiting = -100;
+
+// Takes the foot off the pedal it only rests on, while the other one is pressed.
+vehicle::DriverInput without_resting(const vehicle::DriverInput& pedals);
+
 // Everything between "the engine swept four wheels" and "push the body here,
 // this hard". The same steps as native/extension/src/vehicle_body.cpp.
 class Chassis {
@@ -74,6 +80,10 @@ public:
     const vehicle::VehicleSim& sim() const { return sim_; }
     const std::array<WheelHit, vehicle::kWheelCount>& hits() const { return hits_; }
     double ground_speed() const { return ground_speed_; }  // m/s over the ground, + ahead
+    // The gear a manual was asked for that can't go in yet: reverse while it
+    // still rolls ahead, or one that would over-rev. It goes in by itself.
+    int waiting() const { return waiting_; }
+    bool manual() const { return input_.gear != vehicle::kAutomatic; }
     double steering() const { return input_.steer; }  // -1..1, + right
     bool foot_down() const { return input_.throttle > 0.3 && input_.brake < 0.1; }
     double spin_angle(int wheel) const { return spin_[static_cast<std::size_t>(wheel)]; }
@@ -98,6 +108,10 @@ public:
     double axle_offset = 0.0;    // m the wheels sit further back
 
 private:
+    // What the pedals and the lever come to for the gearbox.
+    vehicle::DriverInput to_gearbox(bool stays, double dt);
+    bool goes_in(int gear) const;
+
     vehicle::VehicleParams params_;
     vehicle::VehicleSim sim_;
     vehicle::DriverInput input_;
@@ -107,6 +121,8 @@ private:
     double ground_speed_ = 0.0;
     bool braked_ = false;
     bool may_back_up_ = false;
+    int waiting_ = kNotWaiting;
+    double turning_back_ = 0.0;  // s the throttle has been down in the automatic's reverse
 };
 
 }  // namespace dh::port

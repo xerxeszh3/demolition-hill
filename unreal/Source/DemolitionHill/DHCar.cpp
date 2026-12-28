@@ -189,6 +189,10 @@ void ADHCar::Setup(const ADHTrack* Track, const dh::port::CarSetup& What, EDHDri
 		dh::port::make_arcade(Spec);
 	}
 	Chassis = dh::port::Chassis(Spec.params);
+	{
+		FScopeLock Hold(&Lock);
+		Shared.Redline = Spec.params.engine.redline_rpm;
+	}
 	Chassis.backs_up_aboard = Driving == EDHDriver::Player || Driving == EDHDriver::Remote;
 	Chassis.mount_height = Spec.mount_height;
 	Chassis.axle_offset = Spec.axle_offset;
@@ -1085,6 +1089,8 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		Shared.Gear = Chassis.sim().telemetry().gear;
 		Shared.bManual = Applied.gear != dh::vehicle::kAutomatic;
 		Shared.bShiftUp = Shared.bManual && dh::port::shift_light(Chassis);
+		Shared.bGearWaits = Chassis.waiting() != dh::port::kNotWaiting;
+		Shared.Waiting = Shared.bGearWaits ? Chassis.waiting() : 0;
 		Shared.Laps = Clock.laps();
 		Shared.LastLap = Clock.last_lap();
 		Shared.CurrentLap = Clock.current();
@@ -1177,6 +1183,11 @@ void ADHCar::Shift(dh::vehicle::DriverInput& Raw, double DeltaTime)
 	bWasManual = bNow;
 	if (!bNow)
 	{
+		if (Steps != 0)
+		{
+			FScopeLock Hold(&Lock);
+			Shared.ShiftsIgnored += FMath::Abs(Steps);
+		}
 		return;
 	}
 	for (int32 i = 0; i < FMath::Abs(Steps); ++i)
@@ -1199,9 +1210,7 @@ void ADHCar::Apply(const dh::vehicle::DriverInput& Input)
 	Applied = Input;
 	bBrakes = dh::port::braking(Input, Chassis.sim().telemetry().gear);
 	FScopeLock Hold(&Lock);
-	// Nobody keeps their foot down while they shift, though nobody has to lift it.
-	const bool bLifts = Input.gear != dh::vehicle::kAutomatic && Chassis.sim().telemetry().shifting;
-	Shared.Throttle = bLifts ? 0.0 : Input.throttle;
+	Shared.Throttle = dh::port::engine_load(Input, Chassis.sim().telemetry(), Spec.params.engine);
 }
 
 dh::port::CarNoise ADHCar::TakeNoise()

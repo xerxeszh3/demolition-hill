@@ -53,7 +53,8 @@ constexpr Changes kChanges = {{
       {1.22, 1.20, 1.02, 1.3, 0.95}, {1.60, 1.40, 1.08, 1.0, 1.05}, {0.80, 0.80, 0.97, 1.0, 1.15}, {0.90, 0.80, 0.98, 1.0, 1.15}, {0.93, 0.80, 1.0, 1.0, 1.15}}},
 }};
 
-// km/h at which half the grip is gone on a millimetre of water.
+// The speed at which half the grip is gone on a millimetre of water: 55, 51,
+// 61, 36, 71 and 57 mph, kept in km/h.
 constexpr double kFloatsAt[kTyreSets] = {88.0, 82.0, 98.0, 58.0, 115.0, 92.0};
 
 // What the cars run on, by Paving, dry and in the rain: shares of what's

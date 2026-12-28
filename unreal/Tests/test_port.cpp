@@ -470,7 +470,7 @@ void test_gears() {
     }
 
     const OvalTrack track;
-    const auto to_speed = [&](int gear) {  // s from a standstill to 45 km/h
+    const auto to_speed = [&](int gear) {  // s from a standstill to 28 mph
         TestCar car = standing(track, BodyStyle::Sedan);
         vehicle::DriverInput keys;
         keys.throttle = 1.0;
@@ -482,7 +482,7 @@ void test_gears() {
         return t;
     };
     const double automatic = to_speed(vehicle::kAutomatic), first = to_speed(1), fourth = to_speed(4);
-    std::printf("to 45 km/h: automatic %.1f s, first %.1f s, fourth %.1f s\n", automatic, first, fourth);
+    std::printf("to 28 mph: automatic %.1f s, first %.1f s, fourth %.1f s\n", automatic, first, fourth);
     check(first < automatic * 1.1 && fourth > first * 1.25, "it doesn't matter which gear you start in");
 
     TestCar car = standing(track, BodyStyle::Sedan);
@@ -515,11 +515,11 @@ void test_gears() {
     lever.take_over(car.chassis);
     drive(0.1);
     lever.take_over(car.chassis);
-    check(lever.gear() == 2 || lever.gear() == 3, text("%.0f isn't a gear for 68 km/h%.0s%.0s", lever.gear(), 0, 0));
+    check(lever.gear() == 2 || lever.gear() == 3, text("%.0f isn't a gear for 42 mph%.0s%.0s", lever.gear(), 0, 0));
     while (lever.gear() > 2) {
         lever.move(-1, car.chassis);
     }
-    check(!lever.move(-1, car.chassis) && lever.gear() == 2, "first goes in at 68 km/h");
+    check(!lever.move(-1, car.chassis) && lever.gear() == 2, "first goes in at 42 mph");
     drive(0.3);
     check(car.chassis.sim().telemetry().engine_rpm < 5000.0 && car.chassis.sim().telemetry().gear == 2, "the engine is over-revved");
 
@@ -535,6 +535,167 @@ void test_gears() {
         lowest = std::min(lowest, other.chassis.ground_speed());
     }
     check(lowest < -2.0 && other.chassis.ground_speed() > 3.0, "it doesn't back up and drive on");
+}
+
+// The engines are the published ones, each with its own redline, and both
+// gearboxes turn the same axle.
+void test_engines() {
+    const struct {
+        BodyStyle style;
+        double torque, at, power, power_at, redline;  // lb-ft, 1/min, hp, 1/min, 1/min
+    } kRated[] = {{BodyStyle::Sedan, 364.0, 3000.0, 246.0, 4500.0, 5000.0}, {BodyStyle::Muscle, 410.0, 3200.0, 325.0, 4800.0, 5300.0},
+                  {BodyStyle::Hatch, 364.0 * 0.8, 3000.0, 89.0 * 364.0 / 120.0 * 0.8, 4800.0, 5300.0}};
+    for (const auto& it : kRated) {
+        const CarSetup car = car_setup(it.style);
+        const vehicle::EngineParams& engine = car.params.engine;
+        double most = 0.0, least = 1e9;
+        for (double revs = engine.idle_rpm; revs <= engine.redline_rpm; revs += 10.0) {
+            const double now = vehicle::engine_torque(engine, revs) / 1.3558179;
+            most = std::max(most, now);
+            least = std::min(least, now);
+        }
+        const double power = vehicle::engine_torque(engine, it.power_at) / 1.3558179 * it.power_at / 5252.0;
+        std::printf("%-7s %.0f lb-ft at %.0f, %.0f hp at %.0f, redline %.0f\n", car.name, most, it.at, power, it.power_at, engine.redline_rpm);
+        check(std::abs(most / it.torque - 1.0) < 0.005 && std::abs(vehicle::engine_torque(engine, it.at) / 1.3558179 / it.torque - 1.0) < 0.005, std::string(car.name) + ": not the torque it's rated at");
+        check(std::abs(power / it.power - 1.0) < 0.01, std::string(car.name) + ": not the power it's rated at");
+        check(least > it.torque * 0.54 && engine.redline_rpm == it.redline, std::string(car.name) + ": the ends of its curve");
+    }
+    for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
+        const CarSetup car = car_setup(static_cast<BodyStyle>(style)), then = godot_setup(static_cast<BodyStyle>(style));
+        const vehicle::GearboxParams& box = car.params.gearbox;
+        check(box.final_drive == box.manual_final_drive && box.manual_ratios.size() == 4 && box.forward_ratios.size() == 3, "the gearboxes");
+        check(box.upshift_rpm < car.params.engine.redline_rpm && box.light_throttle_upshift_rpm * box.forward_ratios[1] / box.forward_ratios[0] > box.downshift_rpm, "a light foot has it hunt between two gears");
+        check(then.params.engine.redline_rpm == 5000.0 && then.params.gearbox.manual_ratios.empty() && then.params.gearbox.final_drive == 2.73, "the Godot game's car has changed");
+    }
+}
+
+// The pedal opens a throttle plate: more of it is always more torque, all of it
+// is everything, and half of it does more at low revs than at high ones.
+void test_throttle() {
+    for (double revs = 0.0; revs <= 1.1; revs += 0.05) {
+        double before = 0.0;
+        check(DrivingAids::torque_share(0.0, revs) == 0.0 && std::abs(DrivingAids::torque_share(1.0, revs) - 1.0) < 1e-9, "no pedal is something, or all of it isn't everything");
+        for (double open = 0.01; open <= 1.0; open += 0.01) {
+            const double now = DrivingAids::torque_share(open, revs);
+            check(now >= before && now <= 1.0 + 1e-9, "more pedal gives less");
+            before = now;
+        }
+    }
+    const double slow = DrivingAids::torque_share(0.5, 0.4), fast = DrivingAids::torque_share(0.5, 0.95);
+    std::printf("half the throttle: %.2f of the torque at 0.4 of the redline, %.2f near it\n", slow, fast);
+    check(std::abs(slow - 0.85) < 0.02 && std::abs(fast - 0.53) < 0.02, "a plate that's half open");  // worked out by hand
+}
+
+// What a foot that rests on the other pedal, somebody pushing, and the lever in
+// a gear that can't go in yet come to.
+void test_directions() {
+    constexpr double kStep = 1.0 / 120.0;
+    constexpr int kClay = 1;
+    vehicle::DriverInput keys;
+    for (const double resting : {0.0, 0.06, 0.15}) {
+        for (const double push : {0.0, -1.5}) {  // m/s^2, backwards
+            TestCar car(BodyStyle::Van, kClay);
+            const auto drive = [&](double seconds, double by) {
+                for (double t = 0.0; t < seconds; t += kStep) {
+                    car.force += car.body.pose.back * (-by * car.setup.mass);
+                    car.tick(keys, kStep);
+                }
+            };
+            drive(1.0, 0.0);
+            keys.throttle = 0.0;
+            keys.brake = 1.0;
+            drive(3.0, 0.0);
+            check(car.chassis.sim().telemetry().gear == -1 && car.chassis.ground_speed() < -3.0, "holding the brake doesn't back up");
+            keys.throttle = 1.0;
+            keys.brake = resting;
+            drive(6.0, push);
+            check(car.chassis.sim().telemetry().gear > 0 && car.chassis.ground_speed() > (push < 0.0 ? 0.0 : 5.0), text("the automatic stays in reverse with the brake at %.2f, pushed at %.1f: %.1f m/s", resting, push, car.chassis.ground_speed()));
+            keys = {};
+        }
+        // Resting on the brake at a standstill isn't asking for reverse.
+        TestCar still(BodyStyle::Van, kClay);
+        keys.brake = resting;
+        for (int i = 0; i < 240; ++i) {
+            still.tick(keys, kStep);
+        }
+        check(still.chassis.sim().telemetry().gear == 1, "a foot resting on the brake selects reverse");
+        keys = {};
+    }
+
+    TestCar car(BodyStyle::Muscle, kClay);
+    GearLever lever;
+    const auto drive = [&](double seconds) {
+        for (double t = 0.0; t < seconds; t += kStep) {
+            keys.gear = lever.gear();
+            car.tick(keys, kStep);
+        }
+    };
+    const auto gear = [&] { return car.chassis.sim().telemetry().gear; };
+    drive(1.0);
+    // Far too fast backwards for the lever of old: up twice at once and off.
+    check(lever.move(-1, car.chassis) && lever.move(-1, car.chassis), "no reverse at a standstill");
+    keys.throttle = 1.0;
+    drive(4.0);
+    check(gear() == -1 && car.chassis.ground_speed() < -6.0, "it doesn't back up");
+    check(lever.move(1, car.chassis) && lever.move(1, car.chassis) && lever.gear() == 1, "first is refused while it rolls backwards");
+    drive(0.5);
+    check(gear() == 1 && lever.waiting(car.chassis) == kNotWaiting, "first doesn't go in");
+    drive(6.0);
+    check(car.chassis.ground_speed() > 5.0, "first doesn't pull it round");
+    // Reverse on the move is remembered...
+    while (lever.gear() > -1) {
+        check(lever.move(-1, car.chassis), "the lever doesn't go to reverse");
+    }
+    drive(0.5);
+    check(gear() == 0 && lever.gear() == -1 && lever.waiting(car.chassis) == -1, "reverse isn't waited for");
+    // ... or not, if the lever goes elsewhere.
+    lever.move(1, car.chassis);
+    drive(0.3);
+    check(gear() == 0 && lever.waiting(car.chassis) == kNotWaiting, "it still waits for reverse");
+    check(lever.move(1, car.chassis) && lever.gear() >= 1, "no way out of neutral at speed");
+    drive(0.5);
+    check(gear() == lever.gear() && car.chassis.sim().telemetry().engine_rpm < car.setup.params.engine.redline_rpm, "out of neutral it over-revs");
+    while (lever.gear() > -1) {
+        lever.move(-1, car.chassis);
+    }
+    keys.throttle = 0.0;
+    keys.brake = 1.0;
+    drive(5.0);
+    check(gear() == -1 && lever.waiting(car.chassis) == kNotWaiting, "reverse never goes in");
+    keys.brake = 0.0;
+    keys.throttle = 1.0;
+    drive(2.0);
+    check(car.chassis.ground_speed() < -2.0, "and it doesn't back up then");
+    // An engine turned the wrong way round holds the car back, and doesn't push it.
+    lever.reset();
+    keys = {};
+    car.body.linear_velocity = car.body.pose.back * 5.0;
+    drive(2.0);
+    check(car.chassis.ground_speed() > -4.6, text("in first it runs away backwards: %.1f m/s%.0s%.0s", car.chassis.ground_speed(), 0, 0));
+}
+
+// Hurt, but running: slower, not crawling.
+void test_battered() {
+    constexpr double kStep = 1.0 / 120.0;
+    for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
+        Wreck wreck;
+        Wear wear;
+        wear.health.fill(1);
+        wreck.wear(wear);
+        const vehicle::HandlingModifiers now = wreck.handling();
+        check(wreck.alive() && now.engine_power > 0.59 && now.engine_power < 0.65 && now.grip[2] >= 0.8, "what's left at the end");
+        for (const bool clay : {false, true}) {
+            TestCar car(static_cast<BodyStyle>(style), static_cast<int>(clay ? vehicle::Surface::PackedDirt : vehicle::Surface::Asphalt));
+            car.chassis.sim().set_modifiers(now);
+            vehicle::DriverInput keys;
+            keys.throttle = 1.0;
+            for (int i = 0; i < 120 * 25; ++i) {
+                car.tick(keys, kStep);
+            }
+            const double mph = car.chassis.ground_speed() * 2.23694;
+            check(mph > (clay ? 45.0 : 60.0), text("a battered car does %.0f mph%.0s%.0s", mph, 0, 0));
+        }
+    }
 }
 
 // Whether two cars' outlines overlap, seen from above.
@@ -1148,6 +1309,10 @@ int main() {
     test_laps(vehicle::Paving::Asphalt, "wet asph 8", 22.0, 37.0, Shape::Eight, true);
     test_laps(vehicle::Paving::Clay, "wet clay", 28.0, 50.0, Shape::Road, true);
     test_laps(vehicle::Paving::Asphalt, "wet asph", 27.0, 48.0, Shape::Road, true);
+    test_engines();
+    test_throttle();
+    test_directions();
+    test_battered();
     test_race_rules();
     test_race(vehicle::Paving::Clay, "wet clay", Shape::Oval, 0.0, true);
     test_race(vehicle::Paving::Asphalt, "wet asph", Shape::Oval, 0.0, true);

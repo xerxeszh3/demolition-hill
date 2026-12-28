@@ -277,6 +277,11 @@ void make(ModCar& car, const Base& base, const Numbers& size, const Numbers& dri
 
     if (drive.has("power") || base.mass > 0.0) {
         const double power = drives("power", base.power, 1.0);
+        // So many times the sedan's: that one's engine, whatever it's built on.
+        const double converter = p.engine.converter_multiplier;
+        p.engine = sedan.params.engine;
+        p.engine.converter_multiplier = converter;
+        p.gearbox.upshift_rpm = sedan.params.gearbox.upshift_rpm;
         p.engine.torque_scale = sedan.params.engine.torque_scale * power;
         p.engine.engine_brake_torque = sedan.params.engine.engine_brake_torque * std::clamp(power, 0.3, 2.0);
     }
@@ -296,7 +301,7 @@ void make(ModCar& car, const Base& base, const Numbers& size, const Numbers& dri
     p.drag_area *= drives("drag", base.drag, kOurDrag) / kOurDrag;
     p.tire.peak_slip_angle *= std::clamp(kOurTires / drives("tires", base.tires, kOurTires), 0.3, 2.5);
     const double final = drives("final", base.final, kOurFinal);
-    p.gearbox.final_drive = final;
+    p.gearbox.final_drive *= final / kOurFinal;
     p.gearbox.manual_final_drive *= final / kOurFinal;
     if (drive.or_else("gears", 3.0) >= 3.5) {
         p.gearbox.forward_ratios = {3.06, 1.63, 1.0, 0.7};

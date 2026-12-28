@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "dh/port/mods.hpp"
 #include "dh/port/sound.hpp"
 
 using namespace dh::port;
@@ -217,7 +218,7 @@ void test_gas() {
             }
             GasEngine gas(out.make.gas, kRate);
             dh::EngineSynth synth(out.make.voice, kRate);
-            const double most = 4800.0 * out.make.gearing;
+            const double most = 0.96 * out.make.gas.redline;
             out.idle = hold(gas, 700.0 * out.make.gearing, 0.0);
             out.cruise = hold(gas, 3000.0, 0.5);
             out.flat_out = hold(gas, most, 1.0);
@@ -254,6 +255,123 @@ void test_gas() {
     GasEngine engine(engine_for(BodyStyle::Muscle, 4).gas, kRate);
     check(hold(engine, 3000.0, 1.0).level > -30.0, "running");
     check(hold(engine, 0.0, 0.0).most == 0.0, "stopped is silent");
+}
+
+// Every car's engine revs out where the car's own does, a mod's as well.
+void test_redlines() {
+    std::vector<BodyStyle> styles;
+    for (int i = 0; i < static_cast<int>(BodyStyle::Count); ++i) {
+        styles.push_back(static_cast<BodyStyle>(i));
+    }
+    for (const char* text : {R"({"name": "Mod A", "base": "hatch", "engine": "stock_v8"})", R"({"name": "Mod B", "base": "muscle", "drive": {"power": 1.3}})"}) {
+        Troubles troubles;
+        const int number = admit_car("sound-" + std::to_string(styles.size()), text, troubles);
+        check(number >= 0, "the mod car is turned down" + (troubles.empty() ? std::string() : ": " + troubles[0]));
+        check(mod_car(number) != nullptr, "the mod car isn't there");
+        if (number >= 0) {
+            styles.push_back(static_cast<BodyStyle>(number));
+        }
+    }
+    for (const BodyStyle style : styles) {
+        const CarSetup setup = car_setup(style);
+        const vehicle::EngineParams& its = setup.params.engine;
+        double low = 1e9, high = 0.0;
+        for (std::uint32_t seed = 1; seed < 40; ++seed) {
+            const EngineMake make = engine_for(style, seed);
+            check(std::abs(make.gas.redline - its.redline_rpm * make.gearing) < 1.0 && make.voice.redline_rpm == make.gas.redline, std::string(setup.name) + ": its engine has another car's redline");
+            low = std::min(low, make.gas.redline), high = std::max(high, make.gas.redline);
+        }
+        std::printf("%s: redline %.0f, heard as %.0f to %.0f\n", setup.name, its.redline_rpm, low, high);
+        check(low > its.redline_rpm * 0.88, std::string(setup.name) + " sounds lazy at its limit");
+        check(high < its.redline_rpm * 1.2, std::string(setup.name) + " sounds over-revved at its limit");
+    }
+    const EngineMake truck = truck_engine(7);
+    check(std::abs(truck.gas.redline - truck_setup(vehicle::Paving::Clay).params.engine.redline_rpm * truck.gearing) < 1.0, "the truck's engine has another redline");
+}
+
+// The same pedal is the same work, whoever shifts.
+void test_load() {
+    const vehicle::EngineParams engine = car_setup(BodyStyle::Sedan).params.engine;
+    vehicle::DriverInput pedals;
+    vehicle::VehicleTelemetry now;
+    now.engine_rpm = 3000.0;
+    const auto load = [&](double throttle, double brake, int asked, int gear, bool shifting = false) {
+        pedals.throttle = throttle, pedals.brake = brake, pedals.gear = asked;
+        now.gear = gear, now.shifting = shifting;
+        return engine_load(pedals, now, engine);
+    };
+    using vehicle::kAutomatic;
+    for (const double pedal : {0.0, 0.4, 1.0}) {
+        check(load(pedal, 0.0, kAutomatic, 2) == pedal && load(pedal, 0.0, 2, 2) == pedal, "forwards the pedal isn't the load");
+        check(load(0.0, pedal, kAutomatic, -1) == pedal && load(pedal, 0.0, -1, -1) == pedal, "backwards the boxes sound different");
+    }
+    check(load(1.0, 0.0, kAutomatic, -1) == 0.0 && load(0.0, 1.0, kAutomatic, 2) == 0.0, "it pulls while it brakes");
+    check(load(1.0, 0.0, 2, 2, true) == 0.0 && load(1.0, 0.0, kAutomatic, 2, true) < 0.5, "a shift isn't heard");
+    now.engine_rpm = engine.redline_rpm;
+    check(load(1.0, 0.0, kAutomatic, 1) == 0.0 && load(1.0, 0.0, 1, 1) == 0.0, "the rev limit isn't heard");
+}
+
+// Your own car held at some revs, as it comes out of the mixer.
+struct Held {
+    double level = 0.0;  // dB
+    double odd = 0.0;    // 0..1, how much of it isn't the same again a cycle later
+    int stumbles = 0;
+};
+Held held(const EngineMake& make, double rpm, double throttle, double health, double seconds) {
+    Studio at(std::make_shared<SoundBank>(), {make});
+    at.volumes = {0.5, 1.0, 0.0, 0.0, 0.0};
+    std::vector<CarNoise> cars{car_at({0.0, -1.5, -7.0}, true)};
+    cars[0].rpm = rpm / make.gearing;
+    cars[0].throttle = throttle;
+    cars[0].engine = health;
+    Held out;
+    bool was = false;
+    for (int i = 0; i < 60 + static_cast<int>(60.0 * seconds); ++i) {
+        const bool cut = at.frame(cars).engines[0].rpm < rpm * 0.97;
+        out.stumbles += i >= 60 && cut && !was ? 1 : 0;
+        was = cut;
+    }
+    out.level = at.level(seconds);
+    const auto cycle = static_cast<std::size_t>(std::lround(120.0 / rpm * kRate));
+    double all = 0.0, change = 0.0;
+    for (std::size_t i = static_cast<std::size_t>(kRate) + cycle; i < at.heard.size() / 2; ++i) {
+        const double x = at.heard[i * 2], before = at.heard[(i - cycle) * 2];
+        all += x * x, change += (x - before) * (x - before);
+    }
+    out.odd = change / (2.0 * all + 1e-12);
+    return out;
+}
+
+void test_load_and_damage() {
+    std::map<std::string, EngineMake> kinds;
+    for (std::uint32_t seed = 1; seed < 60; ++seed) {
+        const EngineMake make = engine_for(static_cast<BodyStyle>(seed % static_cast<std::uint32_t>(BodyStyle::Count)), seed);
+        char name[64];
+        std::snprintf(name, sizeof(name), "%d cylinders, %.1f l, crackle %.2f", make.gas.cylinders, make.gas.litres, make.gas.crackle);
+        kinds.emplace(name, make);
+    }
+    struct All {
+        Held coasts, part, full, light, half, hurt, last;
+    };
+    std::vector<std::pair<std::string, std::future<All>>> made;
+    for (const auto& [name, make] : kinds) {
+        made.emplace_back(name, std::async(std::launch::async, [make = make] {
+            constexpr double kRevs = 3000.0;
+            return All{held(make, kRevs, 0.0, 1.0, 3.0), held(make, kRevs, 0.4, 1.0, 3.0), held(make, kRevs, 1.0, 1.0, 10.0), held(make, kRevs, 1.0, 0.8, 10.0),
+                       held(make, kRevs, 1.0, 0.5, 10.0), held(make, kRevs, 1.0, 0.3, 10.0), held(make, kRevs, 1.0, 0.1, 10.0)};
+        }));
+    }
+    for (auto& [name, future] : made) {
+        const All it = future.get();
+        std::printf("%-36s coasting %.1f dB, part throttle %.1f, full %.1f; odd at full health %.2f, 80%% %.2f, 50%% %.2f, 30%% %.2f, 10%% %.2f; stumbles in 10 s %d %d %d %d %d\n", name.c_str(), it.coasts.level, it.part.level,
+                    it.full.level, it.full.odd, it.light.odd, it.half.odd, it.hurt.odd, it.last.odd, it.full.stumbles, it.light.stumbles, it.half.stumbles, it.hurt.stumbles, it.last.stumbles);
+        check(it.part.level > it.coasts.level + 2.5, name + ": part throttle sounds like coasting");
+        check(it.full.level > it.part.level + 2.5, name + ": full throttle sounds like part throttle");
+        check(it.light.odd < it.full.odd + 0.25 && it.light.stumbles == 0, name + ": a scratch has it running rough");
+        check(it.half.odd > it.full.odd + 0.25 && it.half.stumbles >= 1, name + ": half dead it sounds healthy");
+        check(it.hurt.odd > it.full.odd + 0.4 && it.hurt.stumbles >= 4, name + ": at 30% it isn't in trouble");
+        check(it.last.stumbles > it.half.stumbles, name + ": it doesn't get worse");
+    }
 }
 
 void test_hits() {
@@ -607,6 +725,9 @@ int main(int argc, char** argv) {
     const std::shared_ptr<SoundBank> bank = load_bank();
     test_engines();
     test_gas();
+    test_redlines();
+    test_load();
+    test_load_and_damage();
     test_hits();
     test_hearing();
     test_contacts(bank);

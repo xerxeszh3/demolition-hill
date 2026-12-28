@@ -2,6 +2,7 @@
 #include "dh/port/driving_aids.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace dh::port {
@@ -17,6 +18,9 @@ constexpr double kSlideRateBlend = 0.15;
 constexpr double kDriveSlip = 1.1;
 constexpr double kCorneringShare = 0.25;
 constexpr double kLeastThrottle = 0.15;
+constexpr double kHeldOver = 1.1, kLeastHeld = 0.5;  // of what there's grip for
+constexpr double kAirborneLoad = 0.6;                // of one wheel's usual load
+constexpr double kBothDrive = 0.5;
 constexpr double kBrakeSlip = 1.3;
 constexpr double kLeastBrake = 0.08;
 constexpr double kBrakeShut = 12.0;
@@ -96,16 +100,106 @@ double from_catch_speed(double speed) {
     return std::clamp((speed - kCatchFrom) / (kCatchFull - kCatchFrom), 0.0, 1.0);
 }
 
+// How much gets past a throttle plate, after Hendricks et al., with the numbers
+// as in Jiang et al. 2023 (doi 10.1177/16878132231153234): a part that goes by
+// how far it's open, and one that goes by the pressure behind it against the
+// air's, which makes no difference any more below kChoked.
+constexpr double kChoked = 0.4125;
+double past_plate(double open) {
+    const double angle = open * kPi / 2.0;
+    return 1.0 - 1.4073 * std::cos(angle) + 0.4087 * std::pow(std::cos(angle), 2.0);
+}
+double past_pressure(double behind) {
+    return behind < kChoked ? 1.0 : std::sqrt(std::max(std::pow(behind, 0.4404) - std::pow(behind, 2.3143), 0.0)) / 0.7404;
+}
+
+// The pressure behind the plate with the engine at `revs`: where as much gets
+// past as the engine breathes, which is that pressure times its revs. Our own
+// assumption is how big the carburettor is: at the redline and wide open it
+// costs 0.05 bar, the 1.5 inches of mercury four-barrels are rated at.
+constexpr double kWideOpen = 0.95;
+double pressure_behind(double open, double revs) {
+    static const double kBreathes = past_plate(1.0) * past_pressure(kWideOpen) / kWideOpen;
+    double low = 0.0, high = 1.0;
+    for (int i = 0; i < 40; ++i) {
+        const double half = (low + high) * 0.5;
+        (past_plate(open) * past_pressure(half) > kBreathes * revs * half ? low : high) = half;
+    }
+    return low;
+}
+
+// An engine's torque goes about by that pressure. This is how much of the way
+// it is from shut to wide open.
+constexpr int kOpenings = 40, kRevSteps = 16;
+constexpr double kLeastRevs = 0.1;
+struct TorqueShares {
+    std::array<std::array<double, kOpenings + 1>, kRevSteps + 1> share{};
+    TorqueShares() {
+        for (int r = 0; r <= kRevSteps; ++r) {
+            const double revs = kLeastRevs + (1.0 - kLeastRevs) * r / kRevSteps;
+            const double shut = pressure_behind(0.0, revs), full = pressure_behind(1.0, revs);
+            for (int o = 0; o <= kOpenings; ++o) {
+                share[static_cast<std::size_t>(r)][static_cast<std::size_t>(o)] =
+                    (pressure_behind(static_cast<double>(o) / kOpenings, revs) - shut) / (full - shut);
+            }
+        }
+    }
+};
+const TorqueShares kTorqueShares;
+
+bool own_gears(const Chassis& car) { return car.manual() && !car.params().gearbox.manual_ratios.empty(); }
+
+// Turns of the engine for one of the wheels, in the gear it's in.
+double overall_ratio(const Chassis& car) {
+    const vehicle::GearboxParams& box = car.params().gearbox;
+    const int gear = car.sim().telemetry().gear;
+    if (gear <= 0) {
+        return gear < 0 ? box.reverse_ratio * box.final_drive : 0.0;
+    }
+    const bool own = own_gears(car);
+    const std::vector<double>& ratios = own ? box.manual_ratios : box.forward_ratios;
+    return ratios[std::min(static_cast<std::size_t>(gear), ratios.size()) - 1] * (own ? box.manual_final_drive : box.final_drive);
+}
+
+// The share of its torque that the driven wheels have the grip for now.
+double held_share(const Chassis& car) {
+    const vehicle::VehicleParams& p = car.params();
+    const vehicle::VehicleTelemetry& now = car.sim().telemetry();
+    if (now.gear == 0) {
+        return 1.0;
+    }
+    const bool own = own_gears(car);
+    const double ratio = overall_ratio(car);
+    const vehicle::WheelOutput &left = wheel(car, vehicle::kRearLeft), &right = wheel(car, vehicle::kRearRight);
+    const double coupled = (left.omega + right.omega) * 0.5 * ratio * 30.0 / kPi;
+    const double most = vehicle::engine_torque(p.engine, now.engine_rpm) * (own ? 1.0 : vehicle::converter_multiplier(p.engine, coupled)) * ratio *
+                        p.gearbox.efficiency * std::clamp(car.sim().modifiers().engine_power, 0.0, 1.0);
+    // In the air it's about to come down again.
+    const double load = std::max(left.suspension_force + right.suspension_force, p.tire.nominal_load * kAirborneLoad);
+    return rear_grip(car).mu * load * p.wheel_radius / std::max(most, 1.0);
+}
+
 double ease_throttle(const Chassis& car, double limit, double wanted, double angle, double drift, double dt) {
     const double speed = std::max(std::abs(car.ground_speed()), 1.0);
     const Grip grip = rear_grip(car);
-    const double ratio = std::max(wheel(car, vehicle::kRearLeft).slip_ratio, wheel(car, vehicle::kRearRight).slip_ratio);
+    const double way = car.sim().telemetry().gear < 0 ? -1.0 : 1.0;  // in reverse slip runs the other way
+    const double left = way * wheel(car, vehicle::kRearLeft).slip_ratio, right = way * wheel(car, vehicle::kRearRight).slip_ratio;
+    // Sliding round, the light inside wheel spins away by itself. The one with
+    // the weight on it has to be kept going too, or the car stops.
+    const double ratio = car.on_edges ? std::max(left, right) : mix(std::max(left, right), (left + right) * 0.5, drift * kBothDrive);
     const double cornering = speed > kCatchFrom ? std::clamp(std::abs(rear_slide(car)) / grip.angle, 0.0, 1.0) : 0.0;
     double allowed = std::max(grip.ratio * kDriveSlip * mix(1.0, kCorneringShare, cornering),
                                     mix(kFreeSpinStraight, kFreeSpinCornering, cornering) / speed);
     allowed = mix(allowed, mix(kDriftSpin, kDriftSpinWide, std::clamp((angle - wanted) / kWide, 0.0, 1.0)), drift);
     const double spare = 1.0 - std::max(ratio, 0.0) / allowed;
-    return std::clamp(limit + std::clamp(spare * kEaseGain, -kEaseShut, kEaseOpen) * dt, kLeastThrottle, 1.0);
+    const double eased = limit + std::clamp(spare * kEaseGain, -kEaseShut, kEaseOpen) * dt;
+    if (car.on_edges) {
+        return std::clamp(eased, kLeastThrottle, 1.0);
+    }
+    // These engines and gears have far more pull than there is grip. A foot
+    // that knows that doesn't wait for the wheels to spin.
+    const double held = held_share(car);
+    return std::clamp(eased, std::min(kLeastThrottle, held * kLeastHeld), std::min(mix(held * kHeldOver, 1.0, drift), 1.0));
 }
 
 double ease_brake(const Chassis& car, double limit, double dt) {
@@ -187,19 +281,51 @@ double DrivingAids::pedal_curve(double pedal, double grip) {
     return pedal * (linear + (1.0 - linear) * pedal);
 }
 
-vehicle::DriverInput DrivingAids::update(const Chassis& car, const BodyState& body, const vehicle::DriverInput& raw,
+double DrivingAids::torque_share(double opened, double revs) {
+    const double o = std::clamp(opened, 0.0, 1.0) * kOpenings;
+    const double r = std::clamp((revs - kLeastRevs) / (1.0 - kLeastRevs), 0.0, 1.0) * kRevSteps;
+    const auto o0 = static_cast<std::size_t>(std::min(o, kOpenings - 1.0)), r0 = static_cast<std::size_t>(std::min(r, kRevSteps - 1.0));
+    const auto at = [&](std::size_t row) {
+        return mix(kTorqueShares.share[row][o0], kTorqueShares.share[row][o0 + 1], o - static_cast<double>(o0));
+    };
+    return mix(at(r0), at(r0 + 1), r - static_cast<double>(r0));
+}
+
+namespace {
+
+// What a foot on the pedal gets out of the engine. On asphalt the pedal is the
+// throttle plate. The less grip there is the gentler the foot; what the plate
+// does with that comes on top, once.
+double pulls(const Chassis& car, double pedal) {
+    const double grip = rear_grip(car).mu;
+    if (car.on_edges) {
+        return DrivingAids::pedal_curve(pedal, grip);
+    }
+    const double linear = mix(kPedalLinearNoGrip, 1.0, std::clamp(grip / kTarmacGrip, 0.0, 1.0));
+    return DrivingAids::torque_share(pedal * (linear + (1.0 - linear) * pedal), car.sim().telemetry().engine_rpm / car.params().engine.redline_rpm);
+}
+
+}  // namespace
+
+vehicle::DriverInput DrivingAids::update(const Chassis& car, const BodyState& body, const vehicle::DriverInput& pedals,
                                          double dt) {
+    const vehicle::DriverInput raw = car.on_edges ? pedals : without_resting(pedals);
     vehicle::DriverInput out = raw;
     const double full = car.sim().steering().max_angle_at(car.ground_speed());
     const double lock = everyday_lock(car) / full;  // of the whole rack
     // In reverse the pedals swap over and slip runs the other way.
     if (car.sim().telemetry().gear < 0) {
-        throttle_limit_ = 1.0;
+        throttle_limit_ = car.on_edges ? 1.0 : ease_throttle(car, throttle_limit_, kAngle, 0.0, 0.0, dt);
         brake_limit_ = 1.0;
         wheel_ = raw.steer;
         help_ = raw.handbrake ? 0.0 : std::min(help_ + dt / kHandbrakeFade, 1.0);
         drift_ = 0.0;
         out.steer = raw.steer * lock;
+        const bool automatic = raw.gear == vehicle::kAutomatic;
+        if (!car.on_edges && (!automatic || raw.brake > raw.throttle)) {
+            double& pedal = automatic ? out.brake : out.throttle;
+            pedal = std::min(pulls(car, pedal), throttle_limit_);
+        }
         return out;
     }
     const double slide = rear_slide(car);
@@ -223,7 +349,7 @@ vehicle::DriverInput DrivingAids::update(const Chassis& car, const BodyState& bo
 
     throttle_limit_ = ease_throttle(car, throttle_limit_, wanted_, angle, drift_, dt);
     brake_limit_ = ease_brake(car, brake_limit_, dt);
-    out.throttle = std::min(pedal_curve(raw.throttle, rear_grip(car).mu), mix(1.0, throttle_limit_, help_));
+    out.throttle = std::min(pulls(car, raw.throttle), mix(1.0, throttle_limit_, help_));
     out.brake = std::min(raw.brake, brake_limit_);
     const double correction = slide_correction(car, body, slide + slide_rate_ * kLookAhead);
     wheel_ = turn_wheel(car, wheel_, raw.steer, correction, dt);

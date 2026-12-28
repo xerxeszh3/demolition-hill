@@ -52,6 +52,10 @@ struct FDHCarStatus
 	bool bShiftUp = false;  // time to
 	int32 Refused = 0;      // shifts that were too much for the engine, so far...
 	int32 RefusedGear = 0;  // ... and what the last one was to
+	bool bGearWaits = false;  // the lever's in a gear that can't go in yet...
+	int32 Waiting = 0;        // ... which is this one
+	int32 ShiftsIgnored = 0;  // presses of the shift keys with the automatic, so far
+	double Redline = 5000.0;  // rpm, this car's
 	int32 Laps = 0;
 	double LastLap = 0.0;
 	double CurrentLap = 0.0;

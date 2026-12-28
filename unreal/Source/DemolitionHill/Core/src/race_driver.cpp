@@ -32,6 +32,8 @@ constexpr double kWideRoll = 5.0;    // m/s it keeps, to get back there at all
 constexpr double kChordCut = 0.9;    // m inside its aim a car settles in a bend, aiming along the chord
 constexpr double kWallRoom = 2.6;    // m from the car's middle to a wall before it steers off
 constexpr double kWallSteer = 0.35;  // wheel per metre closer than that
+constexpr double kWallLift = 2.4;     // m from it, where it starts to lift for being there...
+constexpr double kWallSoon = 0.7;     // ... in as many seconds
 
 // Beyond the packed groove the dirt is looser and holds less.
 constexpr double kGrooveGrip = 0.6;
@@ -353,6 +355,12 @@ vehicle::DriverInput RaceDriver::update(const OvalTrack& track, const Chassis& c
         out.steer = std::clamp(steer, -1.0, 1.0);
         out.throttle = std::clamp(spare * kThrottleGain, 0.0, 1.0);
         out.brake = std::clamp((-spare - kCoastBand) * kBrakeGain, 0.0, 1.0);
+        // About to get close to the wall: a foot off the throttle.
+        const double nearing = body.linear_velocity.dot(track.pose_at(here.along).right) * sign(here.lateral);
+        if (nearing > 0.5) {
+            const double soon = std::abs(here.lateral) + nearing * kWallSoon - (track.track_width * 0.5 - kWallLift);
+            out.throttle *= std::clamp(1.0 - soon, 0.0, 1.0);
+        }
         if (ahead < 1.0) {
             out.brake = 0.0;  // standing still it would select reverse
         }

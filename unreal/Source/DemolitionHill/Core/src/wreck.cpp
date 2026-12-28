@@ -495,12 +495,18 @@ void Wreck::swing(Piece& piece, const Vec3& felt, double forward_speed, double g
     }
 }
 
+// Milder than DamageModel::effects, which has a battered car crawl for the rest
+// of the race: an engine that still runs pulls nearly as it did until it's half
+// gone, and a bent wheel rubs more than it slides.
 vehicle::HandlingModifiers Wreck::handling() const {
+    constexpr double kFadesBelow = 0.5, kLastPower = 0.6, kBentGrip = 0.8;  // of their health, and what's left at the end
     const damage::DamageEffects now = model_.effects();
     vehicle::HandlingModifiers out;
-    out.engine_power = now.engine_power;
+    const double engine = model_.health(damage::kEngine) / damage::kFullHealth;
+    out.engine_power = now.alive ? kLastPower + (1.0 - kLastPower) * std::min(engine / kFadesBelow, 1.0) : 0.0;
     for (std::size_t i = 0; i < out.grip.size(); ++i) {
-        out.grip[i] = now.wheel_grip[i];
+        const double wheel = model_.health(static_cast<damage::Zone>(damage::kWheelFL + static_cast<int>(i))) / damage::kFullHealth;
+        out.grip[i] = kBentGrip + (1.0 - kBentGrip) * wheel;
     }
     out.steer_offset = now.steer_pull;
     for (const Help& help : helps_) {

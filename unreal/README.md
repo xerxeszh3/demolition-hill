@@ -272,7 +272,7 @@ a crash you see it a quarter of a second late, and up to 3 m off.
 ## Crashes
 
 In the Godot game cars are stiff boxes that bounce off each other. Here what sticks out beyond a rigid core folds
-(`Core/src/crumple.cpp`, `Core/src/crash.cpp`): a wall at 50 km/h takes a car about 75 ms and half a metre of its nose, at
+(`Core/src/crumple.cpp`, `Core/src/crash.cpp`): a wall at 31 mph takes a car about 75 ms and half a metre of its nose, at
 38 g. A hit from another car, off to one side, swings you round and costs up to 60 % of the grip at that end for most
 of a second. Walls don't shake you, and leaning on somebody leaves no dent. The truck and the trailer don't fold. The
 dents you see come in over the same 75 ms (`UDHBodywork::Fold`).
@@ -286,6 +286,26 @@ This follows Jim Smith's work on [his version of the Godot game](https://github.
 (GPL-3.0-or-later), and so does this: tyres push at the middle of their tread, not at the outer edge, which used to hold
 cars up in turns. The springs are softer and the rear roll bar is stiffer to go with it, so cars lean about 4 degrees per
 g instead of less than one, and slide as they did before.
+
+## Engines, gears and the throttle
+
+`Core/src/car_specs.cpp` has the engines and gears, `Core/src/driving_aids.cpp` the throttle. The figures are published ones:
+
+| What | From |
+| --- | --- |
+| The big cars' V8: 364 lb-ft at 3000/min, 246 hp at 4500 | [a two-barrel 355 with a stock cam on a dyno](https://www.speedmaster79.com/blog/three-ways-to-pick-up-power-with-your-350-chevy-engine) |
+| The muscle car's: 410 lb-ft at 3200/min, 325 hp at 4800 | [a 396's factory rating](https://www.chevellestuff.net/1967/engine_id_specs.htm) |
+| The hatch's: the shape of 120 lb-ft at 3000/min, 89 hp at 4800 | [a 2.3 l four](https://www.ultimatespecs.com/car-specs/Ford/M13754/Pinto-2-Door-Sedan-1977), scaled up so that it can keep up |
+| Automatic: 2.52, 1.52, 1.00, reverse 2.07 | [TH350](https://gearstar.com/blog/an-overview-of-the-gm-turbo-350-performance-transmission), its converter's 2.10 [from here](https://www.curbsideclassic.com/blog/tech/1969-buick-skylark-custom-with-th350-transmission-gm-finally-shifts-into-third-gear/) |
+| Manual: 3.50, 2.46, 1.65, 1.00 | [the widest Saginaw four-speed](https://www.chevyhardcore.com/tech-stories/identify-four-speed-transmissions/) |
+| How much air a throttle lets past | [Hendricks's model, constants as in Jiang et al. 2023](https://journals.sagepub.com/doi/full/10.1177/16878132231153234) |
+
+Only the two rated points of an engine are published; the parabola through them is ours, and so are the 3.73 axle and the size of
+the carburettor. The same pedal gives the same share of the engine's torque in both gearboxes.
+
+A damaged engine keeps its power until half its health is gone and still has 60 % just before it dies, and a bent wheel keeps at
+least 80 % of its grip. The Godot game is harsher: there a battered car takes half a minute to get up to speed. A lamp by the rev counter says
+when the engine is hurt, and you can hear it cut out.
 
 ## Time of day and weather
 
@@ -321,8 +341,8 @@ It starts in the menu: arrow keys, mouse or gamepad. W, S, A, D or the arrow key
 The gearbox is an automatic or a manual: choose in the menu, or press G (up on the D-pad) while you drive. With the manual
 E shifts up and Q down (RB and LB); below first are neutral and reverse, and the brake only brakes. The gear in the middle
 of the rev counter turns red when it's time for the next. A gear that would over-rev the engine is refused, so brake first and
-then shift down. The manual has four gears of its own on a shorter axle, and a clutch instead of a torque converter: first is good for
-50 km/h, second for 72 and third for 102. Shifted well it's about as quick round a lap as the automatic; left in first it's
+then shift down. Forward gears always go in while you roll backwards; reverse blinks and waits until you're slow enough. The manual has four gears of its own, and a clutch instead of a torque converter: first is good for
+32 to 34 mph, second for 46 to 49 and third for 68 to 73, depending on the car. Shifted well it's about as quick round a lap as the automatic; left in first it's
 seconds slower. The way it shifts, the keys and the rev counter follow Jim Smith's
 [Demolition Hill](https://github.com/benzmac16v/demolition-hill) (GPL-3.0-or-later).
 *Driver* in the menu picks who you are, out of eleven, and takes a closer look; everybody else in the round is somebody

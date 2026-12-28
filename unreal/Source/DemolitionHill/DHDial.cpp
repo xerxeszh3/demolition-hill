@@ -73,22 +73,27 @@ namespace
 	}
 }
 
-double DHDial::Angle(double Rpm)
+double DHDial::FullScale(double Redline)
 {
-	return From + Sweep * FMath::Clamp(Rpm / FullScale, 0.0, 1.0);
+	return FMath::Max(6000.0, FMath::CeilToDouble((Redline + 500.0) / 1000.0) * 1000.0);
 }
 
-UTexture2D* DHDial::Face(int32 Size)
+double DHDial::Angle(double Rpm, double Redline)
+{
+	return From + Sweep * FMath::Clamp(Rpm / FullScale(Redline), 0.0, 1.0);
+}
+
+UTexture2D* DHDial::Face(int32 Size, double Redline)
 {
 	const double One = Size / 190.0;
 	const double Radius = Size * 0.5 - 2.0 * One;
 	FCanvasOfOurs All(Size, Back);
 	All.Paint(Back, 0.72, [&](const FVector2D& P) { return P.Size() - Radius; });
 	All.Arc(Ink, 0.35, Radius - 1.5 * One, From, From + Sweep, 2.0 * One);
-	All.Arc(Red, 1.0, Radius - 4.0 * One, Angle(Redline), From + Sweep, 6.0 * One);
-	for (int32 i = 0; i <= int32(FullScale / 500.0); ++i)
+	All.Arc(Red, 1.0, Radius - 4.0 * One, Angle(Redline, Redline), From + Sweep, 6.0 * One);
+	for (int32 i = 0; i <= int32(FullScale(Redline) / 500.0); ++i)
 	{
-		const FVector2D Out = Toward(Angle(i * 500.0));
+		const FVector2D Out = Toward(Angle(i * 500.0, Redline));
 		const bool bWhole = i % 2 == 0;
 		All.Line(i * 500.0 >= Redline ? Red : Ink, 1.0, Out * (Radius - (bWhole ? 14.0 : 9.0) * One), Out * (Radius - 3.0 * One), (bWhole ? 3.0 : 1.5) * One);
 	}
@@ -101,5 +106,22 @@ UTexture2D* DHDial::Needle(int32 Size)
 	const double Radius = Size * 0.5 - 2.0 * One;
 	FCanvasOfOurs All(Size, Orange);
 	All.Line(Orange, 1.0, FVector2D(Radius * 0.42, 0.0), FVector2D(Radius - 9.0 * One, 0.0), 4.0 * One);
+	return All.Texture();
+}
+
+UTexture2D* DHDial::Lamp(int32 Size)
+{
+	const double One = Size / 32.0;
+	FCanvasOfOurs All(Size, FLinearColor::White);
+	const auto Block = [&](double Left, double Top, double Right, double Bottom) {
+		const FVector2D Mid = FVector2D(Left + Right, Top + Bottom) * 0.5 * One, Half = FVector2D(Right - Left, Bottom - Top) * 0.5 * One;
+		All.Paint(FLinearColor::White, 1.0, [&](const FVector2D& P) { return FMath::Max(FMath::Abs(P.X - Mid.X) - Half.X, FMath::Abs(P.Y - Mid.Y) - Half.Y); });
+	};
+	Block(-9.0, -5.0, 8.0, 8.0);     // the block...
+	Block(-5.0, -11.0, 5.0, -8.5);   // ... the air cleaner on its neck...
+	Block(-1.5, -9.0, 1.5, -4.5);
+	Block(-15.0, -4.0, -12.5, 6.0);  // ... the fan on its shaft...
+	Block(-13.0, -0.25, -8.5, 2.25);
+	Block(7.5, -1.0, 14.5, 5.5);     // ... and the gearbox
 	return All.Texture();
 }

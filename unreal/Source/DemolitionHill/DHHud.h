@@ -30,7 +30,7 @@ private:
 	float RowsTo(float Top, int32 Count) const;
 	/** Across the middle, Down of the way down the screen. */
 	void Announce(const FString& Text, const FLinearColor& Color, float Down, float Scale);
-	/** The rev counter, and beside it what there's to say about the gears. */
+	/** The rev counter, and beside it what there's to say about the gears and the engine. */
 	void DrawDial(const FDHCarStatus& Now);
 	/** Frames a second, if the player wants to know. */
 	void DrawCount();
@@ -49,9 +49,12 @@ private:
 	UPROPERTY()
 	TObjectPtr<UTexture2D> Needle;
 	UPROPERTY()
+	TObjectPtr<UTexture2D> Lamp;
+	UPROPERTY()
 	TObjectPtr<UTexture2D> ItemPictures;  // a row for each, turning to and fro
 	UPROPERTY()
 	TObjectPtr<UTexture2D> Splat;
+	double FaceRedline = 0.0;  // rpm, what Face was painted for
 	double Swung = 0.0;  // rpm the needle has got to
 	double DrawnAt = 0.0;
 	int32 Counted = 0;  // frames, since CountedFrom
@@ -62,4 +65,6 @@ private:
 	bool bBadNews = false;
 	bool bWasManual = false;
 	int32 RefusedBefore = 0;
+	int32 IgnoredBefore = 0;
+	bool bWasWeak = false;
 };

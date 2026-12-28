@@ -554,7 +554,7 @@ void ADHGameMode::RunGuestTest()
 		}
 		Look(Truck, TEXT("the truck"));
 		Look(Trailer, TEXT("the trailer"));
-		Timeline += FString::Printf(TEXT("  %.0f s: off by %.3f m (right %.2f, up %.2f, behind %.2f), %.0f km/h, near %s\n"), Elapsed, (Aim.Own.sum - LastAim.Own.sum) * Each, Way.x, Way.y, Way.z, Car->GetVelocity().Size() * 0.036, *Near);
+		Timeline += FString::Printf(TEXT("  %.0f s: off by %.3f m (right %.2f, up %.2f, behind %.2f), %.0f mph, near %s\n"), Elapsed, (Aim.Own.sum - LastAim.Own.sum) * Each, Way.x, Way.y, Way.z, Car->GetVelocity().Size() * 0.0223694, *Near);
 		LastAim = Aim;
 	}
 	if (bOver && !bWasOver)

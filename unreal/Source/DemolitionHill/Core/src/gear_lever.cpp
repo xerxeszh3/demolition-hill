@@ -7,7 +7,8 @@
 
 namespace dh::port {
 namespace {
-constexpr double kShiftDownRevs = 3500.0;  // the most a gear lower may give
+constexpr double kShiftUp = 0.92;    // of the redline
+constexpr double kShiftDown = 0.66;  // the most a gear lower may give, the same
 constexpr double kBetweenShifts = 0.35;    // s
 constexpr double kBeforeReverse = 0.25;    // s on the brake
 constexpr double kPulling = 0.05;          // pedal
@@ -28,23 +29,36 @@ double manual_revs(const Chassis& car, int gear) {
     return std::abs(car.ground_speed()) / car.params().wheel_radius * ratio * 30.0 / kPi;
 }
 
+double shift_up_revs(const Chassis& car) { return car.params().engine.redline_rpm * kShiftUp; }
+
 bool shift_light(const Chassis& car) {
     const vehicle::VehicleTelemetry& now = car.sim().telemetry();
-    return now.gear > 0 && now.gear < manual_gears(car) && now.engine_rpm > kShiftUpRevs;
+    return now.gear > 0 && now.gear < manual_gears(car) && now.engine_rpm > shift_up_revs(car);
 }
 
 bool GearLever::move(int step, const Chassis& car) {
-    if (!car.sim().can_engage(gear_ + step, car.ground_speed())) {
+    const double speed = car.ground_speed();
+    const int top = manual_gears(car);
+    int to = gear_ + step;
+    if (to < -1 || to > top) {
         return false;
     }
-    gear_ += step;
+    if (to > 0 && speed > 0.0) {
+        while (gear_ <= 0 && to < top && !car.sim().can_engage(to, speed)) {
+            ++to;
+        }
+        if (!car.sim().can_engage(to, speed)) {
+            return false;
+        }
+    }
+    gear_ = to;
     return true;
 }
 
 void GearLever::take_over(const Chassis& car) {
     const bool back = car.sim().telemetry().gear < 0 && car.ground_speed() < car.params().gearbox.reverse_engage_speed;
     gear_ = back ? -1 : 1;
-    while (gear_ > 0 && gear_ < manual_gears(car) && manual_revs(car, gear_) > kShiftUpRevs) {
+    while (gear_ > 0 && gear_ < manual_gears(car) && manual_revs(car, gear_) > shift_up_revs(car)) {
         ++gear_;
     }
 }
@@ -73,9 +87,9 @@ vehicle::DriverInput RevShifter::update(const vehicle::DriverInput& pedals, cons
         }
     } else if (braking_ > kBeforeReverse && lever_.gear() == 1) {
         shift(-1);
-    } else if (lever_.gear() < manual_gears(car) && manual_revs(car, lever_.gear()) > kShiftUpRevs) {
+    } else if (lever_.gear() < manual_gears(car) && manual_revs(car, lever_.gear()) > shift_up_revs(car)) {
         shift(1);
-    } else if (lever_.gear() > 1 && manual_revs(car, lever_.gear() - 1) < kShiftDownRevs) {
+    } else if (lever_.gear() > 1 && manual_revs(car, lever_.gear() - 1) < car.params().engine.redline_rpm * kShiftDown) {
         shift(-1);
     }
     out.gear = lever_.gear();
