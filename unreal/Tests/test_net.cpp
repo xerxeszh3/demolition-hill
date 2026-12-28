@@ -141,14 +141,16 @@ void test_words() {
 
 // Everybody and the roads between them.
 struct Net {
-    HostSession host{"Host", {1, 2}};
+    HostSession host;
     std::vector<std::unique_ptr<GuestSession>> guests;
     std::vector<bool> cut;
     BadRoad road;
     double now = 0.0;
 
-    GuestSession& join(const std::string& name) {
-        guests.push_back(std::make_unique<GuestSession>(kHostAt, name, Look{3, 4, 6, 2}, now));
+    explicit Net(const Look& look = {1, 2}, Catalogue& here = Catalogue::ours()) : host("Host", look, here) {}
+
+    GuestSession& join(const std::string& name, const Look& look = {3, 4, 6, 2}, Catalogue& here = Catalogue::ours()) {
+        guests.push_back(std::make_unique<GuestSession>(kHostAt, name, look, now, here));
         cut.push_back(false);
         return *guests.back();
     }
@@ -200,7 +202,7 @@ RoundConfig round_for(const HostSession& host, int bots, bool hill) {
     round.plan.hill = hill;
     round.seed = 5;
     for (const Player& each : host.players()) {
-        round.cars.push_back({each.id, each.name, each.look.style, {0.5, 0.25, 0.0}, each.look.person, each.look.tyres});
+        round.cars.push_back({each.id, each.name, each.look.style, {0.5, 0.25, 0.0}, each.look.person, each.look.tyres, each.look.outfit});
     }
     for (int i = 0; i < bots; ++i) {
         round.cars.push_back({-1, "Bot", 2, {0.0, 1.0, 0.5}, 9});
@@ -320,7 +322,7 @@ void test_session() {
         check(decode_round(in, back) == sense && (!sense || back == one), "a plan of " + std::to_string(bits));
     }
 
-    // The most there can be still goes in one message, both in the lobby and as a round.
+    // The most there can be, for one round.
     RoundConfig crowded;
     crowded.plan.hill = false;
     crowded.plan.own = OwnTrack::fresh(std::string(kMostNameLetters, 'W'));
@@ -329,12 +331,28 @@ void test_session() {
     }
     std::reverse(crowded.plan.own.corners.begin() + 4, crowded.plan.own.corners.end());
     for (int i = 0; i < kMostCars; ++i) {
-        crowded.cars.push_back({i, clean_name("\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96"), 1, {0.5, 0.25, 0.0}, 3, 1});
+        crowded.cars.push_back({i, clean_name("\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96\xc3\x84\xc3\x96"), 1, {0.5, 0.25, 0.0}, 3, 1, {~0ULL, ~1ULL, {1, 2, 3, 4, 5, 6}, 99}});
     }
     crowded.plan.own.props = drawing.track().props;
     const Bytes most = encode_round(crowded);
     std::printf("the largest round takes %zu bytes\n", most.size() + 1);
-    check(most.size() + 1 <= kMessageMost, "the largest round doesn't fit");
+    {
+        Link one(5, 0.0), other(5, 0.0);
+        Courier there;
+        Bytes whole;
+        Courier::send(one, most);
+        std::vector<Bytes> messages;
+        Bytes loose;
+        for (const Bytes& p : one.pack(1.0)) {
+            Reader in(p);
+            other.unpack(in, 1.0, messages, loose);
+        }
+        int wholes = 0;
+        for (const Bytes& each : messages) {
+            wholes += there.take(other, Catalogue::ours(), each, 1.0, whole) ? 1 : 0;
+        }
+        check(messages.size() > 1 && wholes == 1 && whole == most, "the largest round doesn't arrive in one piece");
+    }
     // Tracks that can't be raced, or aren't what they should be, don't get in.
     for (int i = 0; i < 6; ++i) {
         RoundConfig bad;
@@ -451,6 +469,233 @@ void test_session() {
     Found found;
     check(out.size() == 1 && read_found({kHostAt, out[0].data}, found) && found.name == "Host" && found.same_version() && found.players == 1 && !found.playing && found.at == kHostAt, "found on the network");
     check(out[0].data.size() <= ask_who_hosts().size(), "no more comes back than went out");
+}
+
+// What one player has, so that several can be in one program. What comes in is
+// read as in the game.
+class Drawer : public Catalogue {
+public:
+    bool has(const ModRef& it) const override { return at(it) != nullptr; }
+    bool find(const ModRef& it, std::string& id, std::string& text) const override {
+        const One* const one = at(it);
+        if (one == nullptr) {
+            return false;
+        }
+        id = one->id;
+        text = lies ? one->text + " " : one->text;
+        ++given;
+        return true;
+    }
+    bool take(const ModRef& it, const std::string& id, const std::string& text) override {
+        Troubles troubles;
+        ++offered;
+        if (admit(it.kind, id, text, troubles) < 0) {
+            return false;
+        }
+        all.push_back({it, id, text});
+        return true;
+    }
+    ModKey add(ModKind kind, const std::string& id, const std::string& text) {
+        const ModRef it{kind, key_for(kind, id, text)};
+        all.push_back({it, id, text});
+        return it.key;
+    }
+    bool lies = false;
+    mutable int given = 0;
+    int offered = 0;
+
+private:
+    struct One {
+        ModRef it;
+        std::string id, text;
+    };
+    const One* at(const ModRef& it) const {
+        const auto found = std::find_if(all.begin(), all.end(), [&](const One& each) { return each.it == it; });
+        return found == all.end() ? nullptr : &*found;
+    }
+    std::vector<One> all;
+};
+
+std::string some_car(const std::string& name, std::size_t long_as = 0) { return "{\"comment\": \"" + std::string(long_as, 'x') + "\", \"name\": \"" + name + "\", \"base\": \"suv\", \"size\": {\"wheel_radius\": 0.6}}"; }
+std::string some_job(const std::string& name) { return "{\"name\": \"" + name + "\", \"parts\": [{\"is\": \"disc\", \"at\": [2.7, 1.0], \"radius\": 0.3, \"color\": \"red\"}]}"; }
+std::string some_gear(const std::string& name) { return "{\"name\": \"" + name + "\", \"mount\": \"roof\", \"parts\": [{\"is\": \"box\", \"at\": [0, 0.1, 0], \"size\": [0.3, 0.2, 0.3], \"color\": \"red\"}]}"; }
+
+void test_mods() {
+    // What's written comes back, and nothing else does.
+    for (int bits = 0; bits < 256; ++bits) {
+        Outfit one, back;
+        one.car = (bits & 1) != 0 ? 11 : 0;
+        one.job = (bits & 2) != 0 ? 12 : 0;
+        for (std::size_t i = 0; i < one.gear.size(); ++i) {
+            one.gear[i] = (bits >> (i + 2) & 1) != 0 ? 13 + i : 0;
+        }
+        one.number = 1 + bits % 99;
+        Writer w;
+        write(w, one);
+        Reader in(w.bytes());
+        check(read(in, back) && back == one && in.remaining() == 0, "an outfit");
+    }
+    for (const Bytes& wrong : {Bytes{}, Bytes{1}, Bytes{0, 0}, Bytes{100, 0}, Bytes{1, 1, 2, 3}, Bytes{1, 1, 0, 0, 0, 0, 0, 0, 0, 0}}) {
+        Outfit back;
+        Reader in(wrong);
+        check(!read(in, back), "no outfit");
+    }
+    {
+        // Ours have numbers here, and an accessory only goes where it belongs.
+        Troubles troubles;
+        const int car = admit(ModKind::Car, "t/one", some_car("One"), troubles), roof = admit(ModKind::Gear, "t/box", some_gear("Box"), troubles);
+        check(car >= static_cast<int>(BodyStyle::Count) && roof >= 0, "a car and a box");
+        GearSet set = kNoGear;
+        set[static_cast<std::size_t>(Mount::Roof)] = roof;
+        const Outfit it = outfit_of(car, 3, set, 41);
+        check(style_in(it, 1) == car && job_in(it) == 3 && gear_in(it) == set && it.number == 41 && it.mods().size() == 3, "an outfit there and back");
+        const Outfit plain = outfit_of(2, -1, kNoGear, 7);
+        check(style_in(plain, 2) == 2 && job_in(plain) == -1 && gear_in(plain) == kNoGear && plain.mods().empty(), "nothing on it");
+        Outfit odd;
+        odd.car = 99;
+        odd.job = it.car;
+        odd.gear[static_cast<std::size_t>(Mount::Rear)] = it.gear[static_cast<std::size_t>(Mount::Roof)];
+        check(style_in(odd, 4) == 4 && job_in(odd) == -1 && gear_in(odd) == kNoGear, "what nobody knows, and a roof's box on the bumper");
+        check(Catalogue::ours().known(it) == it && Catalogue::ours().known(odd).car == 0, "what's known");
+    }
+
+    Drawer hosts, as, bs, cs, ds;
+    Look host{1, 2}, look_a{3, 4, 6, 2}, look_b{0, 0, 1, 1}, look_c{5, 1, 2, 0};
+    host.outfit.car = hosts.add(ModKind::Car, "h/long", some_car("Long", 30000));
+    look_a.outfit.car = as.add(ModKind::Car, "a/car", some_car("A's"));
+    look_a.outfit.job = as.add(ModKind::Paint, "a/job", some_job("Spot"));
+    look_a.outfit.gear[0] = as.add(ModKind::Gear, "a/box", some_gear("A box"));
+    look_a.outfit.number = 88;
+    look_c.outfit.car = cs.add(ModKind::Car, "c/car", some_car("C's"));
+    cs.lies = true;
+    Net net(host, hosts);
+    net.road.lag = 0.05;
+    net.road.jitter = 0.03;
+    net.road.loss = 0.1;
+    GuestSession& a = net.join("A", look_a, as);
+    GuestSession& b = net.join("B", look_b, bs);
+    GuestSession& c = net.join("C", look_c, cs);
+    net.run(12.0);
+    const auto wears = [&](const GuestSession& who) { return net.host.player(who.id())->look; };
+    check(a.in() && b.in() && c.in() && wears(a) == look_a && a.players() == net.host.players() && b.players() == net.host.players(), "everybody sees what A came in");
+    bool everywhere = true;
+    for (const ModRef& each : look_a.outfit.mods()) {
+        everywhere &= hosts.has(each) && bs.has(each) && cs.has(each);
+    }
+    check(everywhere, "the recipes are everywhere");
+    for (const Drawer* each : {&as, &bs, &cs}) {
+        check(each->has({ModKind::Car, host.outfit.car}), "a recipe of 30 KB as well");
+    }
+    check(wears(c).outfit.car == 0 && wears(c).style == 5 && !bs.has({ModKind::Car, look_c.outfit.car}), "what isn't what was asked for is left out");
+    check(as.given == 3 && cs.given == 1 && as.offered == 1 && bs.offered == 4 && hosts.offered == 3 && hosts.given == 3 * 1 + 3 * 2, "nothing goes twice: " + std::to_string(as.given) + " " + std::to_string(cs.given) + " " + std::to_string(as.offered) + " " + std::to_string(bs.offered) + " " + std::to_string(hosts.offered) + " " + std::to_string(hosts.given));
+
+    // Somebody changes, and the round begins before the news is everywhere.
+    look_b.outfit.car = bs.add(ModKind::Car, "b/late", some_car("Late", 20000));
+    b.set_look(look_b);
+    for (int i = 0; i < 1200 && !hosts.has({ModKind::Car, look_b.outfit.car}); ++i) {
+        net.step();
+    }
+    net.step();
+    check(wears(b) == look_b && !as.has({ModKind::Car, look_b.outfit.car}), "the host has it first");
+    const RoundConfig round = net.host.start(round_for(net.host, 1, true));
+    check(round.cars[2].outfit == look_b.outfit, "the round has it");
+    std::optional<RoundConfig> got_a, got_b;
+    double a_at = 0.0, b_at = 0.0;
+    for (int i = 0; i < 1200 && (!got_a || !got_b); ++i) {
+        net.step();
+        if (!got_a && (got_a = a.take_start())) {
+            a_at = net.now;
+            check(as.has({ModKind::Car, look_b.outfit.car}), "a round with something missing");
+        }
+        if (!got_b && (got_b = b.take_start())) {
+            b_at = net.now;
+        }
+    }
+    check(got_a && got_b && *got_a == round && *got_b == round && b_at < a_at, "nobody starts without everybody's car");
+    check(net.host.loading().size() == 3, "until then the host waits");
+    // Late to it, with everything still to come.
+    GuestSession& d = net.join("D", {}, ds);
+    net.run(15.0);
+    check(d.in() && ds.has({ModKind::Car, look_b.outfit.car}) && ds.has({ModKind::Car, host.outfit.car}) && ds.has({ModKind::Gear, look_a.outfit.gear[0]}), "whoever comes late gets them all");
+    // One nobody can read, though it's what it says it is.
+    net.host.back_to_lobby();
+    look_a.outfit.car = as.add(ModKind::Car, "a/bad", "{\"name\": \"Bad\", \"wings\": 2}");
+    a.set_look(look_a);
+    net.run(3.0);
+    check(wears(a).outfit.car == 0 && wears(a).outfit.job == look_a.outfit.job && b.players() == net.host.players(), "one that's no good is left out");
+    net.host.start(round_for(net.host, 0, true));
+    net.run(1.0);
+    check(a.take_start() && d.take_start(), "and holds nobody up");
+    // A round that's over before it could begin.
+    net.host.back_to_lobby();
+    look_b.outfit.car = bs.add(ModKind::Car, "b/later", some_car("Later", 30000));
+    b.set_look(look_b);
+    for (int i = 0; i < 1200 && !hosts.has({ModKind::Car, look_b.outfit.car}); ++i) {
+        net.step();
+    }
+    net.step();
+    net.host.start(round_for(net.host, 0, true));
+    net.host.back_to_lobby();
+    net.run(5.0);
+    check(!a.take_start() && a.take_end() && as.has({ModKind::Car, look_b.outfit.car}), "over before it began");
+    check(a.in() && b.in() && c.in() && d.in(), "all still there");
+
+    // Post that nobody asked for, in pieces that don't belong together, or too much of it.
+    Drawer mine, theirs;
+    Link link(3, 0.0);
+    Courier post;
+    Bytes whole;
+    const auto recipe = [](ModKind kind, ModKey key, const std::string& id, const std::string& text) {
+        Writer w;
+        w.u8(202);
+        w.u8(static_cast<std::uint8_t>(kind));
+        w.u64(key);
+        w.text(id);
+        w.raw(Bytes(text.begin(), text.end()));
+        return w.bytes();
+    };
+    const std::string text = some_car("Uninvited"), other = some_car("Another");
+    const ModRef one{ModKind::Car, theirs.add(ModKind::Car, "u/one", text)}, two{ModKind::Car, theirs.add(ModKind::Car, "u/two", other)};
+    check(!post.take(link, mine, recipe(one.kind, one.key, "u/one", text), 0.0, whole) && !mine.has(one) && mine.offered == 0, "nobody asked");
+    post.want(link, mine, {one, two}, 0.0);
+    check(link.waiting() == 1 && !post.settled(mine, {one}) && post.settled(mine, {}), "asked");
+    post.want(link, mine, {one, two}, 1.0);
+    check(link.waiting() == 1, "one at a time");
+    post.take(link, mine, recipe(two.kind, two.key, "u/two", other), 1.0, whole);
+    check(!mine.has(two), "the wrong one");
+    post.take(link, mine, recipe(one.kind, one.key, "u/one", text), 1.0, whole);
+    check(mine.has(one) && post.settled(mine, {one}) && !post.settled(mine, {one, two}), "the right one");
+    post.want(link, mine, {one, two}, 2.0);
+    post.want(link, mine, {one, two}, 21.0);
+    check(link.waiting() == 2 && !post.settled(mine, {two}), "there's time");
+    post.want(link, mine, {one, two}, 23.0);
+    check(link.waiting() == 2 && post.settled(mine, {one, two}), "but not for ever");
+    Bytes piece(1000, 7);
+    piece[0] = 200;
+    piece[1] = 1;
+    for (int i = 0; i < 5000; ++i) {
+        check(!post.take(link, mine, piece, 23.0, whole), "a piece isn't a whole");
+    }
+    piece[1] = 0;
+    check(!post.take(link, mine, piece, 23.0, whole), "far too much");
+    check(post.take(link, mine, piece, 23.0, whole) && whole.size() == 998, "and well again");
+    for (int i = 0; i < 300; ++i) {
+        const ModRef none{ModKind::Paint, static_cast<ModKey>(1000 + i)};
+        post.want(link, mine, {none}, 24.0);
+        post.take(link, mine, recipe(none.kind, none.key, "", ""), 24.0, whole);
+        check(post.settled(mine, {none}), "one that nobody has");
+    }
+    check(link.waiting() < 300, "it stops asking");
+    for (int i = 0; i < 60000; ++i) {
+        Bytes data = recipe(two.kind, two.key, "u/two", other);
+        data[0] = static_cast<std::uint8_t>(200 + roll() % 4);
+        for (int k = 0; k < 3; ++k) {
+            data[1 + roll() % (data.size() - 1)] = static_cast<std::uint8_t>(roll());
+        }
+        data.resize(roll() % (data.size() + 1));
+        post.take(link, mine, data, 24.0, whole);
+    }
+    check(!mine.has(two) && link.waiting() <= 300, "garbage: " + std::to_string(link.waiting()));
 }
 
 void test_garbage() {
@@ -984,6 +1229,7 @@ int main() {
     test_words();
     test_link();
     test_session();
+    test_mods();
     test_garbage();
     test_packing();
     test_clock();

@@ -312,16 +312,9 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 	// Some of the bots have been to the body shop, and some bring a mod's car.
 	// With dice of their own: the rest of them stay as they were.
 	FRandomStream Fancy(int32(Field->Seed) ^ 0x5eed);
-	const TArray<DHMods::FThing> Jobs = DHMods::PaintJobs();
-	const TArray<DHMods::FThing> ModCars = Given || bCareer ? TArray<DHMods::FThing>() : DHMods::Cars();
-	constexpr float HaveJobs = 0.35f, BringMods = 0.25f, HaveGear = 0.14f;  // of each mount
+	const DHMods::FWardrobe Wardrobe(!bCareer);
 	int32 FirstGear = INDEX_NONE;
 	FParse::Value(FCommandLine::Get(), TEXT("-gears="), FirstGear);  // for pictures of them all
-	TArray<TArray<DHMods::FThing>> Gear;
-	for (int32 i = 0; i < dh::port::kMounts; ++i)
-	{
-		Gear.Add(DHMods::Gear(static_cast<dh::port::Mount>(i)));
-	}
 	// Behind the menu it's all bots.
 	std::vector<int> Taken;
 	if (Given)
@@ -351,29 +344,31 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 		ADHCar* New = GetWorld()->SpawnActorDeferred<ADHCar>(ADHCar::StaticClass(), Places[i], nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		const bool bBot = i != Me || Session->bInMenu;
 		New->bArcade = bArcade;
-		if (!bBot)
+		if (Given)
 		{
-			New->Bolted = Given ? dh::port::kNoGear : Chosen.Bolted();
+			New->Bolted = dh::port::gear_in((*Given)[i].outfit);
 		}
-		else if (!Given && !bCareer)
+		else if (!bBot)
 		{
-			for (int32 k = 0; k < dh::port::kMounts; ++k)
+			New->Bolted = Chosen.Bolted();
+		}
+		else if (!bCareer)
+		{
+			New->Bolted = Wardrobe.AnyGear(Fancy);
+			for (int32 k = 0; TestLaps > 0 && FirstGear >= 0 && k < dh::port::kMounts; ++k)
 			{
-				const bool bHas = Fancy.FRand() < HaveGear;
-				const int32 Its = Fancy.RandRange(0, Gear[k].Num() - 1);
-				New->Bolted[k] = TestLaps > 0 && FirstGear >= 0 ? Gear[k][(FirstGear + i - 1) % Gear[k].Num()].Number : bHas ? Gear[k][Its].Number : INDEX_NONE;
+				New->Bolted[k] = Wardrobe.Bolts[k][(FirstGear + i - 1) % Wardrobe.Bolts[k].Num()].Number;
 			}
 		}
 		if (Given)
 		{
 			const bool bElsewhere = !Field->bGuest && (*Given)[i].player > 0;
-			New->Setup(Track, (*Given)[i].style, !bBot ? Driving : bElsewhere ? EDHDriver::Remote : EDHDriver::Racer);
+			New->Setup(Track, dh::port::style_in((*Given)[i].outfit, (*Given)[i].style), !bBot ? Driving : bElsewhere ? EDHDriver::Remote : EDHDriver::Racer);
 		}
 		else
 		{
 			const int32 Any = Dice.RandRange(0, int32(dh::port::BodyStyle::Count) - 1);
-			const bool bMod = Fancy.FRand() < BringMods && !ModCars.IsEmpty();
-			const int32 Bring = bMod ? ModCars[Fancy.RandRange(0, ModCars.Num() - 1)].Number : Any;
+			const int32 Bring = Wardrobe.AnyCar(Fancy, Any);
 			New->Setup(Track, !bBot ? Style : bCareer ? int32(Rivals[i - 1].style) : Bring, bBot ? EDHDriver::Racer : Driving);
 		}
 		Places[i].AddToTranslation(Places[i].GetUnitAxis(EAxis::Z) * New->Taller() * 100.0);
@@ -394,23 +389,23 @@ void ADHGameMode::SpawnCars(const ADHTrack* Track, int32 Style, int32 Bots, EDHD
 		}
 		New->SetHunter(Dice.FRandRange(After[Rough][0], After[Rough][1]), Dice.FRand() < 0.5f ? 1.0 : -1.0, Dice.FRandRange(-5.0f, 3.0f));
 		New->Title = bBot ? FString::Printf(TEXT("%s %d"), *New->Title, i) : FString(TEXT("You"));
-		if (!bBot)
+		if (Given)
+		{
+			New->Decorate(dh::port::job_in((*Given)[i].outfit), (*Given)[i].outfit.number);
+		}
+		else if (!bBot)
 		{
 			New->Paint(FDHChoices::Paints()[Chosen.Paint].Color);
-			New->Decorate(Given ? INDEX_NONE : Chosen.Job(), Chosen.Number);
+			New->Decorate(Chosen.Job(), Chosen.Number);
 		}
 		else if (int32 First = 0; TestLaps > 0 && FParse::Value(FCommandLine::Get(), TEXT("-jobs="), First))
 		{
-			New->Decorate(Jobs[(First + i - 1) % Jobs.Num()].Number, i);  // for pictures of them all
-		}
-		else if (!Given && Fancy.FRand() < HaveJobs)
-		{
-			const int32 Its = Fancy.RandRange(0, Jobs.Num() - 1);
-			New->Decorate(Jobs[Its].Number, Fancy.RandRange(1, FDHChoices::MostNumber));
+			New->Decorate(Wardrobe.Jobs[(First + i - 1) % Wardrobe.Jobs.Num()].Number, i);  // for pictures of them all
 		}
 		else
 		{
-			New->Decorate(INDEX_NONE, Fancy.RandRange(1, FDHChoices::MostNumber));  // it may have a board for it
+			const int32 Job = Wardrobe.AnyJob(Fancy);
+			New->Decorate(Job, Fancy.RandRange(1, FDHChoices::MostNumber));  // it may have a board for it
 		}
 		if (bBot)
 		{

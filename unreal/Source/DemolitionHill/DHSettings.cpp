@@ -58,6 +58,12 @@ dh::port::GearSet FDHChoices::Bolted() const
 	return Out;
 }
 
+dh::port::Look FDHChoices::Seen() const
+{
+	const int32 Its = Style();
+	return {int32(dh::port::built_on(static_cast<dh::port::BodyStyle>(Its))), Paint, Person, Tyres, dh::port::outfit_of(Its, Job(), Bolted(), Number)};
+}
+
 void FDHChoices::Clamp()
 {
 	Gear.SetNum(dh::port::kMounts);
@@ -410,7 +416,7 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	FString Track;
 	bInMenu &= !FParse::Value(Line, TEXT("-drawn="), Track);
 	Net = MakeShared<FDHNet>();
-	const dh::port::Look Look{Choices.Car, Choices.Paint, Choices.Person, Choices.Tyres};
+	const dh::port::Look Look = Choices.Seen();
 	FString Where;
 	if (FParse::Param(Line, TEXT("host")))
 	{

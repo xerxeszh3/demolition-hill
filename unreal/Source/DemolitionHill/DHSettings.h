@@ -9,6 +9,7 @@
 
 #include "dh/port/career.hpp"
 #include "dh/port/own_track.hpp"
+#include "dh/port/session.hpp"
 
 #include "DHSettings.generated.h"
 
@@ -81,7 +82,9 @@ struct FDHChoices
 	int32 Style() const;
 	int32 Job() const;
 	dh::port::GearSet Bolted() const;
-	static constexpr int32 MostNumber = 99;
+	static constexpr int32 MostNumber = dh::port::kMostRacingNumber;
+	/** All of that as others get it. */
+	dh::port::Look Seen() const;
 
 	bool Hill() const { return Game == int32(EDHGame::Hill); }
 	static constexpr int32 Circuits = 4;

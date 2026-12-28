@@ -14,6 +14,7 @@
 #include "dh/port/mods.hpp"
 #include "DHCar.h"
 #include "DHMenu.h"
+#include "DHMods.h"
 #include "DHNet.h"
 #include "DHSettings.h"
 #include "DHTrailer.h"
@@ -43,7 +44,7 @@ bool ADHGameMode::IsGuest() const
 
 dh::port::Look ADHGameMode::MyLook() const
 {
-	return {int32(dh::port::built_on(static_cast<dh::port::BodyStyle>(Session->Choices.Style()))), Session->Choices.Paint, Session->Choices.Person, Session->Choices.Tyres};
+	return Session->Choices.Seen();
 }
 
 dh::port::Plan ADHGameMode::MyPlan() const
@@ -64,7 +65,7 @@ void ADHGameMode::StartTogether()
 	for (const dh::port::Player& Each : Host->players())
 	{
 		const int32 Paint = FMath::Clamp(Each.look.paint, 0, FDHChoices::Paints().Num() - 1);
-		Round.cars.push_back({Each.id, Each.name, Each.look.style, Coat(FDHChoices::Paints()[Paint].Color), Each.look.person, Each.look.tyres});
+		Round.cars.push_back({Each.id, Each.name, Each.look.style, Coat(FDHChoices::Paints()[Paint].Color), Each.look.person, Each.look.tyres, Each.look.outfit});
 		Taken.push_back(Each.look.person);
 	}
 	const int32 People = int32(Round.cars.size());
@@ -72,12 +73,24 @@ void ADHGameMode::StartTogether()
 	const dh::vehicle::Paving Paving = static_cast<dh::vehicle::Paving>(Round.plan.paving);
 	const std::vector<dh::port::Tyres> Fitted = dh::port::crowd_tyres(dh::port::kMostCars, dh::port::kRightTyres, Paving, dh::port::rains(static_cast<dh::port::Weather>(Round.plan.weather), Paving), Round.seed);
 	const std::vector<int> Crowd = dh::port::crowd(FMath::Max(dh::port::kMostCars - People, 0), Taken, Round.plan.hill ? dh::port::truck_driver(Taken) : INDEX_NONE, Round.seed);
+	FRandomStream Fancy(int32(Round.seed) ^ 0x5eed);
+	const DHMods::FWardrobe Wardrobe(true);
 	for (int32 i = People; i < FMath::Min(People + Round.plan.bots, dh::port::kMostCars); ++i)
 	{
 		const int32 Style = FMath::RandRange(0, int32(dh::port::BodyStyle::Count) - 1);
 		const FLinearColor Color = FLinearColor(float(FMath::Fmod(FirstHue + i * 137.5, 360.0)), FMath::FRandRange(0.5f, 0.9f), FMath::FRandRange(0.08f, 0.45f)).HSVToLinearRGB();
-		const char* Name = dh::port::car_setup(static_cast<dh::port::BodyStyle>(Style)).name;
-		Round.cars.push_back({-1, std::string(Name) + " " + std::to_string(i), Style, Coat(Color), Crowd[i - People], int(Fitted[i])});
+		const dh::port::GearSet Gear = Wardrobe.AnyGear(Fancy);
+		const int32 Its = Wardrobe.AnyCar(Fancy, Style);
+		const int32 Job = Wardrobe.AnyJob(Fancy);
+		const int32 Number = Fancy.RandRange(1, FDHChoices::MostNumber);
+		// The number after it has to fit too.
+		FString Stem = UTF8_TO_TCHAR(dh::port::car_setup(static_cast<dh::port::BodyStyle>(Its)).name);
+		const auto Name = [&Stem, i] { return std::string(TCHAR_TO_UTF8(*FString::Printf(TEXT("%s %d"), *Stem, i))); };
+		while (!Stem.IsEmpty() && dh::port::clean_name(Name()) != Name())
+		{
+			Stem.LeftChopInline(1);
+		}
+		Round.cars.push_back({-1, Name(), int(dh::port::built_on(static_cast<dh::port::BodyStyle>(Its))), Coat(Color), Crowd[i - People], int(Fitted[i]), dh::port::outfit_of(Its, Job, Gear, Number)});
 	}
 	Net().Round = Host->start(Round);
 	Session->bInMenu = false;
@@ -131,7 +144,9 @@ void ADHGameMode::SetUpOnline()
 		Centers.clear();
 		for (const dh::port::RoundCar& Each : Round.cars)
 		{
-			Centers.push_back(dh::port::car_setup(static_cast<dh::port::BodyStyle>(Each.style)).center_of_mass);
+			dh::port::CarSetup Its = dh::port::car_setup(static_cast<dh::port::BodyStyle>(dh::port::style_in(Each.outfit, Each.style)));
+			dh::port::bolt_on(Its, dh::port::gear_in(Each.outfit));
+			Centers.push_back(Its.center_of_mass);
 		}
 		if (Round.plan.hill)
 		{

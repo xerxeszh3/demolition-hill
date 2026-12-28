@@ -569,7 +569,7 @@ FDHMenuPage ADHGameMode::LobbyPage()
 	Page.Text.Add(FString::Printf(TEXT("#Here (%d)"), int32(All.size())));
 	for (const dh::port::Player& Each : All)
 	{
-		const dh::port::CarSetup Its = dh::port::car_setup(static_cast<dh::port::BodyStyle>(Each.look.style));
+		const dh::port::CarSetup Its = dh::port::car_setup(static_cast<dh::port::BodyStyle>(dh::port::style_in(Each.look.outfit, Each.look.style)));
 		Page.Text.Add(FString::Printf(TEXT("%s%s  -  %s, %d %s"), UTF8_TO_TCHAR(Each.name.c_str()), Each.id == 0 ? TEXT(" (host)") : TEXT(""), UTF8_TO_TCHAR(Its.name), Each.points, Each.points == 1 ? TEXT("point") : TEXT("points")));
 	}
 	if (Host)
@@ -614,6 +614,7 @@ FDHMenuPage ADHGameMode::LobbyPage()
 	{
 		AddPlanRows(Page, [this] { return LobbyPage(); });
 	}
+	AddShopRows(Page, [this] { return LobbyPage(); });
 	Page.Rows.Add(Action(TEXT("Settings"), AboutSettings, [this, Row = Page.Rows.Num()] { Menu->Show(SettingsPage([this, Row] { Menu->Show(LobbyPage(), Row); })); }));
 	Page.Rows.Add(Action(TEXT("Leave"), Host ? TEXT("Ends the game for everybody.") : TEXT(""), Page.Back));
 	// Not by accident, with others about.

@@ -565,6 +565,40 @@ TArray<DHMods::FThing> DHMods::Gear(dh::port::Mount Mount)
 	return Out;
 }
 
+DHMods::FWardrobe::FWardrobe(bool bModCars) : Jobs(PaintJobs()), ModCars(bModCars ? Cars() : TArray<FThing>())
+{
+	for (int32 i = 0; i < dh::port::kMounts; ++i)
+	{
+		Bolts[i] = Gear(static_cast<dh::port::Mount>(i));
+	}
+}
+
+dh::port::GearSet DHMods::FWardrobe::AnyGear(FRandomStream& Dice) const
+{
+	constexpr float HaveGear = 0.14f;  // of each mount
+	dh::port::GearSet Out = dh::port::kNoGear;
+	for (int32 i = 0; i < dh::port::kMounts; ++i)
+	{
+		const bool bHas = Dice.FRand() < HaveGear;
+		const int32 Its = Dice.RandRange(0, Bolts[i].Num() - 1);
+		Out[i] = bHas ? Bolts[i][Its].Number : INDEX_NONE;
+	}
+	return Out;
+}
+
+int32 DHMods::FWardrobe::AnyCar(FRandomStream& Dice, int32 Otherwise) const
+{
+	constexpr float BringMods = 0.25f;
+	const bool bMod = Dice.FRand() < BringMods && !ModCars.IsEmpty();
+	return bMod ? ModCars[Dice.RandRange(0, ModCars.Num() - 1)].Number : Otherwise;
+}
+
+int32 DHMods::FWardrobe::AnyJob(FRandomStream& Dice) const
+{
+	constexpr float HaveJobs = 0.35f;
+	return Dice.FRand() < HaveJobs ? Jobs[Dice.RandRange(0, Jobs.Num() - 1)].Number : INDEX_NONE;
+}
+
 int32 DHMods::Find(ModKind Kind, const FString& Id)
 {
 	if (Id.IsEmpty())

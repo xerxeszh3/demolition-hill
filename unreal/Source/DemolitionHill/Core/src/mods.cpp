@@ -808,6 +808,10 @@ public:
         const std::shared_lock hold(lock_);
         return number >= 0 && number < static_cast<int>(keys_.size()) ? keys_[static_cast<std::size_t>(number)] : 0;
     }
+    int count() const {
+        const std::shared_lock hold(lock_);
+        return static_cast<int>(all_.size());
+    }
 
 private:
     ModKind kind_;
@@ -937,6 +941,13 @@ bool recipe_of(ModKind kind, int number, std::string& id, std::string& text) {
 
 int admit(ModKind kind, const std::string& id, const std::string& text, Troubles& troubles) {
     return kind == ModKind::Car ? admit_car(id, text, troubles) : kind == ModKind::Gear ? admit_gear(id, text, troubles) : admit_paint(id, text, troubles);
+}
+
+ModKey key_for(ModKind kind, const std::string& id, const std::string& text) { return sum_of(kind, id, text); }
+
+bool room_for_theirs(ModKind kind) {
+    const int count = kind == ModKind::Car ? cars().count() : kind == ModKind::Gear ? gears().count() : jobs().count();
+    return count < kMostRecipes * 3 / 4;
 }
 
 std::string tidy_id(const std::string& raw) {

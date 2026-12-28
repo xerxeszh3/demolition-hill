@@ -182,6 +182,16 @@ namespace
 		TEXT("until menu 1"), TEXT("until page LOBBY"), TEXT("is in 1"), TEXT("wait 1"), TEXT("is playing 0"), TEXT("shot 6-back"),
 		TEXT("until online 0"), TEXT("wait 0.5"), TEXT("is page TOGETHER"), TEXT("shot 7-host-left"),
 	};
+	// A guest with mods, and a host without.
+	const TCHAR* const HostModsScript[] = {
+		TEXT("wait 7"), TEXT("to Play together"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("to Host a game"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("until people 2"), TEXT("until theircar Tiny"), TEXT("wait 1"), TEXT("shot 1-lobby"), TEXT("to Body shop"), TEXT("key Enter"), TEXT("is page BODY SHOP"), TEXT("to Paint job"), TEXT("key Right"), TEXT("to Roof"), TEXT("key Right"), TEXT("is bolted 1"), TEXT("until theircar Monster"), TEXT("key Escape"), TEXT("is page LOBBY"), TEXT("wait 0.5"), TEXT("shot 2-monster"), TEXT("to Others"), TEXT("key Left"), TEXT("is bots 6"), TEXT("to Start"), TEXT("key Enter"),
+		TEXT("wait 1"), TEXT("until menu 0"), TEXT("until held 0"), TEXT("is cars 8"), TEXT("is theircar Monster"), TEXT("is theirjob Ninety-nine"), TEXT("is theirgear 1"), TEXT("is theirnumber 6"), TEXT("is wears 0"), TEXT("is bolted 1"), TEXT("wait 6"), TEXT("shot 3-playing"), TEXT("until people 1"), TEXT("wait 2"),
+	};
+	const TCHAR* const GuestModsScript[] = {
+		TEXT("wait 7"), TEXT("to Mods"), TEXT("key Enter"), TEXT("to Add an example"), TEXT("key Enter"), TEXT("is mods 1"), TEXT("oddmods"), TEXT("to Look again"), TEXT("key Enter"), TEXT("is mods 4"), TEXT("is modcars 6"), TEXT("key Escape"), TEXT("is page DEMO HILL"), TEXT("to Car"), TEXT("key Left"), TEXT("is modcar odd/tiny"), TEXT("to Body shop"), TEXT("key Enter"), TEXT("to Paint job"), TEXT("key Left"), TEXT("is worn example-mod/ninety-nine"), TEXT("to Number"), TEXT("key Left"), TEXT("is number 6"), TEXT("to Roof"), TEXT("key Left"), TEXT("is gear0 example-mod/last-cone"), TEXT("key Escape"),
+		TEXT("to Play together"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("until found 1"), TEXT("wait 0.3"), TEXT("key Up"), TEXT("key Up"), TEXT("key Enter"), TEXT("is page LOBBY"), TEXT("until in 1"), TEXT("until theirjob Twin stripes"), TEXT("wait 0.5"), TEXT("shot 1-lobby"), TEXT("to Car"), TEXT("key Left"), TEXT("is modcar odd/plain"), TEXT("key Left"), TEXT("is modcar odd/monster"),
+		TEXT("until menu 0"), TEXT("wait 1"), TEXT("until held 0"), TEXT("is cars 8"), TEXT("is odd 1"), TEXT("is wears 10"), TEXT("is bolted 1"), TEXT("is theirjob Twin stripes"), TEXT("is theirgear 1"), TEXT("is theirnumber 7"), TEXT("wait 6"), TEXT("shot 2-playing"), TEXT("key Escape"), TEXT("wait 0.3"), TEXT("to Leave"), TEXT("key Enter"), TEXT("wait 1"), TEXT("until menu 1"), TEXT("until page DEMO HILL"), TEXT("wait 2"), TEXT("is online 0"),
+	};
 	// Codes: no such thing, nobody there, given up, and one of our own. Needs the internet, and -code=.
 	const TCHAR* const CodeScript[] = {
 		TEXT("wait 7"), TEXT("key Down"), TEXT("key Down"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("key Down"), TEXT("key Down"), TEXT("is row 2"), TEXT("type bcdfg-2345"), TEXT("is address BCDFG-2345"), TEXT("key Enter"), TEXT("is page TOGETHER"), TEXT("is online 0"), TEXT("wait 0.3"), TEXT("shot 1-no-code"),
@@ -255,7 +265,7 @@ namespace
 	{
 		FString Which;
 		FParse::Value(FCommandLine::Get(), TEXT("-menutest="), Which);
-		return Which == TEXT("host") ? TArrayView<const TCHAR* const>(HostScript) : Which == TEXT("guest") ? TArrayView<const TCHAR* const>(GuestScript) : Which == TEXT("mods") ? TArrayView<const TCHAR* const>(ModsScript) : Which == TEXT("deck") ? TArrayView<const TCHAR* const>(DeckScript) : Which == TEXT("code") ? TArrayView<const TCHAR* const>(CodeScript) : Which == TEXT("career") ? TArrayView<const TCHAR* const>(CareerScript) : Which == TEXT("editor") ? TArrayView<const TCHAR* const>(EditorScript) : Which == TEXT("people") ? TArrayView<const TCHAR* const>(PeopleScript) : TArrayView<const TCHAR* const>(Script);
+		return Which == TEXT("host") ? TArrayView<const TCHAR* const>(HostScript) : Which == TEXT("guest") ? TArrayView<const TCHAR* const>(GuestScript) : Which == TEXT("hostmods") ? TArrayView<const TCHAR* const>(HostModsScript) : Which == TEXT("guestmods") ? TArrayView<const TCHAR* const>(GuestModsScript) : Which == TEXT("mods") ? TArrayView<const TCHAR* const>(ModsScript) : Which == TEXT("deck") ? TArrayView<const TCHAR* const>(DeckScript) : Which == TEXT("code") ? TArrayView<const TCHAR* const>(CodeScript) : Which == TEXT("career") ? TArrayView<const TCHAR* const>(CareerScript) : Which == TEXT("editor") ? TArrayView<const TCHAR* const>(EditorScript) : Which == TEXT("people") ? TArrayView<const TCHAR* const>(PeopleScript) : TArrayView<const TCHAR* const>(Script);
 	}
 	FKey Held;
 	double Until = 0.0;
@@ -313,6 +323,39 @@ FString ADHGameMode::TestValue(const FString& Of) const
 	{
 		return Of == TEXT("modcar") ? It.ModCar : It.PaintJob;
 	}
+	if (Of.StartsWith(TEXT("their")))
+	{
+		// The first of the other players: in the lobby as it comes in, on the track as it is there.
+		dh::port::Outfit Seen;
+		int32 Style = INDEX_NONE;
+		if (Online() && FramesToLoad == 0)
+		{
+			for (int32 i = 0; i < Cars.Num() && Style < 0; ++i)
+			{
+				if (IsPlayer(i) && i != Field->Me)
+				{
+					Style = Cars[i]->Style();
+					Seen = dh::port::outfit_of(Style, Cars[i]->PaintJob(), Cars[i]->Bolted, Net().Round->cars[i].outfit.number);
+				}
+			}
+		}
+		else if (Net().Hosting() || Net().Visiting())
+		{
+			const int32 Me = Net().Hosting() ? 0 : Net().Visiting()->id();
+			for (const dh::port::Player& Each : Net().Hosting() ? Net().Hosting()->players() : Net().Visiting()->players())
+			{
+				if (Each.id != Me && Style < 0)
+				{
+					Seen = Each.look.outfit;
+					Style = dh::port::style_in(Seen, Each.look.style);
+				}
+			}
+		}
+		const dh::port::PaintJob* Job = dh::port::paint_job(dh::port::job_in(Seen));
+		return Of == TEXT("theircar") ? (Style < 0 ? FString() : FString(UTF8_TO_TCHAR(dh::port::car_setup(static_cast<dh::port::BodyStyle>(Style)).name)))
+			: Of == TEXT("theirjob") ? (Job ? FString(UTF8_TO_TCHAR(Job->name.c_str())) : FString())
+			: FString::FromInt(Of == TEXT("theirgear") ? int32(CountOn(dh::port::gear_in(Seen))) : Seen.number);
+	}
 	if (Of.StartsWith(TEXT("gear")) && Of.Len() == 5)  // without a number it's the gearbox's
 	{
 		const int32 Which = FCString::Atoi(*Of.Mid(4));
@@ -365,10 +408,10 @@ FString ADHGameMode::TestValue(const FString& Of) const
 		: Of == TEXT("playing") ? Net().Visiting() && Net().Visiting()->playing()
 		: Of == TEXT("car") ? It.Car
 		: Of == TEXT("paint") ? It.Paint
-		: Of == TEXT("odd") ? int32(Session->bInMenu ? It.Style() >= int32(dh::port::BodyStyle::Count) : Cars[0]->Style() >= int32(dh::port::BodyStyle::Count))
+		: Of == TEXT("odd") ? int32(Session->bInMenu ? It.Style() >= int32(dh::port::BodyStyle::Count) : Car->Style() >= int32(dh::port::BodyStyle::Count))
 		: Of == TEXT("job") ? It.Job()
-		: Of == TEXT("wears") ? Cars[0]->PaintJob()
-		: Of == TEXT("bolted") ? int32(CountOn(Session->bInMenu ? It.Bolted() : Cars[0]->Bolted))
+		: Of == TEXT("wears") ? Car->PaintJob()
+		: Of == TEXT("bolted") ? int32(CountOn(Session->bInMenu ? It.Bolted() : Car->Bolted))
 		: Of == TEXT("number") ? It.Number
 		: Of == TEXT("mods") ? DHMods::All().Num()
 		: Of == TEXT("modcars") ? DHMods::Cars().Num()

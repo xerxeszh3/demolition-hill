@@ -26,7 +26,8 @@ my-mod/
 Your cars come after ours at *Car*, the rest is in the *Body shop*. Bots use them as well. A `"comment"` may stand in anything and is left alone.
 The tracks are what the track editor saves, see the [README](README.md#track-editor).
 
-**By yourself only, so far:** others in *Play together* see your car as the one it's made from, without its paint job and accessories. In a career there are none of them either.
+In *Play together* the others get your car, paint job and accessories from you as they see them, and don't need the files. Pictures in a paint job aren't sent: whoever hasn't got the mod sees
+the job without them. What the host's game can't read is left off for everybody. In a career there are no mods.
 
 ## Cars
 

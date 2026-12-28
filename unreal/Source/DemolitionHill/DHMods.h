@@ -51,6 +51,19 @@ namespace DHMods
 	/** What goes by that name and may be used, or -1. */
 	int32 Find(dh::port::ModKind Kind, const FString& Id);
 
+	/** What bots pick from, some of the time. */
+	class FWardrobe
+	{
+	public:
+		explicit FWardrobe(bool bModCars);
+		dh::port::GearSet AnyGear(FRandomStream& Dice) const;
+		int32 AnyCar(FRandomStream& Dice, int32 Otherwise) const;
+		int32 AnyJob(FRandomStream& Dice) const;  // or none
+
+		TArray<FThing> Jobs, ModCars;
+		TArray<FThing> Bolts[dh::port::kMounts];
+	};
+
 	/** Has that paint job drawn for a car with that number, and hands it over: at once if it's there already. */
 	void Draw(int32 Job, int32 Number, TFunction<void(UTexture2D*)> Then);
 }

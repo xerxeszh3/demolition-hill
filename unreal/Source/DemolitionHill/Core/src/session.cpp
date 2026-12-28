@@ -56,14 +56,15 @@ void write(Writer& w, const Look& look) {
     w.u8(static_cast<std::uint8_t>(look.paint));
     w.u8(static_cast<std::uint8_t>(look.person));
     w.u8(static_cast<std::uint8_t>(look.tyres));
+    write(w, look.outfit);
 }
 bool read(Reader& in, Look& look) {
     std::uint8_t style = 0, paint = 0, person = 0, tyres = 0;
     if (!in.u8(style) || !in.u8(paint) || !in.u8(person) || !in.u8(tyres) || style >= static_cast<int>(BodyStyle::Count) || person >= kPeople || tyres >= kTyreSets) {
         return false;
     }
-    look = {style, paint, person, tyres};
-    return true;
+    look = {style, paint, person, tyres, {}};
+    return read(in, look.outfit);
 }
 
 // Four bytes each: anything that's within its limits, and nothing else.
@@ -262,6 +263,7 @@ Bytes encode_round(const RoundConfig& round) {
         for (const double each : car.color) {
             w.half(each);
         }
+        write(w, car.outfit);
     }
     return w.bytes();
 }
@@ -288,6 +290,9 @@ bool decode_round(Reader& in, RoundConfig& round, const std::vector<OwnTrack::Pr
             }
             each = std::clamp(each, 0.0, 1.0);
         }
+        if (!read(in, car.outfit)) {
+            return false;
+        }
     }
     return in.remaining() == 0;
 }
@@ -313,7 +318,7 @@ bool read_found(const Packet& packet, Found& found) {
     return true;
 }
 
-HostSession::HostSession(const std::string& name, const Look& look) {
+HostSession::HostSession(const std::string& name, const Look& look, Catalogue& here) : here_(&here) {
     players_.push_back({0, clean_name(name), look, 0});
 }
 
@@ -376,7 +381,7 @@ void HostSession::send_plan(Peer& peer, const Bytes& message, const Plan& plan) 
         }
         peer.props = props;
     }
-    peer.link.send(message);
+    Courier::send(peer.link, message);
 }
 
 void HostSession::tell_roster() {
@@ -547,7 +552,10 @@ void HostSession::receive(const Packet& packet, double now) {
             return;
         }
         for (const Bytes& each : messages) {
-            hear(*it, each);
+            Bytes whole;
+            if (it->courier.take(it->link, *here_, each, now, whole)) {
+                hear(*it, whole);
+            }
         }
         if (!loose.empty() && it->in_round && it->ready && inputs_.size() < kMostHeldInputs) {
             inputs_.push_back({it->id, std::move(loose)});
@@ -621,7 +629,20 @@ void HostSession::welcome(Address at, std::uint64_t token) {
     peer.id = next_id_;
     next_id_ = (next_id_ + 1) % 250;
     players_.push_back({peer.id, unique(peer.name, peer.id), peer.look, 0});
+    see(peer);
     tell_roster();
+}
+
+bool HostSession::see(const Peer& peer) {
+    Look look = peer.look;
+    look.outfit = here_->known(look.outfit);
+    for (Player& each : players_) {
+        if (each.id == peer.id && !(each.look == look)) {
+            each.look = look;
+            return true;
+        }
+    }
+    return false;
 }
 
 void HostSession::hear(Peer& peer, const Bytes& message) {
@@ -635,11 +656,9 @@ void HostSession::hear(Peer& peer, const Bytes& message) {
     } else if (kind == kLook) {
         Look look;
         if (read(in, look)) {
-            for (Player& each : players_) {
-                if (each.id == peer.id && !(each.look == look)) {
-                    each.look = look;
-                    tell_roster();
-                }
+            peer.look = look;
+            if (see(peer)) {
+                tell_roster();
             }
         }
     }
@@ -671,6 +690,16 @@ void HostSession::update(double now) {
             drop(i);
         }
     }
+    bool news = false;
+    for (Peer& peer : peers_) {
+        if (peer.id >= 0) {
+            peer.courier.want(peer.link, *here_, peer.look.outfit.mods(), now);
+            news = see(peer) || news;  // something of it has come
+        }
+    }
+    if (news) {
+        tell_roster();
+    }
     for (Peer& peer : peers_) {
         if (peer.id >= 0) {
             for (const Bytes& each : peer.link.pack(now)) {
@@ -694,8 +723,8 @@ void HostSession::close() {
     players_.resize(1);
 }
 
-GuestSession::GuestSession(Address host, const std::string& name, const Look& look, double now)
-    : host_(host), name_(clean_name(name)), look_(look), nonce_(any_number()), began_(now) {}
+GuestSession::GuestSession(Address host, const std::string& name, const Look& look, double now, Catalogue& here)
+    : here_(&here), host_(host), name_(clean_name(name)), look_(look), nonce_(any_number()), began_(now) {}
 
 void GuestSession::end(const std::string& why) {
     if (why_.empty()) {
@@ -729,6 +758,13 @@ void GuestSession::update(double now) {
         end("Lost the connection to the host.");
         return;
     }
+    // What's about to be on the track first, then what the others in the lobby have.
+    std::vector<ModRef> all = to_come();
+    for (const Player& each : players_) {
+        const std::vector<ModRef> its = each.look.outfit.mods();
+        all.insert(all.end(), its.begin(), its.end());
+    }
+    courier_.want(link_, *here_, all, now);
     for (const Bytes& each : link_.pack(now)) {
         out_.push_back({host_, wrap(each)});
     }
@@ -781,7 +817,10 @@ void GuestSession::receive(const Packet& packet, double now) {
         return;
     }
     for (const Bytes& each : messages) {
-        hear(each);
+        Bytes whole;
+        if (courier_.take(link_, *here_, each, now, whole)) {
+            hear(whole);
+        }
     }
     if (!loose.empty()) {
         snapshots_.push_back(std::move(loose));
@@ -861,9 +900,22 @@ void GuestSession::set_look(const Look& look) {
     }
 }
 
+std::vector<ModRef> GuestSession::to_come() const {
+    std::vector<ModRef> all;
+    if (start_) {
+        for (const RoundCar& each : start_->cars) {
+            const std::vector<ModRef> its = each.outfit.mods();
+            all.insert(all.end(), its.begin(), its.end());
+        }
+    }
+    return all;
+}
+
 std::optional<RoundConfig> GuestSession::take_start() {
     std::optional<RoundConfig> it;
-    it.swap(start_);
+    if (courier_.settled(*here_, to_come())) {
+        it.swap(start_);
+    }
     return it;
 }
 

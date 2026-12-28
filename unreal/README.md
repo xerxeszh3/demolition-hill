@@ -174,10 +174,10 @@ what's wrong with them, `DHTrackMap.cpp` is the map, `DHTracks.cpp` the files.
 *Body shop* in the menu has paint jobs, a number for them, and things to bolt on the roof, the hood, the trunk, the bumpers and the sides: ten and fourteen come with the game. They bend with the
 car, leave with the panel that they're on, and some change how it drives. *Mods* lists what players have made: cars, paint jobs, accessories and tracks, each a text file
 in `Saved/Mods`. [MODDING.md](MODDING.md) says how to make them. A third of the bots have been to the body shop, and a quarter bring a mod's car if you have any.
-Playing together there are none of these yet, and in a career there won't be.
+Playing together everybody sees what everybody else has, whether they have the mod or not, and the bots pick from the host's. In a career there are none.
 
 The idea, the files, how a paint job goes round a car and how accessories come loose follow the mods of Jim Smith's [Demolition Hill](https://github.com/benzmac16v/demolition-hill)
-(GPL-3.0-or-later). `Core/src/mods.cpp` reads the files and makes cars of them, `paint_sheet.cpp` paints, `gear.cpp` builds accessories, `DHMods.cpp` finds it all, and
+(GPL-3.0-or-later). `Core/src/outfit.cpp` passes them round, `Core/src/mods.cpp` reads the files and makes cars of them, `paint_sheet.cpp` paints, `gear.cpp` builds accessories, `DHMods.cpp` finds it all, and
 `Scripts/paint_jobs.py` and `Scripts/gear.py` have what comes with the game.
 
 ## Horn and view
@@ -247,6 +247,11 @@ The round runs on the host's PC. Guests send what they do with the wheel and ped
 a second; their own car drives at once and is put right gently (`Core/src/snapshot.cpp`). Damage, holds, laps and
 winners are the host's. Nobody's menu stops the round, whoever comes in the middle of one is in the next, and the
 first two get 2 points and 1. When the host leaves, the game is over.
+
+A mod's car, a paint job or an accessory goes round as a number worked out from its file. Whoever doesn't know the number asks for the file, once, checks
+that it's the one that belongs to it, and reads it as carefully as one of their own: they're lists of sizes and colours, and nothing in them runs. The
+host asks its guests and the guests ask the host. A round begins for you once you have all of it, or have waited 20 seconds for one that doesn't come; that one is
+then the car of ours that it's made from.
 
 `DHNet` is the socket, `DHOnline` the round, `Core/src/session.cpp` who's there, `Core/src/link.cpp` what has to
 arrive. Measured with two copies on one PC, on a line of 90 ms each way with up to 40 ms of jitter and 3 % lost: your
@@ -385,6 +390,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-netlag=MS`, `-netjitter=MS`, `-netloss=PERCENT` | A bad line, each way |
 | `-netlocal` | Nobody outside this PC can join; so it is in tests |
 | `-menutest=host`, `-menutest=guest` | Started together: find, join and leave each other through the menus |
+| `-menutest=hostmods`, `-menutest=guestmods` | The same for a guest with mods and a host without |
 | `-career=0..4` | With `-test`: one event of a made-up career: king of the hill, race, figure 8, demo derby, road course |
 | `-league=0..4` | With `-career`: in which league (the backyard without it) |
 | `-leave` | With `-career`: closes the game in the middle of the event |
@@ -422,7 +428,7 @@ or hide. `Tests/test_crash.cpp` drives them into
 walls, the rig and each other, and checks how long that takes, how hard it is and what's left. `Tests/test_climb.cpp` drives
 cars on big wheels over a sedan and a van from every side; `climb_tests talk` says how each went. `Tests/test_sound.cpp` checks what is heard when and how
 loud it comes out; `sound_tests out.wav` also writes half a minute to listen to. `Tests/test_net.cpp` has a host and
-guests play over lines with lag, jitter and loss, and feeds them garbage. `Tests/test_career.cpp` plays 40 careers of 400
+guests play over lines with lag, jitter and loss, feeds them garbage, and has them get each other's mods, from liars too. `Tests/test_career.cpp` plays 40 careers of 400
 events each and checks that nobody gets stuck or into debt, that mending wrecks to sell them never pays, that a worn car
 comes back the same, and that a broken save file does no harm. `Tests/test_pads.cpp` reads what PlayStation gamepads send, broken packets too, and checks what's sent back to shake them. `Tests/test_tyres.cpp` laps and stops on every set on every
 surface, wet and dry, and checks that the right one wins, that nobody crashes on the wrong one, and that the bots know what they're on.
@@ -448,7 +454,7 @@ rotation or torque becomes (z, -x, -y).
 ## On the list
 
 - A first run on a real Steam Deck, and tuning for it.
-- Mods while playing together.
+- The pictures in a mod's paint job while playing together.
 
 ## Licence
 

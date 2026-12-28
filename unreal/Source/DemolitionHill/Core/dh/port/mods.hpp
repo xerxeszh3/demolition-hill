@@ -94,6 +94,10 @@ int find_mod(ModKind kind, ModKey key);
 // Its id and text, to send.
 bool recipe_of(ModKind kind, int number, std::string& id, std::string& text);
 int admit(ModKind kind, const std::string& id, const std::string& text, Troubles& troubles);
+// The key a recipe has, whether it's known or not.
+ModKey key_for(ModKind kind, const std::string& id, const std::string& text);
+// Others' recipes leave some room for whatever turns up in your own folder.
+bool room_for_theirs(ModKind kind);
 
 // Lowercase letters, digits, - and _ only.
 std::string tidy_id(const std::string& raw);

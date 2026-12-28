@@ -9,6 +9,7 @@
 
 #include "dh/port/conditions.hpp"
 #include "dh/port/link.hpp"
+#include "dh/port/outfit.hpp"
 #include "dh/port/own_track.hpp"
 #include "dh/port/people.hpp"
 
@@ -19,7 +20,7 @@ namespace dh::port {
 
 // Whoever plays together needs the same one: raise it with every change to
 // the packets or to how the cars drive.
-constexpr const char* kNetVersion = "unreal-14";
+constexpr const char* kNetVersion = "unreal-15";
 constexpr std::uint16_t kNetPort = 27015;
 constexpr int kMostPlayers = 16;
 constexpr int kMostCars = 16;
@@ -45,10 +46,11 @@ struct Packet {
 };
 
 struct Look {
-    int style = 0;
+    int style = 0;  // one of ours: what a mod's car is made from
     int paint = 0;
     int person = 0;
     int tyres = 0;
+    Outfit outfit{};
     bool operator==(const Look&) const = default;
 };
 
@@ -87,6 +89,7 @@ struct RoundCar {
     std::array<double, 3> color{};
     int person = 0;
     int tyres = 0;
+    Outfit outfit{};
     bool operator==(const RoundCar&) const = default;
 };
 struct RoundConfig {
@@ -117,7 +120,7 @@ bool read_found(const Packet& packet, Found& found);
 
 class HostSession {
 public:
-    HostSession(const std::string& name, const Look& look);
+    HostSession(const std::string& name, const Look& look, Catalogue& here = Catalogue::ours());
 
     // Every frame.
     void receive(const Packet& packet, double now);
@@ -160,7 +163,8 @@ private:
         Link link;
         int id = -1;  // until it has answered
         std::string name;
-        Look look;
+        Look look;  // as it says; its Player has what of it is known here
+        Courier courier;
         double since = 0.0;
         bool in_round = false;
         bool ready = false;
@@ -173,11 +177,14 @@ private:
     void welcome(Address at, std::uint64_t token);
     void goodbye(const Peer& peer, const std::string& why);
     void hear(Peer& peer, const Bytes& message);
+    // True if there's something else of it to be seen than before.
+    bool see(const Peer& peer);
     void drop(std::size_t index);
     Bytes roster() const;
     std::string unique(const std::string& name, int id) const;
     void send(Address to, const Bytes& data) { out_.push_back({to, data}); }
 
+    Catalogue* here_;
     std::vector<Player> players_;
     std::vector<Peer> peers_;
     std::vector<Packet> out_;
@@ -190,7 +197,7 @@ private:
 
 class GuestSession {
 public:
-    GuestSession(Address host, const std::string& name, const Look& look, double now);
+    GuestSession(Address host, const std::string& name, const Look& look, double now, Catalogue& here = Catalogue::ours());
 
     // Every frame.
     void receive(const Packet& packet, double now);
@@ -210,7 +217,8 @@ public:
     bool playing() const { return playing_; }  // the others, perhaps without us
     void set_look(const Look& look);
 
-    // Once for every round that begins with us in it.
+    // Once for every round that begins with us in it, as soon as every mod in
+    // it is here.
     std::optional<RoundConfig> take_start();
     // Once when everybody goes back to the lobby.
     bool take_end();
@@ -226,7 +234,10 @@ public:
 private:
     void hear(const Bytes& message);
     void end(const std::string& why);
+    std::vector<ModRef> to_come() const;  // in the round that's about to begin
 
+    Catalogue* here_;
+    Courier courier_;
     Address host_ = 0;
     std::string name_;
     Look look_;
