@@ -192,7 +192,22 @@ void test_over(bool talk) {
                         rolled += went.up < 0.0 ? 1 : 0;
                         check(std::isfinite(went.beyond + went.moved + went.high + went.hurt), name + ": lost track of it");
                         check(went.high < 3.5 && went.fastest_up < 7.0, name + ": thrown into the air");
-                        check(went.deep_for < (style == BodyStyle::Van ? 1.5 : 0.6), name + ": a wheel stays inside the other car");
+                        if (style == BodyStyle::Van) {
+                            // Its side is too tall, so a wheel leans in it for a while. How long takes a hair's
+                            // breadth, and one go says little: this one and eight close by.
+                            double longest = went.deep_for, all = went.deep_for;
+                            for (int k = 0; k < 8; ++k) {
+                                const Went near = drive_over(track, big.setup, small, degrees * kPi / 180.0, aside + 0.04 * (k % 3 - 1), speed * (0.97 + 0.01 * k), false, name);
+                                all += near.deep_for;
+                                longest = std::max(longest, near.deep_for);
+                            }
+                            if (talk) {
+                                std::printf("    nine like that: over 0.3 for %.2f s on average, %.2f at most\n", all / 9.0, longest);
+                            }
+                            check(all / 9.0 < 1.1 && longest < 2.0, name + ": a wheel stays inside the other car");
+                        } else {
+                            check(went.deep_for < 0.6, name + ": a wheel stays inside the other car");
+                        }
                         if (style == BodyStyle::Sedan && speed < 12.0) {
                             check(went.inside < 0.95, name + ": a wheel goes through the other car");
                             check(went.high > (degrees == 90.0 || aside > 0.0 || speed < 5.0 ? 0.2 : 0.8), name + ": doesn't climb");
