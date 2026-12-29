@@ -66,18 +66,52 @@ seconds, as `Tests/test_tyres.cpp` drives them:
 
 | | All-terrains | The best | |
 |---|---|---|---|
-| Dry clay | 23.3 / 30.9 | 22.4 / 29.6 | Dirt tyres |
-| Wet clay | 24.8 / 33.1 | 23.9 / 32.0 | Mud tyres |
+| Dry clay | 23.4 / 30.9 | 22.6 / 29.7 | Dirt tyres |
+| Wet clay | 25.1 / 33.7 | 24.2 / 32.5 | Mud tyres |
 | Dry asphalt | 21.4 / 27.4 | 19.9 / 25.6 | Slicks |
 | Wet asphalt | 24.3 / 31.7 | 22.1 / 29.2 | Rain tyres |
-| Snow | 30.9 / 40.2 | 28.4 / 37.0 | Snow tyres |
+| Snow | 31.0 / 40.5 | 28.5 / 37.2 | Snow tyres |
 
-The wrong ones cost more than the right ones win: slicks take 31.9 / 42.4 on wet asphalt and 40.0 / 52.8 on snow. The
+The wrong ones cost more than the right ones win: slicks take 31.9 / 42.4 on wet asphalt and 40.1 / 53.0 on snow. The
 deeper the water and the faster you go, the more it floats a tyre without channels. All-terrains are what the rest of the game was
 tuned on, so nothing has changed for them. Tyres don't wear, and all stand alike on the trailer's deck. Half of the bots
 fit the best set for the track and weather; in a career it's the more of them the higher the league. The rules are
 `Core/src/tyres.cpp`; the figures and the treads follow Jim Smith's
 [Demolition Hill](https://github.com/benzmac16v/demolition-hill) (GPL-3.0-or-later).
+
+## Ruts
+
+On clay and snow the ground gives way. Every tyre, everybody's, presses it in by the load it carries, more when it slides or spins, and
+heaps half of what it pushes out beside its line. A second wheel in the same line goes less far in than the first: after n of them it's
+as deep as the first one times the cube root of n, up to
+
+| | First tyre | Deepest |
+|---|---|---|
+| Packed clay, packed snow | 4 mm | 4.5 cm, 4 cm |
+| Loose clay by the wall | 15 mm | 10 cm |
+| Mud | 28 mm | 12 cm |
+| Deep snow | 45 mm | 13 cm |
+
+What's drawn is what's driven on:
+
+- Each wheel has a weight of its own between two springs, the tyre and the car's. In a groove the car leans that way; holes at speed
+  throw the wheels about and spare the body; holes that come 1.4 times a second, as fast as the springs bounce, have it wallow. A tyre
+  holds by what it presses on the ground with, so it lets go behind a bump: braking from 45 mph over holes takes 6 % further.
+- The side of a groove pushes a tyre back into it, and has to be climbed to get out. With the wheel hardly turned the car stays in;
+  turned far it gets out, but goes half as far aside as on flat ground.
+- Untouched ground holds a wheel back by what it sinks in; in a line that's been driven it rolls easily. Loose clay in a line gets
+  firmer (12 % more grip), packed snow gets icier (13 % less), and heaps are loose.
+- A locked wheel pushes a wedge of loose clay, mud or deep snow ahead of it and stops sooner than one that rolls: in
+  [NHTSA's tests](https://saemobilus.sae.org/content/1999-01-1287) cars whose anti-lock brakes keep them from it took 27 % further on loose gravel. On
+  packed clay and snow there's nothing to push.
+
+In a derby, a bot that has dug itself in straightens its wheels and rocks to and fro until it's out. Deep snow makes for slower hits, so there
+every knock costs more than on clay.
+
+A track begins with a little left from earlier rounds, and what's dug stays from round to round until the next track is loaded. Playing
+together, the host's ground counts: it sends what has changed, worst first, up to 30 pieces of 4 m a second, and once told a guest's is within 2 mm of it. The ground is
+flat for the eight's crossing, where two pieces of the lap meet. The rules are `Core/src/ruts.cpp`. How deep, how much is heaped up
+and how firm it gets are our estimates; the shape of it follows Bekker's work on wheels in soil.
 
 ## Gamepads
 
@@ -489,7 +523,7 @@ events each and checks that nobody gets stuck or into debt, that mending wrecks 
 comes back the same, and that a broken save file does no harm. `Tests/test_pads.cpp` reads what PlayStation gamepads send, broken packets too, and checks what's sent back to shake them. `Tests/test_tyres.cpp` laps and stops on every set on every
 surface, wet and dry, and checks that the right one wins, that nobody crashes on the wrong one, and that the bots know what they're on.
 `Tests/test_arcade.cpp` has bots race with crates on every circuit and surface, and checks each item, that whoever wins has to work for it, that
-nobody gets stuck, and that guests see what the host sees. `Tests/test_land.cpp` checks that no landscape reaches onto the track, stands in the fair's way or hides the sun or the moon; `land_tests FOLDER` also draws a map of each. `Tests/test_mods.cpp` reads mods, good ones, bad ones and damaged ones, drives the cars, and checks that accessories are whole and sit on the car. `Tests/test_editor.cpp` draws tracks at random
+nobody gets stuck, and that guests see what the host sees. `Tests/test_ruts.cpp` presses tyres into every kind of ground, checks what the springs make of grooves and holes, that no car digs itself in for good, that eight cars get round for seven minutes, and that guests end up with the host's ground. `Tests/test_land.cpp` checks that no landscape reaches onto the track, stands in the fair's way or hides the sun or the moon; `land_tests FOLDER` also draws a map of each. `Tests/test_mods.cpp` reads mods, good ones, bad ones and damaged ones, drives the cars, and checks that accessories are whole and sit on the car. `Tests/test_editor.cpp` draws tracks at random
 and checks that whatever the editor lets you race can be built, that the others get round it on every surface, and that undo goes all the way back.
 
 Every test in the game also checks that the road is solid where it's drawn. Unreal 5.9's editor caches the collision of large meshes made
