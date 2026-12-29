@@ -909,7 +909,7 @@ FLAKE_PLACE = FLAKE + "return (at + a * Corner.x * reach + b * Corner.y * wide -
 FLAKE_LOOK = FLAKE + """
 float2 q = float2(max(abs(Corner.x) * reach - (reach - wide), 0.0) / wide, Corner.y);
 float edge = (0.5 * box - max(max(abs(at.x), abs(at.y)), abs(at.z))) / (0.12 * box);
-Opacity = saturate(1.6 - 1.6 * length(q)) * sqrt(real / wide) * pow(wide / reach, 0.4) * Dense * saturate(edge) * saturate((away - 0.9) / 1.2);
+Opacity = saturate(1.6 - 1.6 * length(q)) * sqrt(real / wide) * pow(wide / reach, 0.4) * Dense * saturate(edge) * saturate((away - 1.0) / 3.0);
 Emit = float3(0.86, 0.92, 1.0) * Glow;
 return float3(0.86, 0.9, 0.95);
 """

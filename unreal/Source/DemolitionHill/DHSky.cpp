@@ -43,6 +43,7 @@ namespace
 		FLinearColor FogGlow = FLinearColor::Black;
 		bool bMeter = false;  // the camera adjusts itself
 		float Exposure = 0.0f;
+		float White = 0.0f;  // K, of what the camera takes for white; lower is bluer
 	};
 
 	const TCHAR* const NightSky = TEXT("/Game/Art/Textures/T_NightSky.T_NightSky");
@@ -69,6 +70,7 @@ namespace
 		}
 		// The meter reads the dark clay and would bleach the sky and paint.
 		It.bMeter = true;
+		It.SkyLight = 1.2f;
 		It.FogFalloff = 0.1f;
 		It.Color = FLinearColor(1.0f, 0.93f, 0.82f);
 		switch (Time)
@@ -77,20 +79,27 @@ namespace
 			It.From = FRotator(-5.0, 163.0, 0.0);
 			It.Lux = 30.0f;
 			It.Fog = bSnow ? 0.02f : 0.012f;
-			It.Exposure = -0.9f;
+			It.Exposure = bSnow ? -0.3f : -0.9f;
 			break;
 		case Daytime::Morning:
 			It.From = FRotator(-9.0, -38.0, 0.0);
 			It.Lux = 7.0f;
 			It.Fog = 0.05f;  // it hasn't burnt off yet
-			It.Exposure = bSnow ? 0.0f : -0.4f;
+			It.Exposure = bSnow ? 0.7f : -0.4f;
 			break;
 		default:
 			// Late afternoon: long shadows across the track.
-			It.From = FRotator(bSnow ? -16.0 : -22.0, 150.0, 0.0);
-			It.Lux = bSnow ? 6.0f : 9.0f;
-			It.Fog = bSnow ? 0.02f : 0.008f;
-			It.Exposure = bSnow ? 0.0f : -0.5f;
+			It.From = FRotator(bSnow ? -21.0 : -22.0, 150.0, 0.0);
+			It.Lux = bSnow ? 7.0f : 9.0f;
+			It.Fog = bSnow ? 0.02f : 0.011f;
+			It.Exposure = bSnow ? 0.9f : -0.5f;
+		}
+		if (bSnow && Time != Daytime::Sunset)
+		{
+			// The meter takes snow for something grey, hence the exposure. The air
+			// has turned the sun yellow enough by itself, and all this white shows it.
+			It.Color = FLinearColor(0.8f, 0.87f, 1.0f);
+			It.White = 6100.0f;
 		}
 		return It;
 	}
@@ -232,7 +241,23 @@ void ADHGameMode::LightUp(Daytime Time, Weather Now, bool bSnow)
 	Settings.VignetteIntensity = 0.25f;
 	Settings.bOverride_AutoExposureBias = true;
 	Settings.AutoExposureBias = It.Exposure;
-	if (!It.bMeter)
+	if (It.White > 0.0f)
+	{
+		Settings.bOverride_WhiteTemp = true;
+		Settings.WhiteTemp = It.White;
+	}
+	if (It.bMeter)
+	{
+		// Against a low sun much of the picture went black, and the sky white:
+		// each part gets some exposure of its own, and film gives in to the dark later.
+		Settings.bOverride_LocalExposureHighlightContrastScale = true;
+		Settings.LocalExposureHighlightContrastScale = 0.85f;
+		Settings.bOverride_LocalExposureShadowContrastScale = true;
+		Settings.LocalExposureShadowContrastScale = 0.75f;
+		Settings.bOverride_FilmToe = true;
+		Settings.FilmToe = 0.47f;
+	}
+	else
 	{
 		// The lamps never change, so neither does the camera: no pumping when a
 		// dark car fills the picture.
