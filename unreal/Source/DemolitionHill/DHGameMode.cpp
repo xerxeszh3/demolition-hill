@@ -1511,7 +1511,7 @@ void ADHGameMode::RunItemsTest()
 	{
 		if (ItemStep % Count == 3 && FParse::Param(FCommandLine::Get(), TEXT("closeup")))
 		{
-			const bool bAhead = Item >= 3 && Item <= 5 || Item == 7;
+			const bool bAhead = (Item >= 3 && Item <= 5) || Item == 7;
 			ACameraActor* Camera = GetWorld()->SpawnActor<ACameraActor>();
 			Camera->GetRootComponent()->SetMobility(EComponentMobility::Movable);
 			const FVector Eye = bAhead ? FVector(-250.0, 330.0, 210.0) : FVector(-720.0, 330.0, 200.0);
