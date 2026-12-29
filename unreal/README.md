@@ -66,8 +66,8 @@ seconds, as `Tests/test_tyres.cpp` drives them:
 
 | | All-terrains | The best | |
 |---|---|---|---|
-| Dry clay | 23.4 / 30.9 | 22.6 / 29.7 | Dirt tyres |
-| Wet clay | 25.1 / 33.7 | 24.2 / 32.5 | Mud tyres |
+| Dry clay | 23.5 / 31.0 | 22.6 / 29.8 | Dirt tyres |
+| Wet clay | 25.8 / 34.6 | 24.8 / 33.1 | Mud tyres |
 | Dry asphalt | 21.4 / 27.4 | 19.9 / 25.6 | Slicks |
 | Wet asphalt | 24.3 / 31.7 | 22.1 / 29.2 | Rain tyres |
 | Snow | 31.0 / 40.5 | 28.5 / 37.2 | Snow tyres |
@@ -101,12 +101,15 @@ What's drawn is what's driven on:
   turned far it gets out, but goes half as far aside as on flat ground.
 - Untouched ground holds a wheel back by what it sinks in; in a line that's been driven it rolls easily. Loose clay in a line gets
   firmer (12 % more grip), packed snow gets icier (13 % less), and heaps are loose.
+- Mud never packs. Worked through by wheels it has up to 15 % less grip and stays as heavy to roll through. A rut's sides are too steep
+  for it and slide in: in the wettest spots one of 9 cm is 7 cm deep three minutes later. Rain stands in it and holds a tyre back by the square of
+  its speed, as in NASA's and the FAA's formula for standing water.
 - A locked wheel pushes a wedge of loose clay, mud or deep snow ahead of it and stops sooner than one that rolls: in
   [NHTSA's tests](https://saemobilus.sae.org/content/1999-01-1287) cars whose anti-lock brakes keep them from it took 27 % further on loose gravel. On
   packed clay and snow there's nothing to push.
 
-In a derby, a bot that has dug itself in straightens its wheels and rocks to and fro until it's out. Deep snow makes for slower hits, so there
-every knock costs more than on clay.
+In a derby, a bot that has dug itself in straightens its wheels and rocks to and fro until it's out. Deep snow and mud make for slower hits, so there
+every knock costs more than on dry clay.
 
 A track begins with a little left from earlier rounds, and what's dug stays from round to round until the next track is loaded. Playing
 together, the host's ground counts: it sends what has changed, worst first, up to 30 pieces of 4 m a second, and once told a guest's is within 2 mm of it. The ground is

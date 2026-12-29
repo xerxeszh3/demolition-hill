@@ -50,6 +50,9 @@ public:
         double packs = 0.0;  // 0..1 of the way from loose to firm, where it's been driven in
         double polish = 0.0;  // likewise from packed snow to ice
         double crumbs = 0.0;  // likewise from firm to loose, on a heap
+        double wet = 0.0;     // 0..1, how much of a mud hole it is; never on snow
+        double churned = 0.0;  // 0..1, how far wheels have worked that mud through
+        double water = 0.0;   // m of rain standing in it
     };
     Under under(const TrackCoords& at) const;
     // Where a point is on the map: like coords, but the arena is mapped from above.
@@ -59,6 +62,10 @@ public:
     // way (`out`, `on`) goes across and along the map. `slide`: 0 rolling .. 1
     // sliding or spinning, which digs.
     void press(const TrackCoords& at, double out, double on, double travel, double load, double slide);
+
+    // Time goes by: wet mud doesn't stand up beside a rut, but slides into it. Once
+    // a step, whoever presses. It takes the map a few rows at a time.
+    void settle(double dt);
 
     const OvalTrack& track() const { return track_; }
     // m in one cell, + pressed in.
@@ -87,8 +94,10 @@ private:
     double wide_ = 0.0, long_ = 0.0;          // m, the map
     double cell_across_ = 1.0, cell_along_ = 1.0;  // m
     std::vector<float> depth_;                // m
-    std::vector<float> first_, most_, loose_;  // Give, and how loose the ground was to begin with
+    std::vector<float> first_, most_, loose_, wet_;  // Give, and how loose and how wet the ground was to begin with
     std::vector<std::int8_t> known_, built_;   // what the others have, and began with, in steps
+    double settled_ = 0.0;                    // rows to settle that are due
+    int settling_ = 0;                        // the next of them
     std::vector<std::uint8_t> changed_;        // by row, for take_changed
     std::vector<std::uint8_t> stale_;          // by piece, for tell
 };

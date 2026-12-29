@@ -38,6 +38,16 @@ constexpr double kPacksTo = 0.6, kPolishesTo = 0.25, kCrumblesTo = 0.6;
 // one is 0.75 sqrt(sinkage / diameter), and a tyre flattens out a bit.
 constexpr double kSinkDrag = 0.5;
 constexpr double kFirmDrag = 0.5;     // of the table's, which has the sinking in it, that's left on ground that no longer gives
+// Mud, worked through by wheels, is slicker, and doesn't get easier to roll through.
+constexpr double kChurned = 0.08;     // m deep that's all the way
+constexpr double kChurnCosts = 0.15;  // of its grip
+constexpr double kMudStands = 0.2;    // rise over run that wet mud stays at
+constexpr double kSlides = 45.0;      // s until what's steeper than that has gone down by 2/3
+constexpr double kSettleEvery = 2.0;  // s between two looks at the same row
+// Rain in a rut is pushed away: half its density times speed squared, times what the
+// tyre shows of itself to it, times this (NASA's and the FAA's for one wheel in standing water).
+constexpr double kWaterDrag = 0.75, kWaterWeighs = 1000.0;
+constexpr double kFills = 0.3;        // of a rut's depth, in rain
 constexpr double kClearFrom = 9.0, kClearTo = 14.0;  // m past the eight's crossing, where two pieces of the lap share the ground
 constexpr double kEarlier = 0.35;     // of the deepest, from the rounds before
 constexpr int kWorthTelling = 2;      // steps
@@ -101,7 +111,7 @@ Ruts::Ruts(const OvalTrack& track) : track_(track), arena_(track.arena), snowy_(
     cell_along_ = long_ / rows_;
     const std::size_t cells = static_cast<std::size_t>(columns_) * static_cast<std::size_t>(rows_);
     depth_.assign(cells, 0.0f);
-    first_ = most_ = loose_ = depth_;
+    first_ = most_ = loose_ = wet_ = depth_;
     known_.assign(cells, 0);
     changed_.assign(static_cast<std::size_t>(rows_), 1);
     stale_.assign(static_cast<std::size_t>(rows_ / kRowsAPiece), 0);
@@ -132,6 +142,7 @@ Ruts::Ruts(const OvalTrack& track) : track_(track), arena_(track.arena), snowy_(
             first_[i] = static_cast<float>(blend(&Give::first));
             most_[i] = static_cast<float>(blend(&Give::most));
             loose_[i] = static_cast<float>(looseness * (1.0 - wet));
+            wet_[i] = static_cast<float>(snowy_ ? 0.0 : open * wet);
             const double worn = arena_ ? noise(lateral / 2.2 + 300.0, along / 2.2, 1 << 20) : noise(lateral / 0.7 + 300.0 + 2.0 * noise(7.5, along / long_ * bends, bends), along / long_ * bends, bends);
             depth_[i] = static_cast<float>(most_[i] * kEarlier * smooth(0.35, 0.85, worn));
             known_[i] = static_cast<std::int8_t>(told(row, column));
@@ -171,6 +182,9 @@ Ruts::Under Ruts::under(const TrackCoords& where) const {
     out.packs = kPacksTo * loose_[i] * driven;
     out.polish = snowy_ ? kPolishesTo * (1.0 - loose_[i]) * std::clamp(deep / kPolished, 0.0, 1.0) : 0.0;
     out.crumbs = kCrumblesTo * std::clamp(-out.depth / kCrumbs, 0.0, 1.0);
+    out.wet = wet_[i];
+    out.churned = out.wet * std::clamp(deep / kChurned, 0.0, 1.0);
+    out.water = track_.raining ? kFills * deep * out.wet : 0.0;
     return out;
 }
 
@@ -232,6 +246,44 @@ void Ruts::press(const TrackCoords& where, double out, double on, double travel,
                     changed_[static_cast<std::size_t>(r)] = 1;
                     stale_[static_cast<std::size_t>(r / kRowsAPiece)] = 1;
                 }
+            }
+        }
+    }
+}
+
+void Ruts::settle(double dt) {
+    if (!any() || snowy_) {
+        return;
+    }
+    settled_ += rows_ * dt / kSettleEvery;
+    // Half the difference levels two cells; no more than half of that at once, as
+    // each has another beside it.
+    const double share = 0.5 * std::min(1.0 - std::exp(-kSettleEvery / kSlides), 0.5);
+    const auto slide = [&](std::size_t a, std::size_t b, double apart) {
+        const double wet = std::min(wet_[a], wet_[b]);
+        const double lower = static_cast<double>(depth_[b]) - depth_[a], steep = std::abs(lower) - kMudStands * apart;
+        if (wet < 0.05 || steep <= kStep) {
+            return false;
+        }
+        const float by = static_cast<float>(std::copysign(steep * share * wet, lower));
+        depth_[a] += by;
+        depth_[b] -= by;
+        return true;
+    };
+    for (; settled_ >= 1.0; settled_ -= 1.0) {
+        const int row = settling_, next = wrapped(row + 1);
+        settling_ = next;
+        for (int column = 0; column < columns_; ++column) {
+            const std::size_t here = index(row, column);
+            bool moved = column + 1 < columns_ && slide(here, here + 1, cell_across_);
+            if (slide(here, index(next, column), cell_along_)) {
+                moved = true;
+                changed_[static_cast<std::size_t>(next)] = 1;
+                stale_[static_cast<std::size_t>(next / kRowsAPiece)] = 1;
+            }
+            if (moved) {
+                changed_[static_cast<std::size_t>(row)] = 1;
+                stale_[static_cast<std::size_t>(row / kRowsAPiece)] = 1;
             }
         }
     }
@@ -393,11 +445,14 @@ WheelHit land_on(const OvalTrack& track, const TrackGround& ground, const Ruts& 
     const double firm = grip.mu;
     towards(snowy ? Surface::DeepSnow : Surface::LooseDirt, under.crumbs);
     grip.mu = std::min(grip.mu, firm);  // a heap of mud or ice is no better than what it came from
+    grip.mu *= 1.0 - kChurnCosts * under.churned;
     // Pressed harder a tyre holds better, but not by as much: what it loses going
     // light over a bump it doesn't get back.
     const vehicle::TireParams& tyre = chassis.params().tire;
     grip.mu *= feel.load * std::max(1.0 - tyre.load_sensitivity * carried / tyre.nominal_load * (feel.load - 1.0), 0.5);
-    grip.rolling_resistance = kFirmDrag * grip.rolling_resistance + kSinkDrag * usual * std::sqrt(under.sinks / (2.0 * chassis.params().wheel_radius));
+    const double speed = chassis.ground_speed();
+    const double water = 0.5 * kWaterWeighs * speed * speed * kWaterDrag * kWheelWidth * under.water / std::max(carried, kQuarter * 0.5);
+    grip.rolling_resistance = std::lerp(kFirmDrag, 1.0, under.wet) * grip.rolling_resistance + kSinkDrag * usual * std::sqrt(under.sinks / (2.0 * chassis.params().wheel_radius)) + water;
     return hit;
 }
 

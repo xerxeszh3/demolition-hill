@@ -649,6 +649,11 @@ void ADHGameMode::Tick(float DeltaSeconds)
 		}
 		return;
 	}
+	if (Earth && !Field->bGuest)
+	{
+		FScopeLock Hold(&Earth->Lock);
+		Earth->Map.settle(DeltaSeconds);
+	}
 	if (Field->bDerby && !Field->bGuest)
 	{
 		RunDerby(DeltaSeconds);

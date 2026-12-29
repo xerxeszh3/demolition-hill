@@ -352,6 +352,85 @@ void test_steering_groove_holds_a_light_hand_but_not_a_firm_one() {
     check(firm[1] > 0.6 && firm[1] < firm[0], "nobody gets out of a groove, or it costs nothing");
 }
 
+// The wettest 12 m of an oval in the rain, where all of it is mud.
+struct MudHole {
+    OvalTrack track = oval(vehicle::Paving::Clay, true);
+    double along = 0.0, lateral = 0.0, wet = -1.0;
+    MudHole() {
+        const TrackGround ground = track.ground();
+        for (double x = 10.0; x < track.lap_length() - 10.0; x += 1.0) {
+            for (double y = -4.0; y <= 4.0; y += 0.5) {
+                double least = 1.0;
+                for (double by = -6.0; by <= 6.0; by += 2.0) {
+                    least = std::min(least, ground.dampness(x + by, y));
+                }
+                if (least > wet) {
+                    wet = least;
+                    along = x;
+                    lateral = y;
+                }
+            }
+        }
+    }
+};
+void test_mud_churned_is_slicker_heavy_and_holds_water() {
+    const MudHole hole;
+    Ruts fresh(hole.track), worn(hole.track);
+    roll_along(worn, hole.lateral, hole.along - 6.0, hole.along + 6.0, 60);
+
+    const Ruts::Under before = fresh.under({hole.along, hole.lateral}), after = worn.under({hole.along, hole.lateral});
+
+    std::printf("mud, %.2f wet: %.1f cm deep, then %.1f; churned %.2f, then %.2f; %.1f cm of water in it\n", hole.wet, before.depth * 100.0, after.depth * 100.0, before.churned, after.churned, after.water * 100.0);
+    check(after.churned > before.churned && after.churned > 0.5, "wheels don't churn mud");
+    check(after.water > 0.01 && after.water < after.depth, "no rain stands in a rut in mud");
+    check(after.packs < 0.05, "mud packs firm");
+}
+void test_mud_water_holds_back_the_more_the_faster() {
+    const MudHole hole;
+    Ruts ruts(hole.track);
+    roll_along(ruts, hole.lateral, hole.along - 6.0, hole.along + 6.0, 60);
+    double rolling[2];
+    for (const bool fast : {false, true}) {
+        const vehicle::VehicleParams& sizes = car_setup(BodyStyle::Sedan).params;
+        TestCar car = parked(hole.track, &ruts, hole.along - sizes.wheelbase * 0.5, hole.lateral + sizes.track_width * 0.5);
+        car.body.linear_velocity = car.body.pose.back * (fast ? -20.0 : -2.0);
+        car.find_ground();
+        car.wheels(kStep);
+        car.find_ground();
+        rolling[fast] = car.hits[vehicle::kFrontLeft].ground.grip.rolling_resistance;
+    }
+    std::printf("rolling in a wet rut: %.3f at walking pace, %.3f at 45 mph\n", rolling[0], rolling[1]);
+    check(rolling[1] > rolling[0] + 0.02 && rolling[1] < 0.5, text("water in a rut: %.3f slow, %.3f fast", rolling[0], rolling[1]));
+}
+void test_settle_mud_slides_back_and_clay_stands() {
+    const MudHole hole;
+    Ruts mud(hole.track);
+    Ruts clay(oval(vehicle::Paving::Clay));
+    roll_along(mud, hole.lateral, hole.along - 6.0, hole.along + 6.0, 100);
+    roll_along(clay, -2.2, 60.0, 72.0, 100);
+    const auto total = [](const Ruts& ruts) {
+        double all = 0.0;
+        for (int row = 0; row < ruts.rows(); ++row) {
+            for (int column = 0; column < ruts.columns(); ++column) {
+                all += ruts.depth(row, column);
+            }
+        }
+        return all;
+    };
+    const double deep = mud.under({hole.along, hole.lateral}).depth, soil = total(mud), firm = clay.under({66.0, -2.2}).depth;
+
+    for (int i = 0; i < 120 * 180; ++i) {
+        mud.settle(kStep);
+        clay.settle(kStep);
+    }
+
+    const double left = mud.under({hole.along, hole.lateral}).depth, still = clay.under({66.0, -2.2}).depth;
+    std::printf("3 minutes later: a rut in mud %.1f cm deep, was %.1f; in clay %.1f, was %.1f\n", left * 100.0, deep * 100.0, still * 100.0, firm * 100.0);
+    check(left < deep * 0.92 && left > deep * 0.3, "mud stands like clay, or runs like water");
+    check(std::abs(still - firm) < 0.003, "clay runs");
+    check(std::abs(total(mud) - soil) < 0.01 * std::abs(soil), "mud comes from nowhere, or goes there");
+}
+
 // Untouched deep snow holds a car back; where others have been it rolls on.
 void test_rolling_fresh_snow_holds_back_more_than_a_driven_line() {
     double lost[2];
@@ -594,6 +673,9 @@ int main() {
     test_grip_driven_line_changes_with_the_ground();
     test_grip_braking_over_holes_takes_longer();
     test_steering_groove_holds_a_light_hand_but_not_a_firm_one();
+    test_mud_churned_is_slicker_heavy_and_holds_water();
+    test_mud_water_holds_back_the_more_the_faster();
+    test_settle_mud_slides_back_and_clay_stands();
     test_rolling_fresh_snow_holds_back_more_than_a_driven_line();
     test_wheelspin_digs_but_never_traps();
     test_tell_every_guest_ends_up_with_the_same_ground();

@@ -35,7 +35,10 @@ public:
     void start(int cars);
     // How much more a knock costs: nobody gets up much speed on snow or in the
     // rain, less so in ruts, and a round would never end, or by the clock.
-    static double frailty(const OvalTrack& arena) { return arena.paving == vehicle::Paving::Snow ? 1.8 : arena.raining ? 1.4 : 1.25; }
+    static double frailty(const OvalTrack& arena) {
+        const bool heavy = arena.paving == vehicle::Paving::Snow || (arena.raining && arena.paving == vehicle::Paving::Clay);
+        return heavy ? 1.8 : arena.raining ? 1.4 : 1.25;
+    }
 
     // Two cars that still run came together, harder than kHit.
     void note_hit(int car);
