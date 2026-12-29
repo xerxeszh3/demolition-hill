@@ -89,6 +89,7 @@ private:
 	FBatch Bulbs;
 	FBatch Concrete;
 	FBatch Planks;
+	FBatch Roofs;
 
 	UPROPERTY()
 	TObjectPtr<USceneComponent> BigWheel;

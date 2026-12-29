@@ -540,6 +540,91 @@ Bump = normalize(float3(Bump.xy * (1.0 - pooled * 0.95) + ring * pooled, Bump.z)
 return color * %(tint)s * lerp(0.75, 1.15, macro);
 """
 
+# The walls: cast in lengths of 3 m, with what the rain and the cars leave on
+# them, and a painted board here and there (paint_boards.py). UV: metres along and
+# down. Face.x: how many boards' distances along, as one reads; Face.y: 1 on the
+# side that faces the track.
+BARRIER = SAMPLE + """
+float along = UV.x, high = -UV.y;
+float side = saturate(1.0 - Facing.z * 4.0), track = side * step(0.5, Face.y);
+float macro = TEX(Noise, World.xy * 0.00011).r;
+float2 a = UV / 2.4;
+float3 orh = TEX(BaseR, a).rgb;
+float3 color = TEX(BaseC, a).rgb * float3(0.82, 0.8, 0.76) * lerp(0.75, 1.15, macro);
+Bump = BUMP(BaseN, a);
+Rough = orh.g;
+Spec = 0.35;
+// Every length has dried a little differently.
+float each = along / 3.0;
+color *= 0.92 + 0.14 * frac(sin(floor(each) * 12.9898) * 43758.5453);
+float px = Depth * 0.01 * 0.0011;
+float joint = (0.5 - abs(frac(each) - 0.5)) * 3.0;
+float gap = saturate((0.009 - joint) / max(px, 0.002) + 0.5) * saturate(0.012 / max(px, 0.0001));
+float streaks = TEX(Noise, float2(along * 0.31, high * 0.035 + 0.2)).r;
+float runs = smoothstep(0.5, 0.68, streaks) * smoothstep(0.0, 0.9, high) * side;
+runs = max(runs, smoothstep(0.16, 0.0, joint) * 0.6 * side);
+color *= lerp(1.0, 0.66, runs);
+float2 ux = ddx(UV), uy = ddy(UV);  // not to be asked for within a branch
+[branch] if (track > 0.5)
+{
+    float cell = floor(Face.x), pick = frac(sin(cell * 78.233 + 4.1) * 43758.5453);
+    float2 on = float2((frac(Face.x) - 0.5) * 14.0 / 3.2 + 0.5, (0.97 - high) / 0.8);
+    float2 within = step(abs(on - 0.5), 0.5);
+    if (pick < 0.62 && within.x * within.y > 0.5)
+    {
+        float which = floor(pick / 0.62 * 8.0);
+        float2 cut = float2(fmod(which, 2.0), floor(which * 0.5));
+        float2 dx = ux * float2(0.5, 0.25) / float2(3.2, 0.8), dy = uy * float2(0.5, 0.25) / float2(3.2, 0.8);
+        float3 paint = Texture2DSampleGrad(Boards, BoardsSampler, (cut + clamp(on, 0.012, 0.988)) * float2(0.5, 0.25), dx, dy).rgb;
+        // It has come off where the concrete stands out, and where cars have been along it.
+        float kept = smoothstep(0.3, 0.42, orh.b + 0.35 - 0.3 * smoothstep(0.55, 0.7, streaks));
+        color = lerp(color, paint * lerp(1.0, 0.72, runs), kept * 0.93);
+        Rough = lerp(Rough, 0.55, kept);
+    }
+    // Rubber and paint, at the height of tyres and bumpers.
+    float2 rub = float2(along * 0.045, high * 1.7);
+    float scuff = Texture2DSampleGrad(Noise, NoiseSampler, rub, ux * float2(0.045, 1.7), uy * float2(0.045, 1.7)).r;
+    float where = Texture2DSampleGrad(Noise, NoiseSampler, float2(along * 0.011, 0.37), ux * 0.011, uy * 0.011).r;
+    scuff = smoothstep(0.56, 0.66, scuff + (where - 0.5) * 0.5) * smoothstep(0.1, 0.28, high) * smoothstep(0.85, 0.6, high);
+    color = lerp(color, float3(0.028, 0.026, 0.025), scuff * 0.72);
+    Rough = lerp(Rough, 0.6, scuff * 0.6);
+}
+// What's thrown up from the ground, thickest at the foot.
+float splash = side * smoothstep(0.75, 0.0, high + (streaks - 0.5) * 0.9 + (orh.b - 0.5) * 0.25);
+color = lerp(color, float3(0.17, 0.13, 0.095), splash * 0.7);
+Rough = lerp(Rough, 0.95, splash * 0.7);
+color *= lerp(1.0, 0.22, gap);
+float film = Wet * lerp(1.0, 0.45, side);
+color *= lerp(1.0, 0.55, film);
+Rough = lerp(Rough, Rough * 0.5, film);
+return color;
+"""
+
+# Corrugated sheet, painted once (ADHFair::BuildGrandstand). Way: the slope's
+# direction on the ground, which the grooves run along. The normal is the world's.
+ROOF = SAMPLE + """
+float2 way = normalize(Way.xy), across = float2(-way.y, way.x);
+float s = dot(World.xy, across) * 0.01, t = dot(World.xy, way) * 0.01;
+float3 n = normalize(Facing);
+float px = Depth * 0.01 * 0.0011;
+float seen = saturate(1.6 - fwidth(s) * 18.0) * step(0.5, abs(n.z));
+float turn = s * 6.2832 / 0.2;
+Bump = normalize(n + float3(across * cos(turn) * 0.75 * seen, 0.0));
+float grime = TEX(Noise, float2(s * 0.17, t * 0.02)).r, macro = TEX(Noise, World.xy * 0.0006).r;
+float sheet = s / 0.95;
+float3 color = Way.z * float3(0.42, 0.085, 0.065) * (0.86 + 0.2 * frac(sin(floor(sheet) * 12.9898) * 43758.5453));
+color *= lerp(1.0, 0.8 + 0.25 * sin(turn), seen);
+// Laps between the sheets, with their screws, and rust that runs from them.
+float lap = (0.5 - abs(frac(sheet) - 0.5)) * 0.95;
+color *= 1.0 - 0.5 * saturate((0.012 - lap) / max(px, 0.004) + 0.5) * saturate(0.03 / max(px, 0.001));
+float rust = smoothstep(0.56, 0.86, grime * 0.75 + macro * 0.35);
+color = lerp(color, float3(0.16, 0.07, 0.035), rust * 0.75);
+color *= lerp(0.72, 1.1, macro);
+Rough = lerp(lerp(0.5, 0.9, rust), 0.3, Wet * saturate(n.z));
+Spec = 0.4;
+return color * lerp(1.0, 0.75, Wet * saturate(n.z));
+"""
+
 # Where grass is drier, from the noise at two sizes: the lawn and its blades agree.
 DRIER = "float dry = smoothstep(0.5, 0.72, macro * 0.6 + middling * 0.4);\n"
 
@@ -560,9 +645,10 @@ color = lerp(color, dot(color, float3(0.3, 0.6, 0.1)) * float3(1.75, 1.35, 0.6),
 float ruts = smoothstep(0.32, 0.12, min(abs(Groove.x - 4.3), abs(Groove.x - 5.9)) + (middling - 0.5) * 0.3) * smoothstep(0.44, 0.56, macro);
 float trodden = max(smoothstep(2.4, 0.4, Groove.x + (middling - 0.5) * 5.0), ruts * 0.8);
 trodden = saturate(trodden * 1.6 - orh.b * 0.8);
+float2 dx = ddx(w) / 2.3, dy = ddy(w) / 2.3;
 [branch] if (trodden > 0.01)
 {
-    color = lerp(color, TEX(LooseC, w / 2.3).rgb * float3(0.62, 0.52, 0.44), trodden);
+    color = lerp(color, Texture2DSampleGrad(LooseC, LooseCSampler, w / 2.3, dx, dy).rgb * float3(0.62, 0.52, 0.44), trodden);
 }
 Rough = 0.95;
 Spec = 0.2;
@@ -976,6 +1062,30 @@ def ground(name, base, noise, uv, tile, tint, rough="orh.g"):
     graph.wet()
     graph.textures(BaseC=base[0], BaseN=base[1], BaseR=base[2], Noise=noise)
     graph.finish(PLAIN % {"uv": uv, "tile": tile, "tint": tint, "rough": rough}, SURFACE)
+
+
+def barrier(base, noise):
+    graph = Graph("M_Concrete")
+    graph.feed("Facing", graph.node(unreal.MaterialExpressionVertexNormalWS))
+    graph.feed("UV", graph.node(unreal.MaterialExpressionTextureCoordinate))
+    graph.feed("Face", graph.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1))
+    graph.feed("World", graph.node(unreal.MaterialExpressionWorldPosition))
+    graph.feed("Depth", graph.node(unreal.MaterialExpressionPixelDepth))
+    graph.wet()
+    boards = texture(os.path.join(UNREAL, "Art", "boards.jpg"), "T_Boards", "color")
+    graph.textures(BaseC=base[0], BaseN=base[1], BaseR=base[2], Noise=noise, Boards=boards)
+    graph.finish(BARRIER, SURFACE)
+
+
+def roof(noise):
+    graph = Graph("M_Roof", tangent_space_normal=False)
+    graph.feed("Facing", graph.node(unreal.MaterialExpressionVertexNormalWS))
+    graph.feed("World", graph.node(unreal.MaterialExpressionWorldPosition))
+    graph.feed("Depth", graph.node(unreal.MaterialExpressionPixelDepth))
+    graph.feed("Way", graph.node(unreal.MaterialExpressionPerInstanceCustomData3Vector, data_index=0))
+    graph.wet()
+    graph.textures(Noise=noise)
+    graph.finish(ROOF, SURFACE)
 
 
 def infield(sets, noise):
@@ -1960,7 +2070,8 @@ def everything():
 
     world = "World.xy * 0.01"
     track("M_Asphalt", sets["asphalt031"], noise, ASPHALT, Damp=noise, Marks=noise)
-    ground("M_Concrete", sets["concrete034"], noise, "UV", "2.4", "float3(0.82, 0.8, 0.76)")
+    barrier(sets["concrete034"], noise)
+    roof(noise)
     ground("M_Fairground", sets["gravel043"], noise, world, "2.2", "float3(0.72, 0.69, 0.66)", "lerp(0.6, 1.0, orh.g)")
     infield(sets, noise)
     ground("M_Stand", sets["concrete034"], noise, BOXED, "2.4", "float3(0.7, 0.69, 0.66)")

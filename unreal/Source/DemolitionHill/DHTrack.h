@@ -43,7 +43,7 @@ private:
 	void MakeMarksMap();
 	void BuildSurface();
 	void BuildGround();
-	void BuildWall(int32 Section, const dh::port::Outline& Line);
+	void BuildWall(int32 Section, const dh::port::Outline& Line, bool bOuter);
 
 	dh::port::OvalTrack Oval;
 

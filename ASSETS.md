@@ -136,6 +136,7 @@ Everything else is generated at runtime by GPL-3.0 code in this repository:
 | Lump of mud for the Unreal port (`unreal/Art/Clod.obj`), its snow and flying dirt | A ball with its corners pushed about at random; `unreal/Scripts/import_art.py`, `unreal/Source/DemolitionHill/DHSpray.cpp` |
 | Landscapes of the Unreal port: trees, shrubs, cacti, corn, grass, boulders (`unreal/Art/land/`), the ground, water and buildings | `unreal/Scripts/grow_plants.py`, `unreal/Scripts/import_art.py`, `unreal/Source/DemolitionHill/Core/src/land.cpp`, `unreal/Source/DemolitionHill/DHLand.cpp` |
 | Arcade races of the Unreal port: crates, items, plates, flames and their pictures (`unreal/Art/arcade/`) | `unreal/Scripts/build_items.py`, `unreal/Scripts/import_art.py` |
+| Boards painted on the Unreal port's walls (`unreal/Art/boards.jpg`; firms that don't exist) | `unreal/Scripts/paint_boards.py`, with the letters above (SIL OFL 1.1) |
 | Paint jobs and accessories of the Unreal port | `unreal/Scripts/paint_jobs.py`, `unreal/Scripts/gear.py`, `unreal/Source/DemolitionHill/Core/src/paint_sheet.cpp`, `gear.cpp` |
 | Noises of the arcade items (synthesized) | `unreal/Source/DemolitionHill/Core/src/arcade_sound.cpp`, after `scripts/build-arcade-sounds.py` of [Jim Smith's version](https://github.com/benzmac16v/demolition-hill) (GPL-3.0-or-later) |
 | Engine sounds (synthesized live) | `native/core/src/audio/engine_synth.cpp` |

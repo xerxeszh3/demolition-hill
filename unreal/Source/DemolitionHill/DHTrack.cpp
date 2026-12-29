@@ -32,6 +32,7 @@ namespace
 	constexpr int32 MarksSquare = 4096;  // both ways, for the arena: under 2 cm a pixel
 	constexpr int32 MipsEvery = 12;      // frames; only the distance needs them
 	constexpr double TroddenReach = 8.0;  // from the inner wall, that the infield's material tells apart
+	constexpr double BoardsApart = 14.0;  // m, as BARRIER in import_art.py has it
 	constexpr double GroundDrop = 0.03;  // keeps the open ground from fighting with the track on the straights
 
 	struct FMeshBuffers
@@ -164,7 +165,7 @@ void ADHTrack::Build(const dh::port::OvalTrack& Shape)
 	{
 		for (const dh::port::Outline& Line : dh::port::outlines(Oval, Lateral))
 		{
-			BuildWall(Section++, Line);
+			BuildWall(Section++, Line, Lateral > 0.0);
 		}
 	}
 }
@@ -485,7 +486,7 @@ void ADHTrack::BuildGround()
 	Infield.Commit(Ground, 1, Art(bSnow ? TEXT("M_SnowGround") : TEXT("M_Infield")));
 }
 
-void ADHTrack::BuildWall(int32 Section, const dh::port::Outline& Line)
+void ADHTrack::BuildWall(int32 Section, const dh::port::Outline& Line, bool bOuter)
 {
 	FMeshBuffers Mesh;
 	const double Half = Oval.wall_thickness * 0.5;
@@ -502,6 +503,8 @@ void ADHTrack::BuildWall(int32 Section, const dh::port::Outline& Line)
 	};
 	constexpr int32 Count = UE_ARRAY_COUNT(Corners);
 	const std::vector<double> Stops = Line.stops();
+	// For the boards painted on it: as one reads them from the track, a whole number of times round.
+	const double Boards = FMath::Max(FMath::RoundToDouble(Line.length() / BoardsApart), 1.0) / Line.length();
 	for (int32 Row = 0; Row < int32(Stops.size()); ++Row)
 	{
 		const double Along = Stops[Row];
@@ -511,6 +514,8 @@ void ADHTrack::BuildWall(int32 Section, const dh::port::Outline& Line)
 			const FCorner& Corner = Corners[i];
 			const int32 Index = Mesh.Add(At.to_world({Corner.Across, Corner.Height, 0.0}), At.turn(Corner.Facing), -At.back,
 				FVector2D(Along, Corner.Facing.y > 0.5 ? Corner.Across : -Corner.Height));
+			const bool bFaces = Corner.Facing.x * (bOuter ? -1.0 : 1.0) > 0.5;
+			Mesh.Grooves.Add(FVector2D((bOuter ? Line.length() - Along : Along) * Boards, bFaces ? 1.0 : 0.0));
 			if (Row > 0 && i % 2 == 1)
 			{
 				Mesh.Quad(Index - Count - 1, Index - Count, Index - 1, Index);

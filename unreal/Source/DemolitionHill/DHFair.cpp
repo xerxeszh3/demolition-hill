@@ -181,6 +181,7 @@ void ADHFair::Build(const ADHTrack* Track, float Lamps)
 	Commit(Bulbs, TEXT("Sphere"), TEXT("M_Props"), RootComponent, false, true);
 	Commit(Concrete, TEXT("Cube"), TEXT("M_Stand"), RootComponent);
 	Commit(Planks, TEXT("Cube"), TEXT("M_Planks"), RootComponent);
+	Commit(Roofs, TEXT("Cube"), TEXT("M_Roof"), RootComponent);
 }
 
 void ADHFair::Commit(FBatch& Batch, const TCHAR* Shape, const TCHAR* Material, USceneComponent* Parent, bool bShadow, bool bSmall)
@@ -257,7 +258,15 @@ void ADHFair::BuildTowers()
 		const Vec3 Base = Oval.point_at(Along, Outside * Loop.side);
 		const Pose Tower = Facing(Base, Oval.point_at(Along) - Base);
 		const FLinearColor Mast(0.3f, 0.3f, 0.32f);
-		Boxes.Add(Place(In(Tower, {0.0, TowerHeight * 0.5 - 0.5, 0.0}), {0.4, TowerHeight + 1.0, 0.4}), Mast, 0.6f, 0.6f);
+		// Tubes that get thinner, on a foot of concrete, and a grating below the lamps to work from.
+		const double Tubes[][2] = {{0.46, 0.0}, {0.36, 0.38}, {0.27, 0.72}, {0.0, 1.0}};
+		for (int32 Part = 0; Part < 3; ++Part)
+		{
+			const double From = Tubes[Part][1] * TowerHeight - (Part ? 0.3 : 0.5), To = Tubes[Part + 1][1] * TowerHeight;
+			Pipes.Add(Place(In(Tower, {0.0, (From + To) * 0.5, 0.0}), {Tubes[Part][0], To - From, Tubes[Part][0]}), Mast, 0.5f, 0.7f);
+		}
+		Concrete.Add(Place(In(Tower, {0.0, 0.1, 0.0}), {1.1, 0.5, 1.1}), FLinearColor::White);
+		Boxes.Add(Place(In(Tower, {0.0, TowerHeight - 1.25, 0.0}), {2.6, 0.05, 0.9}), Mast, 0.6f, 0.6f);
 		const Pose Head = In(Tower, {0.0, TowerHeight, 0.0}, Right, FMath::DegreesToRadians(-30.0));
 		Boxes.Add(Place(Head, {3.4, 1.5, 0.25}), FLinearColor(0.12f, 0.12f, 0.12f), 0.6f, 0.4f);
 		for (int32 Lamp = 0; Lamp < 8; ++Lamp)
@@ -373,7 +382,19 @@ void ADHFair::BuildGrandstand(const Pose& Stand, double Length, int32 Seed)
 	}
 	const double RoofHeight = SeatHeight(Tiers) + 3.5;
 	const Pose Roof = In(Stand, {First + Tiers * 0.6, RoofHeight, 0.0});
-	Boxes.Add(Place(Roof, {Tiers * TierDepth + 2.0, 0.12, Length + 2.0}), FLinearColor(0.42f, 0.08f, 0.06f), 0.5f, 0.4f);
+	const double Deep = Tiers * TierDepth + 2.0;
+	const FVector Slope = DHConvert::Direction(Stand.right);
+	Roofs.Add(Place(Roof, {Deep, 0.05, Length + 2.0}), FLinearColor(float(Slope.X), float(Slope.Y), 1.0f), 0.5f);  // M_Roof wants to know which way the sheets lie
+	// What carries the sheets: purlins along it, and a board that hides their ends from the track.
+	const FLinearColor Steel(0.3f, 0.3f, 0.32f);
+	for (int32 i = 0; i < 5; ++i)
+	{
+		Boxes.Add(Place(In(Roof, {(i / 4.0 - 0.5) * (Deep - 0.7), -0.09, 0.0}), {0.07, 0.13, Length + 1.8}), Steel, 0.6f, 0.5f);
+	}
+	for (const double Edge : {-0.5, 0.5})
+	{
+		Boxes.Add(Place(In(Roof, {Edge * Deep, -0.1, 0.0}), {0.04, 0.34, Length + 2.04}), FLinearColor(0.62f, 0.58f, 0.5f), 0.6f, 0.1f);
+	}
 	if (bSnowy)
 	{
 		Boxes.Add(Place(In(Roof, {0.0, 0.16, 0.0}), {Tiers * TierDepth + 2.0, 0.22, Length + 2.0}), FLinearColor(0.85f, 0.87f, 0.9f), 0.8f);
@@ -382,7 +403,11 @@ void ADHFair::BuildGrandstand(const Pose& Stand, double Length, int32 Seed)
 	for (int32 i = 0; i < Columns; ++i)
 	{
 		const double At = -Length * 0.5 + i * Length / (Columns - 1);
-		Boxes.Add(Place(In(Stand, {First + Tiers * TierDepth + 0.3, RoofHeight * 0.5, At}), {0.18, RoofHeight, 0.18}), FLinearColor(0.3f, 0.3f, 0.32f), 0.6f, 0.5f);
+		Boxes.Add(Place(In(Stand, {First + Tiers * TierDepth + 0.3, RoofHeight * 0.5, At}), {0.18, RoofHeight, 0.18}), Steel, 0.6f, 0.5f);
+		// A beam out to the front edge, and a strut under it.
+		Boxes.Add(Place(In(Roof, {0.0, -0.27, At}), {Deep - 0.1, 0.22, 0.12}), Steel, 0.6f, 0.5f);
+		const Vec3 Foot = Stand.to_world({First + Tiers * TierDepth + 0.3, RoofHeight - 2.0, At}), Top = Stand.to_world({First + Tiers * TierDepth - 1.9, RoofHeight - 0.36, At});
+		Boxes.Add(Place(Between(Foot, Top), {0.1, (Top - Foot).length(), 0.1}), Steel, 0.6f, 0.5f);
 	}
 	// Work lights under the roof's front edge, turned on the seats.
 	const int32 Lights = Oval.arena ? 3 : 5;
