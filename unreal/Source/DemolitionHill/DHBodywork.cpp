@@ -93,7 +93,7 @@ ADHDebris::ADHDebris()
 	Hull = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Hull"));
 	RootComponent = Hull;
 	Hull->bUseComplexAsSimpleCollision = false;
-	// It lies on the ground and against the walls; cars go through it.
+	// It lies on the ground and against the walls. Cars go through it, and FDHContacts::Kick has it fly.
 	Hull->SetCollisionObjectType(ECC_Destructible);
 	Hull->SetCollisionResponseToAllChannels(ECR_Ignore);
 	Hull->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
