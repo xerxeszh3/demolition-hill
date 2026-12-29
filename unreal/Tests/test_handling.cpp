@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // How the cars answer somebody who drives them hard: with the wheel all the
-// way over, sliding round on the handbrake, and braking in a
-// turn.
+// way over, sliding round on the handbrake, braking in a turn, and letting
+// go of the wheel.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -240,6 +240,34 @@ void test_brake_wheel_hard_over_slows_and_still_turns() {
     }
 }
 
+// Let go of the wheel and the car goes straight on, soon and without swinging.
+void test_wheel_let_go_in_a_slide_straightens_up() {
+    for (const int surface : {kAsphalt, kDirt, kSnow}) {
+        double longest = 0.0, back = 0.0;
+        for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
+            TestCar car = rolling(static_cast<BodyStyle>(style), surface, 25.0);
+            vehicle::DriverInput keys;
+            keys.steer = 1.0;
+            keys.throttle = 0.4;
+            for (int i = 0; i < 360; ++i) {
+                car.tick(keys, kStep);
+            }
+            keys.steer = 0.0;
+            double settled = 0.0, swung = 0.0;
+            for (int i = 0; i < 720; ++i) {
+                car.tick(keys, kStep);
+                settled = std::abs(angle(car)) > 3.0 ? i * kStep : settled;
+                swung = std::max(swung, -angle(car));
+            }
+            longest = std::max(longest, settled);
+            back = std::max(back, swung);
+            check(settled < (surface == kSnow ? 2.2 : 0.9), car_on(style, surface) + ": still slides " + std::to_string(settled) + " s after the wheel is let go of");
+            check(swung < 4.0, car_on(style, surface) + ": swings the other way, " + std::to_string(swung) + " deg");
+        }
+        std::printf("%-7s straight again %.2f s after letting go, %.1f deg the other way at most\n", name_of(surface), longest, back);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -248,6 +276,7 @@ int main() {
     test_slow();
     test_stop_from_60_aided_is_no_longer_than_locked_up();
     test_brake_wheel_hard_over_slows_and_still_turns();
+    test_wheel_let_go_in_a_slide_straightens_up();
     std::printf(failures == 0 ? "all handling checks passed\n" : "%d checks failed\n", failures);
     return failures == 0 ? 0 : 1;
 }

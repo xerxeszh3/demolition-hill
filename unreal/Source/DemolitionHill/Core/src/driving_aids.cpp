@@ -36,6 +36,9 @@ constexpr double kPedalLinearNoGrip = 0.1;
 constexpr double kTarmacGrip = 0.85;
 constexpr double kCatchFrom = 3.0;
 constexpr double kCatchFull = 6.0;
+// Of the wheel's way, of the way to where the car is going, and of the back
+// tyres' best slip angle.
+constexpr double kLetGo = 0.1, kCaster = 0.5, kLineFrom = 0.4;
 constexpr double kHandbrakeFade = 0.6;
 constexpr double kFreeSpinStraight = 1.5;
 constexpr double kFreeSpinCornering = 0.5;
@@ -382,6 +385,14 @@ vehicle::DriverInput DrivingAids::update(const Chassis& car, const BodyState& bo
         const double push = std::clamp(kDriftBite + (wanted_ - angle) * kAnglePull - widening * kAngleDamping, -1.0, 1.0);
         const double peak = std::max(wheel_grip(car, vehicle::kFrontLeft).angle, wheel_grip(car, vehicle::kFrontRight).angle);
         steer = mix(steer, std::clamp((way_ahead(car) + push * side * peak) / full, -1.0, 1.0), drift_);
+    }
+    if (!car.on_edges) {
+        // Let go of, the wheel turns towards where the car is going, as caster
+        // has it do, and the tail falls in line behind. Not with wheels in the air.
+        const bool stands = std::all_of(car.hits().begin(), car.hits().end(), [](const WheelHit& each) { return each.hit; });
+        const double let_go = !stands ? 0.0 : std::clamp(1.0 - std::abs(raw.steer) / kLetGo, 0.0, 1.0) * std::clamp((std::abs(slide) / rear_grip(car).angle - kLineFrom) / (1.0 - kLineFrom), 0.0, 1.0);
+        const double eased = mix(steer, std::clamp(way_ahead(car) * kCaster / full, -1.0, 1.0), let_go * from_catch_speed(car.ground_speed()) * help_ * (1.0 - drift_));
+        steer = side > 0.0 ? std::min(steer, eased) : std::max(steer, eased);
     }
     out.steer = steer;
     return out;
