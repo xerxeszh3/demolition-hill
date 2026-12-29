@@ -25,6 +25,7 @@
 #include "DHControls.h"
 #include "DHMods.h"
 #include "DHNet.h"
+#include "DHUpdates.h"
 #include "DHPicture.h"
 #include "DHTrackMap.h"
 #include "DHTracks.h"
@@ -165,6 +166,7 @@ void UDHUserSettings::ToDefaults()
 	bCount = false;
 	Bindings = DHControls::Defaults();
 	ModsOff.Reset();
+	UpdateChannel.Reset();
 	Choices = FDHChoices();
 }
 
@@ -416,6 +418,12 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	FString Track;
 	bInMenu &= !FParse::Value(Line, TEXT("-drawn="), Track);
 	Net = MakeShared<FDHNet>();
+	Updates = MakeShared<FDHUpdates>();
+	if (FDHUpdates::Wanted())
+	{
+		Updates->Clean();
+		Updates->Look();
+	}
 	const dh::port::Look Look = Choices.Seen();
 	FString Where;
 	if (FParse::Param(Line, TEXT("host")))
@@ -441,6 +449,7 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 void UDHSession::Deinitialize()
 {
 	Net.Reset();  // says goodbye
+	Updates.Reset();
 	Super::Deinitialize();
 }
 

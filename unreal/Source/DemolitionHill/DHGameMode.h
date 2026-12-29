@@ -207,6 +207,11 @@ private:
 	/** Said: what became of the last key that was chosen. */
 	FDHMenuPage ControlsPage(TFunction<void()> Back, const FString& Said = FString());
 	FDHMenuPage CreditsPage();
+	FDHMenuPage UpdatesPage();
+	/** Shows what has become of an update. */
+	void RunUpdates();
+	int32 UpdatesSeen = 0;  // FDHUpdates::Changes
+	int32 UpdatesRow = 0;   // of the main menu
 	FDHMenuPage PausePage();
 	FDHMenuPage TogetherPage();
 	FDHMenuPage LobbyPage();

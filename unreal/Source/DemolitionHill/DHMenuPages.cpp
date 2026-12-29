@@ -24,6 +24,7 @@
 #include "DHSound.h"
 #include "DHTrackMap.h"
 #include "DHTracks.h"
+#include "DHUpdates.h"
 
 namespace
 {
@@ -136,7 +137,9 @@ FDHMenuPage ADHGameMode::MainPage()
 {
 	FDHMenuPage Page;
 	Page.Title = TEXT("DEMO HILL");
-	Page.Under = TEXT("King of the hill demolition derby");
+	const FDHUpdates& Updates = *Session->Updates;
+	const bool bNews = Updates.State() != FDHUpdates::EState::Unknown && !Updates.Newer().IsEmpty() && !Updates.Back();
+	Page.Under = bNews ? FString::Printf(TEXT("Version %s is out: Updates, at the bottom"), *Updates.Newer()) : FString(TEXT("King of the hill demolition derby"));
 	Page.Rows.Add(Action(TEXT("Start"), DHControls::Summary(), [this] {
 		Session->bInMenu = false;
 		Session->MenuRow = 0;
@@ -158,6 +161,12 @@ FDHMenuPage ADHGameMode::MainPage()
 	AddShopRows(Page, [this] { return MainPage(); });
 	Page.Rows.Add(Action(TEXT("Settings"), AboutSettings, [this, Row = Page.Rows.Num()] { Menu->Show(SettingsPage([this, Row] { Menu->Show(MainPage(), Row); })); }));
 	Page.Rows.Add(Action(TEXT("Credits"), TEXT("Whose cars, trailer and noises these are."), [this] { Menu->Show(CreditsPage()); }));
+	if (FDHUpdates::Wanted())
+	{
+		FDHMenuRow Row = Action(TEXT("Updates"), FString::Printf(TEXT("You have version %s. Playing together, everybody needs the same one."), *FDHUpdates::Running()), [this] { Menu->Show(UpdatesPage()); });
+		Row.Value = [this] { return Session->Updates->Says(); };
+		UpdatesRow = Page.Rows.Add(Row);
+	}
 	Page.Rows.Add(Action(TEXT("Quit"), FString(), [] { FPlatformMisc::RequestExit(false); }));
 	return Page;
 }
@@ -922,6 +931,77 @@ FDHMenuPage ADHGameMode::CreditsPage()
 	return Page;
 }
 
+FDHMenuPage ADHGameMode::UpdatesPage()
+{
+	using EState = FDHUpdates::EState;
+	const TSharedPtr<FDHUpdates> It = Session->Updates;
+	const EState State = It->State();
+	const bool bCan = FDHUpdates::CanInstall();
+	FDHMenuPage Page;
+	Page.Title = TEXT("UPDATES");
+	Page.Under = FString::Printf(TEXT("You have version %s"), *FDHUpdates::Running());
+	Page.Rows.Add(Choice(TEXT("Versions"), TEXT("Release: only what's finished. Beta: the newest there is, to try out before it's finished. Going back to Release brings you back to the last finished version."), [] {
+		return FString(FDHUpdates::Betas() ? TEXT("Beta") : TEXT("Release"));
+	}, [It](int32) {
+		// Not under a download's feet.
+		if (It->State() != EState::Loading && It->State() != EState::Handed)
+		{
+			It->SetBetas(!FDHUpdates::Betas());
+		}
+	}));
+	const FString Newer = It->Newer();
+	if (State == EState::Ready)
+	{
+		Page.Rows.Add(Action(*FString::Printf(TEXT("Install %s"), *Newer), TEXT("The game closes, puts the new version in its place and starts again. Your career, settings, tracks and mods stay."), [It] { It->Install(); }));
+	}
+	else if (State == EState::Loading)
+	{
+		FDHMenuRow Row = Action(*FString::Printf(TEXT("Downloading %s"), *Newer), TEXT("You can go on with something else meanwhile. Nothing is installed before you say so."), [] {});
+		Row.Value = [It] { return It->Says(); };
+		Page.Rows.Add(Row);
+	}
+	else if (!Newer.IsEmpty() && bCan && State != EState::Handed)
+	{
+		Page.Rows.Add(Action(*((It->Back() ? TEXT("Go back to ") : TEXT("Download ")) + Newer), FString::Printf(TEXT("%.0f MB, from GitHub. It's checked against what was published before anything is installed."), It->Size() * 1e-6), [It] { It->Load(); }));
+	}
+	FDHMenuRow Again = Action(TEXT("Look again"), FString(), [It] { It->Look(); });
+	Again.Value = [It, bIdle = State == EState::Known || State == EState::Looking || State == EState::Failed] { return bIdle && (It->Newer().IsEmpty() || It->State() != EState::Known) ? It->Says() : FString(); };
+	Page.Rows.Add(Again);
+	Page.Rows.Add(Action(TEXT("Downloads page"), TEXT("Every version there has been, in your browser."), [] {
+		FPlatformProcess::LaunchURL(UTF8_TO_TCHAR(std::string(dh::port::kReleasesPage).c_str()), nullptr, nullptr);
+	}));
+	if (!It->Trouble().IsEmpty())
+	{
+		Page.Text.Add(It->Trouble());
+	}
+	else if (!Newer.IsEmpty() && !bCan)
+	{
+		Page.Text.Add(FString::Printf(TEXT("Version %s is out. This copy can't update itself where it is, so get it from the downloads page."), *Newer));
+	}
+	else if (State == EState::Known && Newer.IsEmpty() && !It->Any() && !FDHUpdates::Betas())
+	{
+		Page.Text.Add(TEXT("Nothing finished has been published yet. For what there is so far, choose Beta."));
+	}
+	Page.Back = [this] { Menu->Show(MainPage(), UpdatesRow); };
+	Page.Rows.Add(Action(TEXT("Back"), FString(), Page.Back));
+	return Page;
+}
+
+void ADHGameMode::RunUpdates()
+{
+	const FDHUpdates& It = *Session->Updates;
+	if (!Menu || UpdatesSeen == It.Changes)
+	{
+		return;
+	}
+	const bool bThere = Menu->Title() == TEXT("UPDATES");
+	if (bThere || (Menu->Title() == TEXT("DEMO HILL") && !Menu->Spelling() && !Menu->Listening()))
+	{
+		UpdatesSeen = It.Changes;
+		Menu->Show(bThere ? UpdatesPage() : MainPage(), Menu->Row());
+	}
+}
+
 FDHMenuPage ADHGameMode::PausePage()
 {
 	FDHMenuPage Page;
@@ -1064,6 +1144,7 @@ void ADHGameMode::RunMenu()
 		Showroom->LookIn(Menu->RowName() == DriverRow);
 		Showroom->LookAtTyres(Menu->RowName() == ADHShowroom::TyresRow || Menu->Title() == ADHShowroom::TyresTitle);
 	}
+	RunUpdates();
 	RunBoard();
 	if (FramesToLoad > 0 && --FramesToLoad == 0)
 	{
