@@ -53,6 +53,8 @@ public:
     double dent_at(int face, double along) const;
     // The deepest dent on a face, as a share of what can fold.
     double crushed(int face) const;
+    // Whether a node's strip has given all it has.
+    bool folded_up(int node) const;
 
     // Pushes a node's strip in to `crush` metres from the undamaged outline and
     // returns the force it pushes back with, N. `closing`: how fast it's being

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 #include "dh/port/rig.hpp"
@@ -25,7 +26,9 @@ constexpr double kLeaning = 10e3;          // N; that isn't a crash yet
 constexpr double kTwist = 0.45;            // extra turning out of another car's hit
 constexpr double kNearWall = 3.2;          // m from a car's middle to a wall it can touch
 constexpr double kWallFoot = 0.4;          // m it goes on below the ground
-constexpr int kPerStrip = 3;               // looks across each strip for corners between two
+constexpr int kPerStrip = 3;               // looks across each strip: a corner may meet only some of it
+constexpr double kTearsFrom = 0.05, kTearsOver = 0.2;  // m past what can fold
+constexpr double kTearing = 400e3;         // J for each metre of the two cars' corners that's in the way
 
 constexpr double kShakenBy = 3.0;     // m/s of speed change that takes all there is to take
 constexpr double kSettles = 0.9;      // s from there
@@ -51,6 +54,37 @@ Vec3 out_of(int face) {
 Vec3 on_outline(const Crumple& metal, int face, double along, double height) {
     const Vec3 out = out_of(face);
     return Crumple::is_end(face) ? Vec3{along, height, out.z * metal.half_length()} : Vec3{out.x * metal.half_width(), height, along};
+}
+
+// Whether the metal there has none of the rigid core behind it.
+bool beside_core(const CrashBody& body, int face, double along) {
+    const ColliderBox core = core_of(body.setup);
+    return std::abs(along) > 0.5 * (Crumple::is_end(face) ? core.size.x : core.size.z);
+}
+
+// Whether two outlines may meet at all, seen from above; `a` stands at `at` in
+// the space of `b`.
+bool may_touch(const Crumple& a, const Crumple& b, const Pose& at) {
+    const double x = std::abs(at.right.x) * a.half_width() + std::abs(at.back.x) * a.half_length();
+    const double z = std::abs(at.right.z) * a.half_width() + std::abs(at.back.z) * a.half_length();
+    return std::abs(at.origin.x) < x + b.half_width() && std::abs(at.origin.z) < z + b.half_length();
+}
+
+// How much of two boxes is in each other's way as they move along `way`, m.
+double in_the_way(const Pose& a, const Vec3& size_a, const Pose& b, const Vec3& size_b, const Vec3& way) {
+    const Vec3 across = Vec3{way.z, 0.0, -way.x}.normalized();
+    const auto reach = [&across](const Pose& pose, const Vec3& size) { return 0.5 * (size.x * std::abs(pose.right.dot(across)) + size.z * std::abs(pose.back.dot(across))); };
+    return reach(a, size_a) + reach(b, size_b) - std::abs((a.origin - b.origin).dot(across));
+}
+
+// What it takes to get past each other, J: two cars that only catch each other
+// by a corner don't stop.
+double to_get_past(const CrashBody& a, const CrashBody& b) {
+    const Vec3 way = a.state.linear_velocity - b.state.linear_velocity;
+    if (std::hypot(way.x, way.z) < 1.0 || in_the_way(a.state.pose, core_of(a.setup).size, b.state.pose, core_of(b.setup).size, way) > 0.0) {
+        return std::numeric_limits<double>::infinity();
+    }
+    return kTearing * std::max(in_the_way(a.state.pose, a.setup.lower.size, b.state.pose, b.setup.lower.size, way), 0.0);
 }
 
 // Where a line enters a box. Nothing if it starts inside.
@@ -177,40 +211,54 @@ void Crashes::press_on_car(int a, int b, bool turned) {
     CrashBody& me = bodies[static_cast<std::size_t>(a)];
     CrashBody& other = bodies[static_cast<std::size_t>(b)];
     const Pose &mine = me.state.pose, &its = other.state.pose;
+    // Mine in its space.
+    const Pose here{its.to_local(mine.origin), its.to_local_direction(mine.right), its.to_local_direction(mine.up), its.to_local_direction(mine.back)};
+    if (!may_touch(me.metal, other.metal, here)) {
+        return;
+    }
+    // As they were before this: whichever look comes first mustn't take more.
+    const Crumple my_metal = me.metal, its_metal = other.metal;
     for (int node = 0; node < Crumple::kNodes; ++node) {
         const int face = Crumple::face_of(node);
-        const Vec3 out = out_of(face);
+        const Vec3 out = out_of(face), way = here.turn(out);
         // From well inside, so that it still starts outside the other one's
         // undamaged outline when both noses are crushed flat.
         const double length = Crumple::is_end(face) ? 2.0 : 1.0;
-        const Vec3 outer = on_outline(me.metal, face, me.metal.place(node), 0.0);
-        const Vec3 from = its.to_local(mine.to_world(outer - out * length)), to = its.to_local(mine.to_world(outer));
-        const OutlineHit hit = enter_outline(other.metal, from.x, from.z, to.x, to.z);
-        if (!hit.hit) {
-            continue;
-        }
-        const Vec3 at = from + (to - from) * hit.fraction;
-        if (std::abs(at.y) > 2.0 * kHalfHeight) {
-            continue;  // one's on top of the other
-        }
-        const Vec3 normal = its.turn(out_of(hit.face));
-        const double facing = -normal.dot(mine.turn(out));
-        const double overlap = (1.0 - hit.fraction) * length - me.metal.dent(node);
-        if (facing < kMinFacing || overlap <= 0.0) {
-            continue;
-        }
-        const Vec3 point = its.to_world(at) - mine.up * (at.y * 0.5);  // half way between their heights
-        const double closing = -(me.state.velocity_at(point) - other.state.velocity_at(point)).dot(normal);
-        // The two give way one behind the other, near enough half each.
-        const double here = me.metal.press(node, me.metal.dent(node) + overlap * 0.5, closing);
-        // From the shallower of the strip and the spot between strips, or a
-        // deep neighbour would drag it in a bit further every step.
-        const int facing_it = other.metal.nearest(hit.face, hit.along);
-        const double dent = std::min(other.metal.dent(facing_it), other.metal.dent_at(hit.face, hit.along));
-        const double there = other.metal.press(facing_it, dent + overlap * 0.5, closing);
-        const double force = 0.25 * (here + there) * facing;
-        if (force > 0.0) {
-            pushes_.push_back({point, turned ? -normal : normal, force, closing});
+        for (int look = 0; look < kPerStrip; ++look) {
+            const double along = me.metal.across(node, (look + 0.5) / kPerStrip);
+            const Vec3 to = here.to_world(on_outline(my_metal, face, along, 0.0)), from = to - way * length;
+            const OutlineHit hit = enter_outline(its_metal, from.x, from.z, to.x, to.z);
+            if (!hit.hit) {
+                continue;
+            }
+            const Vec3 at = from + (to - from) * hit.fraction;
+            if (std::abs(at.y) > 2.0 * kHalfHeight) {
+                continue;  // one's on top of the other
+            }
+            const double facing = -out_of(hit.face).dot(way);
+            const double overlap = (1.0 - hit.fraction) * length - my_metal.dent(node);
+            if (facing < kMinFacing || overlap <= 0.0) {
+                continue;
+            }
+            const Vec3 normal = its.turn(out_of(hit.face));
+            const Vec3 point = its.to_world(at) - mine.up * (at.y * 0.5);  // half way between their heights
+            const double closing = -(me.state.velocity_at(point) - other.state.velocity_at(point)).dot(normal);
+            // The two give way one behind the other, near enough half each.
+            const double by_me = me.metal.press(node, my_metal.dent(node) + overlap * 0.5, closing);
+            // From the shallower of the strip and the spot between strips, or a
+            // deep neighbour would drag it in a bit further every step.
+            const int facing_it = its_metal.nearest(hit.face, hit.along);
+            const double dent = std::min(its_metal.dent(facing_it), its_metal.dent_at(hit.face, hit.along));
+            const double by_it = other.metal.press(facing_it, dent + overlap * 0.5, closing);
+            double force = 0.25 * (by_me + by_it) * facing / kPerStrip;
+            if (me.metal.folded_up(node) && other.metal.folded_up(facing_it) && (beside_core(me, face, along) || beside_core(other, hit.face, hit.along))) {
+                // There's nothing left to fold, and nothing solid behind it: the
+                // corner tears loose, and the two get past each other.
+                force *= std::clamp(1.0 - (overlap * 0.5 - kTearsFrom) / kTearsOver, 0.0, 1.0);
+            }
+            if (force > 0.0) {
+                pushes_.push_back({point, turned ? -normal : normal, force, closing});
+            }
         }
     }
 }
@@ -338,6 +386,7 @@ void Crashes::apply(int a, int b, double dt) {
     // last one would overshoot and throw the two back.
     const double needed = (std::max(closing, 0.0) + kPartingSpeed) / (gives({point, normal}) * dt);
     const double ease = std::min(1.0, needed / total);
+    const double past = other && other->folds ? to_get_past(me, *other) : std::numeric_limits<double>::infinity();
     Vec3 sum;
     double expected = 0.0;
     for (const Push& push : pushes_) {
@@ -353,7 +402,9 @@ void Crashes::apply(int a, int b, double dt) {
         if (other) {
             other->torque += (push.point - other->state.center_of_mass).cross(-force);
         }
-        expected = std::max(expected, std::max(push.closing, 0.0) * (1.0 + kBounce) / gives(push));
+        const double meets = std::max(push.closing, 0.0), heavy = 1.0 / gives(push);
+        const double left = meets * meets - 2.0 * past / heavy;  // of its square, once they're past
+        expected = std::max(expected, heavy * (left > 0.0 ? meets - std::sqrt(left) : meets * (1.0 + kBounce)));
     }
     pushes_.clear();
     const double hard = std::max(sum.length() - kLeaning, 0.0);

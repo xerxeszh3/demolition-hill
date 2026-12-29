@@ -62,6 +62,8 @@ double Crumple::crushed(int face) const {
     return std::clamp(*std::max_element(from, from + kPerFace) / (law(face).depth - kSpringBack), 0.0, 1.0);
 }
 
+bool Crumple::folded_up(int node) const { return dent(node) >= law(face_of(node)).depth - kSpringBack - 1e-9; }
+
 double Crumple::press(int node, double crush, double closing, bool yields) {
     if (!std::isfinite(crush) || !std::isfinite(closing)) {
         return 0.0;

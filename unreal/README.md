@@ -288,6 +288,10 @@ In the Godot game cars are stiff boxes that bounce off each other. Here what sti
 of a second. Walls don't shake you, and leaning on somebody leaves no dent. The truck and the trailer don't fold. The
 dents you see come in over the same 75 ms (`UDHBodywork::Fold`).
 
+Two cars only stop each other if their cores are in each other's way. When it's no more than a corner, that corner folds
+as far as it can and tears loose, and they get past: 10 cm of one, head on at 20 mph each, costs a third of the speed and
+hardly any health.
+
 A mod's car on wheels of half a metre or more goes over the others (`Core/src/climb.cpp`): a wheel that meets a car rolls up
 its hood, windscreen and roof and flattens them, and the car underneath carries the weight. Metal gives way before it throws
 anybody into the air. A van's side is too tall to climb at speed, so there it's a crash. The wheels of our own cars are too

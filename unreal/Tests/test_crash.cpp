@@ -312,6 +312,55 @@ void test_feel() {
     check(hurt.empty(), "a nudge hurts");
 }
 
+// Two sedans head on that only catch each other by `overlap` metres of their
+// corners: how much of its speed the first one keeps, and what it's told to
+// expect against what comes.
+struct Clip {
+    double kept = 0.0, expected = 0.0, came = 0.0;
+};
+Clip clip(double speed, double overlap) {
+    Scene scene(OvalTrack::derby_arena());
+    scene.cars.reserve(2);
+    const Vec3 middle = scene.track.point_at(5.0, 0.0), ahead = -scene.track.pose_at(5.0).back;
+    const Vec3 aside = scene.track.pose_at(5.0).right * ((kLowerBox.size.x - overlap) * 0.5);
+    scene.add(BodyStyle::Sedan, facing(middle - ahead * 2.9 - aside, ahead), speed);
+    scene.add(BodyStyle::Sedan, facing(middle + ahead * 2.9 + aside, -ahead), speed);
+    Clip out;
+    for (int i = 0; i < 90; ++i) {
+        scene.step();
+        for (const Press& press : scene.crashes.all.bodies[0].presses) {
+            out.expected = out.expected == 0.0 ? press.expected : out.expected;
+            out.came += press.impulse;
+        }
+        scene.crashes.all.bodies[0].presses.clear();
+    }
+    out.kept = scene.cars[0].body.linear_velocity.dot(ahead) / speed;
+    return out;
+}
+
+void test_corner_clip_narrow_overlap_cars_get_past() {
+    const Clip narrow = clip(9.0, 0.1), wide = clip(9.0, 1.0);
+    std::printf("head on by 0.1 m of a corner at 9 m/s each: keeps %.0f%% of its speed, %.0f N s expected and %.0f felt; by 1 m: %.0f%%\n", narrow.kept * 100.0, narrow.expected, narrow.came, wide.kept * 100.0);
+    check(narrow.kept > 0.5, "ten centimetres of a corner stop two cars dead");
+    check(wide.kept < 0.1, "two cars half in each other's way get past");
+}
+
+void test_corner_clip_wider_overlap_costs_more_speed() {
+    double last = 1.0;
+    for (const double overlap : {0.05, 0.1, 0.2, 0.3}) {
+        const double kept = clip(16.0, overlap).kept;
+        check(kept < last, "a deeper clip costs less");
+        last = kept;
+    }
+}
+
+void test_corner_clip_narrow_overlap_expects_what_comes() {
+    for (const double speed : {9.0, 16.0}) {
+        const Clip it = clip(speed, 0.2);
+        check(it.expected > it.came * 0.6 && it.expected < it.came * 1.6, "a clip is counted as a crash it wasn't");
+    }
+}
+
 void test_corner_beside_truck_clear_of_it_feels_nothing() {
     const CarSetup sedan = car_setup(BodyStyle::Sedan), truck = truck_setup(vehicle::Paving::Clay);
     const double clear = 0.05;
@@ -338,6 +387,9 @@ int main() {
     test_all_walls();
     test_rig();
     test_feel();
+    test_corner_clip_narrow_overlap_cars_get_past();
+    test_corner_clip_wider_overlap_costs_more_speed();
+    test_corner_clip_narrow_overlap_expects_what_comes();
     test_corner_beside_truck_clear_of_it_feels_nothing();
     std::printf(failures == 0 ? "all crash checks passed\n" : "%d checks failed\n", failures);
     return failures == 0 ? 0 : 1;
