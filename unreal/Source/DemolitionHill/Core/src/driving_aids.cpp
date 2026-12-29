@@ -296,6 +296,10 @@ double limit_lock(const Chassis& car, double steer, double correction, double he
     return side * std::min(std::abs(steer), most);
 }
 
+// A bent wheel pulls by a share of the rack, and was tuned on one that turns
+// less the faster the car goes. This is what's too much of it.
+double bent(const Chassis& car, double lock) { return car.sim().modifiers().steer_offset * (1.0 - lock); }
+
 // Where the front wheels have to point to roll along with the car, + = right.
 double way_ahead(const Chassis& car) {
     return car.sim().steering().angle() - (wheel(car, vehicle::kFrontLeft).slip_angle + wheel(car, vehicle::kFrontRight).slip_angle) * 0.5;
@@ -347,7 +351,7 @@ vehicle::DriverInput DrivingAids::update(const Chassis& car, const BodyState& bo
         wheel_ = raw.steer;
         help_ = raw.handbrake ? 0.0 : std::min(help_ + dt / kHandbrakeFade, 1.0);
         drift_ = 0.0;
-        out.steer = raw.steer * lock;
+        out.steer = raw.steer * lock - (car.on_edges ? 0.0 : bent(car, lock));
         const bool automatic = raw.gear == vehicle::kAutomatic;
         if (!car.on_edges && (!automatic || raw.brake > raw.throttle)) {
             double& pedal = automatic ? out.brake : out.throttle;
@@ -393,6 +397,7 @@ vehicle::DriverInput DrivingAids::update(const Chassis& car, const BodyState& bo
         const double let_go = !stands ? 0.0 : std::clamp(1.0 - std::abs(raw.steer) / kLetGo, 0.0, 1.0) * std::clamp((std::abs(slide) / rear_grip(car).angle - kLineFrom) / (1.0 - kLineFrom), 0.0, 1.0);
         const double eased = mix(steer, std::clamp(way_ahead(car) * kCaster / full, -1.0, 1.0), let_go * from_catch_speed(car.ground_speed()) * help_ * (1.0 - drift_));
         steer = side > 0.0 ? std::min(steer, eased) : std::max(steer, eased);
+        steer -= bent(car, lock);
     }
     out.steer = steer;
     return out;

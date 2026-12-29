@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // How the cars answer somebody who drives them hard: with the wheel all the
-// way over, sliding round on the handbrake, braking in a turn, and letting
-// go of the wheel.
+// way over, sliding round on the handbrake, braking in a turn, letting go of
+// the wheel, and with a wheel bent.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -268,6 +268,23 @@ void test_wheel_let_go_in_a_slide_straightens_up() {
     }
 }
 
+// Hands off with a front wheel bent as far as it goes: it pulls, but it can be driven.
+void test_bent_wheel_hands_off_pulls_gently() {
+    for (const int surface : {kAsphalt, kDirt, kSnow}) {
+        TestCar car = rolling(BodyStyle::Sedan, surface, 20.0);
+        vehicle::HandlingModifiers bent;
+        bent.steer_offset = 0.12;  // damage_model.cpp
+        car.chassis.sim().set_modifiers(bent);
+        vehicle::DriverInput keys;
+        keys.throttle = 0.3;
+        for (int i = 0; i < 240; ++i) {
+            car.tick(keys, kStep);
+        }
+        std::printf("a bent wheel on %s turns it %.0f deg in 2 s\n", name_of(surface), heading(car));
+        check(heading(car) > 4.0 && heading(car) < 26.0, std::string("a bent wheel on ") + name_of(surface) + " does nothing, or steers");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -277,6 +294,7 @@ int main() {
     test_stop_from_60_aided_is_no_longer_than_locked_up();
     test_brake_wheel_hard_over_slows_and_still_turns();
     test_wheel_let_go_in_a_slide_straightens_up();
+    test_bent_wheel_hands_off_pulls_gently();
     std::printf(failures == 0 ? "all handling checks passed\n" : "%d checks failed\n", failures);
     return failures == 0 ? 0 : 1;
 }
