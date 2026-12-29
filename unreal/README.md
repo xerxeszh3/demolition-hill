@@ -332,6 +332,31 @@ A damaged engine keeps its power until half its health is gone and still has 60 
 least 80 % of its grip. The Godot game is harsher: there a battered car takes half a minute to get up to speed. A lamp by the rev counter says
 when the engine is hurt, and you can hear it cut out.
 
+## Updates
+
+The packaged game asks GitHub for the list of releases when it starts, and says on the main menu if there's a newer version. "Updates" there
+downloads it when you say so, checks it against the SHA-256 that GitHub lists, and installs it when you say so: the game closes, the
+installer waits for that, puts the new version where the old one is and starts it. That works for a copy out of the zip as well as an installed one; one that can't be
+written to only gets the link to the downloads page. Nothing about you is sent along.
+
+There are two channels, "Release" and "Beta". Until you choose, you stay on the one that your version is from. Beta gets the newest there is, finished or
+not; going back to Release offers the last finished version even though it's older. What counts is decided in `Core/src/updates.cpp` and tested
+in `Tests/test_updates.cpp`; `DHUpdates.cpp` does the rest.
+
+To publish one, set `ProjectVersion` in `Config/DefaultGame.ini`, run `package.bat`, and then `release.py` with the same version:
+
+| Version | Goes to |
+| --- | --- |
+| `0.4.0` | everybody |
+| `0.4.0-beta.1` | those on Beta |
+
+With `--publish` it also puts them on GitHub, marked as what they are. By hand, a release needs the tag `unreal-v` and the version, and the `-Windows-Setup.exe`; without
+that file nobody is offered it. Ticking "pre-release" makes any version a beta. So far all are (0.1.0 to 0.3.0), and they can't
+update themselves yet: whoever has one gets the next by hand.
+
+To try it from the uncooked game, `-updates=0.2.0` makes it take itself for that version, `-badsum` spoils the checksum, and `-menutest=updates` goes through it all. It
+stops short of starting the installer, which is only for the packaged game on Windows.
+
 ## Time of day and weather
 
 Night, late afternoon, sunset or early morning, each with a clear sky, rain or fog; on the snow track light snow, heavy

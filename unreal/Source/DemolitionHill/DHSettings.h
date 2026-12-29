@@ -219,6 +219,10 @@ public:
 	UPROPERTY(config)
 	TArray<FDHBinding> Bindings;  // one for every EDHAction, in order
 
+	/** "release" or "beta", or nothing until the player has chosen: see DHUpdates. */
+	UPROPERTY(config)
+	FString UpdateChannel;
+
 	/** Mods that are switched off, by DHMods::FMod::Key. */
 	UPROPERTY(config)
 	TArray<FString> ModsOff;
@@ -231,6 +235,7 @@ public:
 };
 
 class FDHNet;
+class FDHUpdates;
 struct FDHDrawing;
 
 /** What lasts from one level to the next: whether we're in the menu, and what's to be played. */
@@ -248,6 +253,7 @@ public:
 	bool bInMenu = true;
 	int32 MenuRow = 0;  // to come back to
 	TSharedPtr<FDHNet> Net;  // who else is playing; always there
+	TSharedPtr<FDHUpdates> Updates;  // always there too
 	/** Keeps what was chosen for next time. */
 	void Remember() const;
 

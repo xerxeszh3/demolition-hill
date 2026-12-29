@@ -33,6 +33,7 @@
 #include "DHTrack.h"
 #include "DHTrackMap.h"
 #include "DHTracks.h"
+#include "DHUpdates.h"
 #include "DemolitionHill.h"
 
 namespace
@@ -270,12 +271,24 @@ namespace
 		TEXT("to Mods"), TEXT("key Enter"), TEXT("to Example mod"), TEXT("key Right"), TEXT("is modcars 5"), TEXT("is jobs 11"), TEXT("is odd 0"), TEXT("is bolted 4"), TEXT("is modcar example-mod/whippy"), TEXT("wait 1.5"), TEXT("shot 07-off"), TEXT("reload"), TEXT("is odd 0"), TEXT("to Example mod"), TEXT("key Right"), TEXT("is odd 1"), TEXT("is bolted 5"), TEXT("is modcars 6"),
 		TEXT("key Escape"), TEXT("is page DEMO HILL"),
 	};
+	// With -updates=0.2.0: what there is in either channel, and a download all the way to the installer. With whatever GitHub
+	// has, so it needs the internet, and takes 0.6 GB from there.
+	const TCHAR* const UpdatesScript[] = {
+		TEXT("until page DEMO HILL"), TEXT("until update known"), TEXT("to Updates"), TEXT("wait 0.3"), TEXT("shot 01-main"), TEXT("key Enter"), TEXT("is page UPDATES"), TEXT("is row 0"), TEXT("is newer "), TEXT("wait 0.3"), TEXT("shot 02-release"),
+		TEXT("key Right"), TEXT("is update known"), TEXT("is newer 0.3.0"), TEXT("wait 0.3"), TEXT("shot 03-beta"), TEXT("key Right"), TEXT("is newer "), TEXT("key Right"), TEXT("is newer 0.3.0"), TEXT("key Escape"), TEXT("is page DEMO HILL"), TEXT("wait 0.3"), TEXT("shot 04-news"),
+		TEXT("to Updates"), TEXT("key Enter"), TEXT("to Download 0.3.0"), TEXT("key Enter"), TEXT("is update loading"), TEXT("wait 2"), TEXT("shot 05-loading"), TEXT("key Up"), TEXT("is row 0"), TEXT("key Right"), TEXT("is update loading"), TEXT("is newer 0.3.0"), TEXT("key Escape"), TEXT("is page DEMO HILL"),
+		TEXT("until update ready"), TEXT("to Updates"), TEXT("key Enter"), TEXT("wait 0.3"), TEXT("shot 06-ready"), TEXT("to Install 0.3.0"), TEXT("key Enter"), TEXT("is update handed"), TEXT("wait 0.3"), TEXT("shot 07-handed"),
+	};
+	// The same with -badsum: it isn't what was published.
+	const TCHAR* const BadUpdateScript[] = {
+		TEXT("until page DEMO HILL"), TEXT("until update known"), TEXT("to Updates"), TEXT("key Enter"), TEXT("key Right"), TEXT("to Download 0.3.0"), TEXT("key Enter"), TEXT("is update loading"), TEXT("until update failed"), TEXT("is page UPDATES"), TEXT("wait 0.3"), TEXT("shot 01-refused"),
+	};
 	constexpr double MostPatience = 90.0;  // s
 	TArrayView<const TCHAR* const> Chosen()
 	{
 		FString Which;
 		FParse::Value(FCommandLine::Get(), TEXT("-menutest="), Which);
-		return Which == TEXT("host") ? TArrayView<const TCHAR* const>(HostScript) : Which == TEXT("guest") ? TArrayView<const TCHAR* const>(GuestScript) : Which == TEXT("hostmods") ? TArrayView<const TCHAR* const>(HostModsScript) : Which == TEXT("guestmods") ? TArrayView<const TCHAR* const>(GuestModsScript) : Which == TEXT("mods") ? TArrayView<const TCHAR* const>(ModsScript) : Which == TEXT("deck") ? TArrayView<const TCHAR* const>(DeckScript) : Which == TEXT("code") ? TArrayView<const TCHAR* const>(CodeScript) : Which == TEXT("drive") ? TArrayView<const TCHAR* const>(DriveScript) : Which == TEXT("career") ? TArrayView<const TCHAR* const>(CareerScript) : Which == TEXT("editor") ? TArrayView<const TCHAR* const>(EditorScript) : Which == TEXT("people") ? TArrayView<const TCHAR* const>(PeopleScript) : TArrayView<const TCHAR* const>(Script);
+		return Which == TEXT("host") ? TArrayView<const TCHAR* const>(HostScript) : Which == TEXT("guest") ? TArrayView<const TCHAR* const>(GuestScript) : Which == TEXT("hostmods") ? TArrayView<const TCHAR* const>(HostModsScript) : Which == TEXT("guestmods") ? TArrayView<const TCHAR* const>(GuestModsScript) : Which == TEXT("mods") ? TArrayView<const TCHAR* const>(ModsScript) : Which == TEXT("deck") ? TArrayView<const TCHAR* const>(DeckScript) : Which == TEXT("code") ? TArrayView<const TCHAR* const>(CodeScript) : Which == TEXT("drive") ? TArrayView<const TCHAR* const>(DriveScript) : Which == TEXT("career") ? TArrayView<const TCHAR* const>(CareerScript) : Which == TEXT("editor") ? TArrayView<const TCHAR* const>(EditorScript) : Which == TEXT("updates") ? TArrayView<const TCHAR* const>(UpdatesScript) : Which == TEXT("badupdate") ? TArrayView<const TCHAR* const>(BadUpdateScript) : Which == TEXT("people") ? TArrayView<const TCHAR* const>(PeopleScript) : TArrayView<const TCHAR* const>(Script);
 	}
 	FKey Held;
 	double Until = 0.0;
@@ -380,6 +393,14 @@ FString ADHGameMode::TestValue(const FString& Of) const
 		return All;
 	};
 	const dh::port::OwnTrack Track = Session->Drawing ? Session->Drawing->It.track() : DHTracks::Find(LookingAt) ? DHTracks::Find(LookingAt)->Track : dh::port::OwnTrack();
+	if (Of == TEXT("update"))
+	{
+		return Session->Updates->Name();
+	}
+	if (Of == TEXT("newer"))
+	{
+		return Session->Updates->Newer();
+	}
 	if (Of == TEXT("trackname"))
 	{
 		return DHTracks::Name(Track);
