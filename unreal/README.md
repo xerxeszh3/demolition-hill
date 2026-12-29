@@ -17,6 +17,7 @@ measured against.
 | `Scripts/paint_boards.py` | Paints the advertisements on the track's walls, `Art/boards.jpg` | Works |
 | `Scripts/grow_plants.py` | Grows the landscapes' trees, shrubs, cacti, corn, grass and boulders into `Art/land`; `--look FILE.png` draws them | Works |
 | `Scripts/build_items.py` | Builds the crates of arcade races, what's in them and its pictures into `Art/arcade` | Works |
+| `Scripts/wear_textures.py` | Makes the pictures of chipped paint, scratches, grime, mud, dents and smoke in `Art/wear` | Works |
 | `Scripts/fit_trailer.py` | The same for the trailer and its ramp | Works |
 | `Scripts/get_fsr.py` | Fetches AMD's libraries for it into `build/fsr`, at one fixed version and checked | Works |
 | `Scripts/release.py`, `Scripts/installer.iss` | Make what `Scripts/package.bat` has built into a zip and an installer to hand out | Works |
@@ -292,6 +293,12 @@ Two cars only stop each other if their cores are in each other's way. When it's 
 as far as it can and tears loose, and they get past: 10 cm of one, head on at 20 mph each, costs a third of the speed and
 hardly any health. Pieces that lie about fly off when somebody drives into them (`Core/src/debris.cpp`); the car doesn't
 feel it, and everybody in a game over the network sees them fly their own way.
+
+A part gets more corners before it's first bent (`dh::port::refine`; not on a Steam Deck or at the *Low* quality), and once the hit has moved them the metal is
+pulled back until hardly any of it is more than a tenth longer than it was (`Sheet::hold_together`): it folds, where it used to break into shards.
+Where it's bent, folded sharply or rubbed, the paint cracks and goes down to the primer and then to the steel, and an engine that burns blackens
+what's round it. All that is one block of HLSL, `PAINT` in `Scripts/import_art.py`. It lays its pictures on from the side a surface faces, not by the
+mesh's coordinates, so they don't stretch, and gives the normal in the world's axes, so nothing needs tangents. The *Low* quality leaves the finest of it out.
 
 A mod's car on wheels of half a metre or more goes over the others (`Core/src/climb.cpp`): a wheel that meets a car rolls up
 its hood, windscreen and roof and flattens them, and the car underneath carries the weight. Metal gives way before it throws

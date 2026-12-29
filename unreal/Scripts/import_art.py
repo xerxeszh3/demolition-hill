@@ -53,6 +53,8 @@ def texture(path, name, kind):
         asset.set_editor_property("flip_green_channel", True)  # made for OpenGL
     elif kind == "data":
         asset.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
+    elif kind == "four":  # of them, each on its own
+        asset.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_BC7)
     elif kind == "table":  # numbers to look up, as they are
         asset.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_HDR_F32)
         asset.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
@@ -123,7 +125,7 @@ class Graph:
             sampler = unreal.MaterialSamplerType.SAMPLERTYPE_COLOR
             if name.endswith("N"):
                 sampler = unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL
-            elif name == "Moves":
+            elif name in ("Moves", "Wear", "Bumps", "Lumps"):
                 sampler = unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR
             elif name.endswith("R") or name in ("Noise", "Damp", "Marks"):
                 sampler = unreal.MaterialSamplerType.SAMPLERTYPE_MASKS
@@ -708,55 +710,177 @@ if (Tread > 0.5 && UV.y < 0.176)
 }
 """
 
+# How a car looks and wears. The pictures (wear_textures.py) go on it from
+# whichever side it faces, blended by a dither, so they need no coordinates of
+# the mesh's and nothing stretches as it folds. The slopes they bring turn the
+# normal by way of the pixel's neighbours, so there are no tangents either.
 PAINT = SAMPLE + """
 float3 p = Local * 0.01;
-// Along the car and up it, with a bit of across for the parts that face ahead or up.
-float2 flat = p.yz + p.x * float2(0.45, 0.8);
-float grime = TEX(Noise, flat * 0.9).r;
-float fine = TEX(Noise, flat * 5.0 + 0.3).r;
-float speck = TEX(Noise, flat * 12.0 + 0.6).r * 0.55 + fine * 0.45;
+float3 pX = ddx(p), pY = ddy(p);
+float3 atX = ddx(World), atY = ddy(World);
+float3 own = cross(pX, pY);
+own = abs(own) / max(length(own), 1e-9);
+float3 lean = own * own * own + (InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) - 0.5) * float3(0.3, -0.3, 0.15);
+// U goes along the car, or across where it faces ahead: as things scrape past.
+float3 alongU = lean.y > max(lean.x, lean.z) ? float3(1.0, 0.0, 0.0) : float3(0.0, 1.0, 0.0);
+float3 alongV = lean.z > max(lean.x, lean.y) ? float3(1.0, 0.0, 0.0) : float3(0.0, 0.0, 1.0);
+float2 flat = float2(dot(p, alongU), dot(p, alongV)) + (p.x > 0.0 ? 0.37 : 0.0) * own.x;
+float2 flatX = float2(dot(pX, alongU), dot(pX, alongV)), flatY = float2(dot(pY, alongU), dot(pY, alongV));
+#define LAID(T, Often) Texture2DSampleGrad(T, T##Sampler, flat * (Often), flatX * (Often), flatY * (Often))
+float4 wear = LAID(Wear, 1.1);  // chips, scratches, grime, mud
+float4 broad = Fine > 0.5 ? LAID(Wear, 0.29) : wear;
+float grime = broad.b, fine = wear.b;
+
+// Damage: x bent (paint cracks, then flakes off), y rubbed bare along the side, and where it's folded sharply.
+float2 hurt = Hurt * Worn;
+float fold = Fold * Worn;
+// How round it is here: edges lose their paint first. Nothing where there are no neighbours to ask.
+float3 roundX = ddx(Facing), roundY = ddy(Facing);
+float edge = saturate((dot(roundX, atX) + dot(roundY, atY)) * Side / max(dot(atX, atX) + dot(atY, atY), 1e-4) * 4.0 - 0.12);
+
 // Dirt: r from its own wheels, g thrown at its nose by others, a whether it's snow.
-float low = smoothstep(0.15 + Dirt.r * 0.5, -0.35 + Dirt.r * 0.25, p.z + (grime - 0.5) * 0.5);
-float mud = saturate(low * smoothstep(0.35, 0.6, grime * 0.6 + fine * 0.4 + Dirt.r * 0.15) * 1.3 + low * 0.25);
+float up = saturate(own.z * 1.6 - 0.6);
+float low = %(low)s;
 float nose = smoothstep(-1.2, 2.3, -p.y);
-float cover = saturate(Dirt.g * (0.3 + 0.9 * nose) + Dirt.r * 0.35 * smoothstep(0.9, 0.0, p.z));
-float splat = smoothstep(0.7 - 0.36 * cover, 0.73 - 0.3 * cover, speck) * step(0.01, cover);
-mud = max(mud, splat);
-float dust = saturate(0.1 + low * 0.35 + (fine - 0.5) * 0.04 + (grime - 0.5) * 0.16 + Dirt.r * 0.25 + cover * 0.25);
-float3 dustColor = lerp(float3(0.26, 0.19, 0.13), float3(0.6, 0.64, 0.7), Dirt.a);
-// Whatever was on it before the snow is still mud.
-float3 mudColor = lerp(float3(0.10, 0.065, 0.04), float3(0.58, 0.62, 0.69), Dirt.a * max(splat, saturate(Dirt.r * 1.5)));
+// The tyres throw it up behind themselves.
+float2 arch = float2(abs(p.y) - 1.5, p.z + 0.36);
+float behind = %(thrown)s * smoothstep(0.62, 0.36, length(arch * float2(p.y > 0.0 ? 0.75 : (arch.x < 0.0 ? 0.6 : 1.0), 1.0))) * smoothstep(0.35, -0.1, p.z);
+float cover = saturate(Dirt.g * (0.12 + 0.75 * nose) * (1.0 - 0.4 * up) + Dirt.r * 0.3 * smoothstep(0.9, 0.0, p.z));
+float caked = saturate(low * (0.35 + 0.5 * Dirt.r) + behind * (0.25 + 0.6 * Dirt.r) + cover * 0.42) * lerp(0.55, 1.35, broad.a) * %(sticks)s;
+float over = wear.a - (1.0 - caked);
+float mud = smoothstep(0.0, 0.08, over);
+float thick = saturate(over * 3.5) * mud;
+float film = saturate(0.03 + low * 0.3 + behind * 0.25 + up * 0.05 + (grime - 0.5) * 0.22 + Dirt.r * 0.22 + cover * 0.25) * %(dust)s;
+film *= 1.0 - 0.8 * Wet;
+float3 dustColor = lerp(float3(0.24, 0.175, 0.12), float3(0.6, 0.64, 0.7), Dirt.a);
+// Dry and pale where it's thin. Whatever was on it before the snow is still mud.
+float3 mudColor = lerp(lerp(float3(0.17, 0.12, 0.08), float3(0.075, 0.048, 0.03), saturate(thick * 1.6)) * (0.75 + 0.5 * fine), float3(0.58, 0.62, 0.69), Dirt.a * saturate(max(cover * 2.0, Dirt.r * 1.5)));
+
 float3 color = %(base)s;
 %(art)s
 %(treads)s
-// Damage: x bent (paint crazes, then flakes off), y rubbed bare along the side.
-float2 hurt = Hurt * Worn;
-float streak = TEX(Noise, float2(p.y * 0.4 + p.x * 0.3, p.z * 6.0)).r * 0.6 + TEX(Noise, float2(p.y * 1.1, p.z * 17.0)).r * 0.4;
-float rubbed = hurt.y * smoothstep(0.72 - hurt.y * 0.42, 0.78 - hurt.y * 0.36, streak);
-float flaked = smoothstep(0.78 - 0.42 * hurt.x, 0.8 - 0.4 * hurt.x, speck) * step(0.08, hurt.x);
-float crazed = (1.0 - smoothstep(0.004, 0.02, abs(TEX(Noise, (p.xy + p.z * 0.8) * 2.3).r - 0.5))) * smoothstep(0.1, 0.4, hurt.x);
-float bare = max(rubbed, flaked);
-color = lerp(color, color * 0.35, max(crazed * 0.7, hurt.y * 0.3));
-color = lerp(color, lerp(float3(0.16, 0.15, 0.145), float3(0.5, 0.5, 0.52), max(rubbed, smoothstep(0.55, 0.62, speck))), bare * Scars);
-bare *= Scars;
-// Nobody paints the inside of a panel; it shows once the panel's off.
+float rough = %(rough)s, metal = %(metal)s, coat = 1.0, spec = 0.5;
+%(finish)s
+// Down to the primer, and through that to the steel, which rusts where it has been bare for long.
+float going = saturate(hurt.x * 0.13 + fold * 0.5 + edge * %(edges)s) * Scars;
+float flaked = smoothstep(0.0, 0.03, going - wear.r) * step(0.02, going);
+float bare = smoothstep(0.0, 0.03, going * 0.72 - 0.02 - wear.r) * step(0.02, going);
+float scrape = hurt.y * Scars;
+float rubbed = smoothstep(0.0, 0.2, scrape * (0.75 + 0.5 * grime) - 0.62 + wear.g * 0.5);
+flaked = max(flaked, smoothstep(0.0, 0.16, scrape * 0.85 - 0.3 + wear.g * 0.5));
+bare = max(bare, rubbed);
+float rust = saturate((broad.r - 0.72) * 4.0) * saturate(1.0 - scrape * 1.5) * 0.8;
+// Paint crazes along the folds before it lets go.
+float crazed = smoothstep(0.035, 0.0, abs(wear.r - going - 0.05)) * smoothstep(0.05, 0.3, hurt.x + fold) * Scars;
+float3 steel = lerp(float3(0.46, 0.45, 0.44) * (0.8 + 0.3 * wear.g), float3(0.17, 0.062, 0.024) * (0.5 + fine), rust);
+
+// The inside of a panel: primed, a mist of paint on it, stamped so that it's stiff.
 float inside = step(Side, 0.0) * %(coated)s;
-color = lerp(color, float3(0.045, 0.04, 0.037) * (0.6 + speck), inside);
-bare *= 1.0 - inside;
-dust *= 1.0 - 0.75 * Wet;
-color = lerp(color, dustColor, dust * %(dust)s);
+color = lerp(color, lerp(float3(0.05, 0.047, 0.044), color * 0.22 + 0.012, 0.65) * (0.6 + 0.8 * fine), inside);
+color = lerp(color, float3(0.12, 0.05, 0.022) * (0.5 + fine), inside * saturate((broad.r - 0.7) * 3.0) * 0.8);
+rough = lerp(rough, 0.62, inside);
+metal *= 1.0 - inside;
+
+color *= 1.0 - 0.6 * crazed;
+color = lerp(color, float3(0.2, 0.165, 0.145) * (0.8 + 0.4 * fine), flaked);
+color = lerp(color, steel, bare);
+rough = lerp(lerp(rough, 0.8, flaked), lerp(0.36 + 0.2 * fine, 0.9, rust), bare);
+metal = lerp(metal * (1.0 - flaked), 1.0 - rust, bare);
+coat *= (1.0 - max(flaked, bare)) * (1.0 - inside);
+
+// Soot out of a burning engine.
+float3 engine = (p - float3(0.0, -1.75, 0.25)) * float3(0.75, 0.62, 0.9);
+float soot = saturate(Soot * 1.8 * smoothstep(1.25, 0.25, length(engine) + (grime - 0.5) * 0.7));
+color *= 1.0 - 0.9 * soot;
+metal *= 1.0 - soot;
+rough = lerp(rough, 0.92, soot);
+
+color = lerp(color, dustColor, film * (0.75 + 0.25 * inside));
+rough = lerp(rough, 0.8, film * saturate(0.25 + film));
+metal *= 1.0 - 0.5 * film;
 color = lerp(color, mudColor, mud);
+rough = lerp(rough, lerp(0.95, 0.72, thick), mud);
+metal *= 1.0 - mud;
 // The road wipes a tyre's blocks and studs, not what's between them.
-color *= lerp(0.22, 1.0, groove);
+color *= lerp(0.3, 1.0, groove);
 color = lerp(color, float3(0.5, 0.5, 0.52), studs * (1.0 - 0.4 * mud));
-Rough = lerp(lerp(lerp(%(rough)s, 0.45, bare), 0.75, dust * %(dust)s), 0.9, mud);
+metal = max(metal, studs * (1.0 - mud));
+rough = lerp(rough, 0.35, studs * (1.0 - mud));
 // Rain: mud shines, and paint runs with it.
 color *= lerp(1.0, 0.6, Wet * mud);
-Rough *= lerp(1.0, 0.45, Wet);
-Rough = lerp(Rough, 0.35, studs * (1.0 - mud));
-Metal = max(max(%(metal)s, studs), bare * 0.6) * (1.0 - max(mud, dust * 0.5));
+rough *= lerp(1.0, 0.45, Wet);
+
+// How everything slopes, a metre per metre, both ways.
+float2 slope = 0.0;
+if (Fine > 0.5 && Depth < 4500.0)
+{
+    float near = saturate(1.6 - Depth / 2800.0);
+    float4 bumps = LAID(Bumps, 0.62) - 0.5;
+    slope = bumps.rg * %(wavy)s;
+    float crushed = saturate(hurt.x * 0.9 + fold * 0.7) * Scars;
+    if (crushed + inside > 0.02)
+    {
+        slope += (LAID(Bumps, 2.3).ba - 0.5) * (crushed * 0.95 + inside * 0.12);
+    }
+    slope *= 1.0 - thick;
+    // Steps down through the paint, and up onto the mud: how high it is a millimetre further on.
+    if (near > 0.0 && max(mud, flaked) > 0.0)
+    {
+        #define HIGH(W) (0.0006 * smoothstep(0.0, 0.08, (W).a + caked - 1.0) + 0.006 * saturate(((W).a + caked - 1.0) * 3.5) - 0.0004 * smoothstep(0.0, 0.03, going - (W).r))
+        const float further = 0.0014;
+        float4 nextU = Texture2DSampleGrad(Wear, WearSampler, (flat + float2(further, 0.0)) * 1.1, flatX * 1.1, flatY * 1.1);
+        float4 nextV = Texture2DSampleGrad(Wear, WearSampler, (flat + float2(0.0, further)) * 1.1, flatX * 1.1, flatY * 1.1);
+        slope += clamp((float2(HIGH(nextU), HIGH(nextV)) - HIGH(wear)) / further, -0.7, 0.7) * near;
+    }
+    %(carved)s
+}
+float3 facing = normalize(Facing) * Side;
+float3 bump = alongU * slope.x + alongV * slope.y;
+float3 acrossX = cross(atY, facing), acrossY = cross(facing, atX);
+float turn = dot(atX, acrossX);
+Bump = normalize(facing * max(abs(turn), 1e-9) - (turn < 0.0 ? -100.0 : 100.0) * (dot(bump, pX) * acrossX + dot(bump, pY) * acrossY));
+
+Rough = rough;
+Metal = metal;
+Spec = lerp(spec, 0.25, max(mud, film));
 %(coat)s
 return color;
+"""
+
+# A tyre's blocks and studs, worked out rather than from a picture, so their
+# slopes come from the pixels beside this one.
+CARVED = """
+    float height = groove * 0.004 + studs * 0.002;
+    float down = flatX.x * flatY.y - flatX.y * flatY.x;
+    float2 steps = float2(ddx(height), ddy(height));
+    slope += clamp(float2(steps.x * flatY.y - steps.y * flatX.y, steps.y * flatX.x - steps.x * flatY.x) / (abs(down) < 1e-10 ? 1e10 : down), -0.4, 0.4) * near;
+"""
+
+# What a paint is like before anything happened to it. Blues, greens and purples
+# have flakes of metal in them, reds and yellows of those days don't. The sun
+# has been at whatever faces up.
+FRESH = """
+float flakes = saturate((max(color.g, color.b) - color.r * 0.75) * 8.0);
+float faded = saturate(up * (0.2 + 1.1 * (grime - 0.3)));
+float pale = dot(color, float3(0.3, 0.55, 0.15));
+color = lerp(color, lerp(color, float3(pale, pale, pale), 0.3) * 1.15 + 0.012, faded);
+color *= 0.92 + 0.16 * fine;
+metal = flakes * 0.55;
+rough = lerp(0.5, 0.36, flakes);
+"""
+COAT = """
+Coat = coat * (1.0 - mud) * (1.0 - 0.5 * film) * (1.0 - soot);
+CoatRough = saturate((0.045 + 0.2 * faded + 0.75 * film * film + 0.12 * film + 0.12 * wear.g * (0.3 + faded)) * lerp(1.0, 0.4, Wet));
+"""
+# Chrome and bright steel in the author's pictures: brighter, with pits of rust.
+BRIGHT = """
+float chrome = smoothstep(0.6, 0.85, metal) * smoothstep(0.55, 0.3, rough) * smoothstep(0.12, 0.3, dot(color, float3(0.33, 0.33, 0.33)));
+float pitted = chrome * smoothstep(0.1, 0.04, wear.r + 0.12 * broad.b);
+color = lerp(color, float3(0.62, 0.62, 0.61), chrome * 0.85);
+rough = lerp(rough, 0.07 + 0.16 * grime * fine, chrome);
+color = lerp(color, float3(0.13, 0.055, 0.025), pitted);
+rough = lerp(rough, 0.85, pitted);
+metal *= 1.0 - pitted;
 """
 
 
@@ -784,11 +908,15 @@ if (Place.w > 0.0)
 # (UDHBodywork::Show): Crack how badly, From where we are from it, in metres.
 GLASS = SAMPLE + """
 float3 p = Local * 0.01;
-float2 flat = p.yz + p.x * float2(0.45, 0.8);
-float grime = TEX(Noise, flat * 0.9).r;
-float speck = TEX(Noise, flat * 12.0 + 0.6).r * 0.55 + TEX(Noise, flat * 5.0 + 0.3).r * 0.45;
+float3 pX = ddx(p), pY = ddy(p);
+float3 own = abs(cross(pX, pY));
+bool ahead = own.x < max(own.y, own.z);  // the windscreen, or the back; else a side
+#define ACROSS(V) (ahead ? float2((V).x, (V).z - (V).y * 0.5) : (V).yz)
+float4 wear = Texture2DSampleGrad(Wear, WearSampler, ACROSS(p) * 1.3, ACROSS(pX) * 1.3, ACROSS(pY) * 1.3);
+float grime = TEX(Noise, ACROSS(p) * 0.9).r;
+float speck = wear.a;
 float cover = saturate(Dirt.g * 0.8 + Dirt.r * 0.25);
-float splat = smoothstep(0.74 - 0.34 * cover, 0.77 - 0.28 * cover, speck) * step(0.01, cover);
+float splat = smoothstep(0.0, 0.06, speck - 1.0 + cover * 0.3) * step(0.01, cover);
 float dust = saturate(0.03 + (grime - 0.5) * 0.08 + Dirt.r * 0.1 + cover * 0.14);
 float3 color = lerp(float3(0.26, 0.19, 0.13), float3(0.6, 0.64, 0.7), Dirt.a) * dust;
 color = lerp(color, lerp(float3(0.10, 0.065, 0.04), float3(0.58, 0.62, 0.69), Dirt.a), splat * 0.93);
@@ -800,7 +928,7 @@ if (Crack > 0.01)
     // Rays that wander, rings between them that don't quite meet, and crushed
     // white in the middle. Never thinner than a pixel: fainter instead.
     float r = length(From);
-    float wander = TEX(Noise, From * 0.55 + 0.21).r - 0.5;
+    float wander = (TEX(Noise, From * 0.35 + 0.21).r - 0.5) * 0.45;  // hardly: glass cracks nearly straight
     float pixel = max(Depth * 0.0000075, 0.0009);
     float turn = (atan2(From.y, From.x) / 6.2832 + 0.5) * 17.0 + wander * 1.1;
     float ray = floor(turn);
@@ -813,7 +941,7 @@ if (Crack > 0.01)
     lines = max(lines, saturate(1.5 - across / pixel) * step(r, reach * 0.62) * step(0.25, frac(odd * 7.3 + floor(ring) * 0.37)));
     lines *= saturate(0.0014 / pixel + 0.25);
     float crushed = smoothstep(0.16 * Crack, 0.02, r + (speck - 0.5) * 0.12);
-    float craze = smoothstep(0.55, 0.8, speck) * Crack * smoothstep(reach, 0.0, r) * 0.35;
+    float craze = smoothstep(0.6, 0.95, speck) * Crack * smoothstep(reach, 0.0, r) * 0.35;
     cracks = saturate(max(max(lines, crushed * 0.85), craze));
 }
 color = lerp(color, float3(0.62, 0.68, 0.67), cracks * 0.8);
@@ -828,14 +956,18 @@ Spec = lerp(1.0, 0.3, saturate(film * 1.2));
 return color + float3(0.004, 0.009, 0.0075) * tint * (1.0 - film);
 """
 
-# Dust, powder and smoke: a soft lump of noise that frays as it ages. Every
-# copy brings its colour, strength, seed and age (DHSpray.cpp).
+# Dust, powder and smoke: one of four lumps (wear_textures.py), either way round,
+# that frays as it ages. Its picture has the light coming from above, and the plane
+# has up along y (DHSpray.cpp). Every copy brings its colour, strength, seed and age.
 PUFF = SAMPLE + """
-float2 p = UV - 0.5;
-float n = TEX(Noise, UV * 0.31 + Seed * 7.3).r * 0.6 + TEX(Noise, UV * 0.83 + Seed * 3.1).r * 0.4;
-float body = saturate((1.0 - length(p) * 2.0) * 1.7 - smoothstep(0.62, 0.3, n) * (0.55 + Age * 0.6));
+float2 p = Local.xy * 0.01;
+float2 pick = frac(Seed * float2(7.31, 13.77));
+float2 at = float2(frac(Seed * 29.3) > 0.5 ? p.x : -p.x, -p.y) + 0.5;
+float4 lump = TEX(Lumps, (clamp(at, 0.004, 0.996) + floor(pick * 2.0)) * 0.5);
+float n = TEX(Noise, at * 0.47 + Seed * 7.3 + float2(0.0, Age * 0.12)).r * 0.6 + TEX(Noise, at * 1.3 + Seed * 3.1).r * 0.4;
+float body = saturate(lump.r * (1.25 - Age * 0.25) - smoothstep(0.62, 0.3, n) * (0.15 + Age * 0.75)) * smoothstep(0.5, 0.4, length(p));
 Opacity = saturate(body * Strength * 1.6) * Fade * saturate(Depth / 180.0 - 0.4);
-return Color;
+return Color * lerp(0.45, 1.25, lerp(lump.g, saturate(0.55 + p.y * 1.1), 0.4));
 """
 
 # A headlamp's dipped beam (ADHCar): hardly anything above the horizon, and the
@@ -1120,14 +1252,14 @@ def puff(noise):
     graph = Graph("M_Puff", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=True,
                   translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL)
     each = unreal.MaterialExpressionPerInstanceCustomData
-    graph.feed("UV", graph.node(unreal.MaterialExpressionTextureCoordinate))
+    graph.feed("Local", graph.node(unreal.MaterialExpressionLocalPosition))
     graph.feed("Depth", graph.node(unreal.MaterialExpressionPixelDepth))
     graph.feed("Color", graph.node(unreal.MaterialExpressionPerInstanceCustomData3Vector, data_index=0))
     graph.feed("Strength", graph.node(each, data_index=3))
     graph.feed("Seed", graph.node(each, data_index=4))
     graph.feed("Age", graph.node(each, data_index=5))
     graph.feed("Fade", graph.node(unreal.MaterialExpressionDepthFade, fade_distance_default=35.0))
-    graph.textures(Noise=noise)
+    graph.textures(Noise=noise, Lumps=texture(os.path.join(UNREAL, "Art", "wear", "puff.png"), "T_Puff", "four"))
     graph.finish(PUFF, {"Opacity": (F1, P.MP_OPACITY)})
 
 
@@ -1353,23 +1485,33 @@ def folds(graph):
         problems.append(graph.name + ": folding not connected")
 
 
-def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb * Tint", scars=1.0, pictures=None, cut_out=False, treads=False):
+def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb * Tint", scars=1.0, pictures=None, cut_out=False, treads=False, finish=""):
     """pictures: BaseC and, for occlusion, roughness and metal, BaseR.
-    treads: it's a wheel, whose tyre comes in sets."""
+    treads: it's a wheel, whose tyre comes in sets. finish: more HLSL on how it is when new."""
     settings = {"blend_mode": unreal.BlendMode.BLEND_MASKED} if cut_out else {}
-    graph = Graph(name, unreal.MaterialShadingModel.MSM_CLEAR_COAT if coat else None, two_sided=True, **settings)
+    # What the block says of the normal is in the world's axes already.
+    graph = Graph(name, unreal.MaterialShadingModel.MSM_CLEAR_COAT if coat else None, two_sided=True, tangent_space_normal=False, **settings)
     folds(graph)
     if pictures:
         graph.feed("UV", graph.node(unreal.MaterialExpressionTextureCoordinate))
         graph.textures(**pictures)
     graph.feed("Side", graph.node(unreal.MaterialExpressionTwoSidedSign))
     graph.feed("Local", graph.node(unreal.MaterialExpressionLocalPosition))
+    graph.feed("World", graph.node(unreal.MaterialExpressionWorldPosition))
+    graph.feed("Facing", graph.node(unreal.MaterialExpressionVertexNormalWS))
     graph.feed("Color", graph.node(unreal.MaterialExpressionVertexColor))
     graph.feed("Tint", graph.node(unreal.MaterialExpressionVectorParameter, parameter_name="Tint", default_value=tint))
     graph.feed("Dirt", graph.node(unreal.MaterialExpressionVectorParameter, parameter_name="Dirt", default_value=unreal.LinearColor(0, 0, 0, 0)), "RGBA")
     graph.feed("Hurt", graph.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1))
+    fold = graph.node(unreal.MaterialExpressionComponentMask, r=False, g=True, b=False, a=False)
+    if not mel.connect_material_expressions(graph.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=3), "", fold, ""):
+        problems.append(name + ": where it's folded isn't connected")
+    graph.feed("Fold", fold)
     graph.feed("Worn", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Worn", default_value=0.0))
+    graph.feed("Soot", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Soot", default_value=0.0))
     graph.feed("Scars", graph.node(unreal.MaterialExpressionConstant, r=scars))
+    graph.feed("Fine", if_fine(graph))
+    graph.feed("Depth", graph.node(unreal.MaterialExpressionPixelDepth))
     if coat:
         graph.feed("Place", graph.node(unreal.MaterialExpressionVectorParameter, parameter_name="Place", default_value=unreal.LinearColor(0, 0, 0, 0)), "RGBA")
         turned = graph.node(unreal.MaterialExpressionTransform, transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_WORLD,
@@ -1380,10 +1522,10 @@ def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb 
         graph.textures(Art=unreal.load_asset("/Engine/EngineResources/DefaultTexture"))
     if treads:
         graph.feed("Tread", graph.node(unreal.MaterialExpressionScalarParameter, parameter_name="Tread", default_value=0.0))
-        graph.feed("Depth", graph.node(unreal.MaterialExpressionPixelDepth))
+        graph.textures(Noise=noise)
     graph.wet()
-    graph.textures(Noise=noise)
-    outputs = {"Rough": (F1, P.MP_ROUGHNESS), "Metal": (F1, P.MP_METALLIC)}
+    graph.textures(Wear=unreal.load_asset("/Game/Art/Textures/T_Wear"), Bumps=unreal.load_asset("/Game/Art/Textures/T_Bumps"))
+    outputs = {"Rough": (F1, P.MP_ROUGHNESS), "Metal": (F1, P.MP_METALLIC), "Spec": (F1, P.MP_SPECULAR), "Bump": (F3, P.MP_NORMAL)}
     if coat:
         outputs["Coat"] = (F1, P.MP_CUSTOM_DATA0)
         outputs["CoatRough"] = (F1, P.MP_CUSTOM_DATA1)
@@ -1391,8 +1533,22 @@ def car_part(name, noise, tint, rough, metal, dust, coat=False, base="Color.rgb 
         outputs["Mask"] = (F1, P.MP_OPACITY_MASK)
     return graph.finish(PAINT % {
         "treads": TREADS if treads else "float studs = 0.0, groove = 1.0;", "art": ART if coat else "", "rough": rough, "metal": metal, "dust": dust, "base": base, "coated": "1.0" if coat else "0.0",
-        "coat": "Coat = (1.0 - max(mud, dust)) * (1.0 - max(bare, crazed * 0.6)) * (1.0 - inside); CoatRough = 0.08 + dust * 0.4;" if coat else "Mask = TEX(BaseC, UV).a > 0.4 ? 1.0 : 0.0;" if cut_out else "",
+        "finish": FRESH if coat else finish,
+        # A wheel turns, so there's no low side to it: all round the tread, and out from the rim.
+        "low": "0.75 * smoothstep(0.1, 0.36, length(p.yz))" if treads else "smoothstep(0.1 + Dirt.r * 0.4, -0.4 + Dirt.r * 0.2, p.z + (grime - 0.5) * 0.5)",
+        "thrown": "0.0" if treads else "1.0", "sticks": "0.7" if treads else "1.0",
+        "carved": CARVED if treads else "", "edges": "0.1" if coat else "0.05", "wavy": "0.075" if coat else "0.05",
+        "coat": COAT if coat else "Mask = TEX(BaseC, UV).a > 0.4 ? 1.0 : 0.0;" if cut_out else "",
     }, outputs)
+
+
+def if_fine(graph):
+    """1, or 0 at the lowest quality, for which Unreal then leaves out what only 1 asks for."""
+    which = graph.node(unreal.MaterialExpressionQualitySwitch)
+    for value, name in ((1.0, "Default"), (0.0, "Low")):
+        if not mel.connect_material_expressions(graph.node(unreal.MaterialExpressionConstant, r=value), "", which, name):
+            problems.append("%s: quality %s not connected" % (graph.name, name))
+    return which
 
 
 def car_glass(noise):
@@ -1407,7 +1563,7 @@ def car_glass(noise):
     graph.feed("Crack", graph.node(unreal.MaterialExpressionVertexColor), "R")
     graph.feed("From", graph.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1))
     graph.feed("Dirt", graph.node(unreal.MaterialExpressionVectorParameter, parameter_name="Dirt", default_value=unreal.LinearColor(0, 0, 0, 0)), "RGBA")
-    graph.textures(Noise=noise)
+    graph.textures(Noise=noise, Wear=unreal.load_asset("/Game/Art/Textures/T_Wear"))
     return graph.finish(GLASS, {"Rough": (F1, P.MP_ROUGHNESS), "Spec": (F1, P.MP_SPECULAR), "Opacity": (F1, P.MP_OPACITY)})
 
 
@@ -1454,7 +1610,7 @@ def pictures_of(noise, folder):
         if orm:
             pictures["BaseR"] = load(picture, "orm", "jpg")
         return car_part(name, noise, unreal.LinearColor(1, 1, 1), "TEX(BaseR, UV).g" if orm else "0.3", "TEX(BaseR, UV).b" if orm else more.pop("metal"), dust,
-                        base="TEX(BaseC, UV).rgb" + (" * lerp(0.4, 1.0, TEX(BaseR, UV).r)" if orm else ""), scars=scars, pictures=pictures, **more)
+                        base="TEX(BaseC, UV).rgb" + (" * lerp(0.4, 1.0, TEX(BaseR, UV).r)" if orm else ""), scars=scars, pictures=pictures, finish=BRIGHT if orm else "", **more)
     return load, part
 
 
@@ -2096,6 +2252,8 @@ def everything():
 
 def cars(noise):
     color = unreal.LinearColor
+    for name in ("wear", "bumps"):
+        texture(os.path.join(UNREAL, "Art", "wear", name + ".png"), "T_" + name.capitalize(), "four")
     slots = dict(car_slots(noise), **trailer_slots(noise), **{
         "Paint": car_part("M_CarPaint", noise, color(0.42, 0.045, 0.03), "0.38", "0.25", "1.0", coat=True),
         "Primer": car_part("M_CarPrimer", noise, color(0.9, 0.9, 0.9), "0.75", "0.0", "1.0"),

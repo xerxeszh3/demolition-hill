@@ -68,7 +68,7 @@ namespace
 		case Muck::Steam:
 			return FLinearColor(0.9f, 0.9f, 0.92f);
 		case Muck::Soot:
-			return FLinearColor(0.06f, 0.057f, 0.055f);
+			return FLinearColor(0.035f, 0.034f, 0.034f);
 		default:
 			return FLinearColor(0.16f, 0.105f, 0.07f);
 		}
@@ -267,7 +267,8 @@ void ADHSpray::DrawPuffs()
 		const dh::port::Puff& Puff = Now[Order[i].Value];
 		const FVector At = DHConvert::Position(Puff.at);
 		const FVector ToEye = (From - At).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
-		const FQuat Turn = FQuat(ToEye, Puff.seed * UE_TWO_PI + Puff.age * (Puff.seed - 0.5)) * FRotationMatrix::MakeFromZ(ToEye).ToQuat();
+		// Never far from upright: the picture has the light coming from above.
+		const FQuat Turn = FQuat(ToEye, (Puff.seed - 0.5) * (0.7 + Puff.age * 0.3)) * FRotationMatrix::MakeFromZ(ToEye).ToQuat();
 		Places[i] = FTransform(Turn, At, FVector(Puff.size * 2.0));  // the plane is 1 m across
 		const FLinearColor Color = PuffColor(Puff.muck);
 		const double Age = Puff.age / Puff.life;

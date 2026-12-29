@@ -134,6 +134,7 @@ Everything else is generated at runtime by GPL-3.0 code in this repository:
 | Surface, car paint and tyre shaders | `game/shaders/` |
 | Dust, sparks, smoke puffs, chain-link fence pattern | `game/scripts/vehicle/car_effects.gd`, `game/scripts/track/fair_dressing.gd` |
 | Lump of mud for the Unreal port (`unreal/Art/Clod.obj`), its snow and flying dirt | A ball with its corners pushed about at random; `unreal/Scripts/import_art.py`, `unreal/Source/DemolitionHill/DHSpray.cpp` |
+| What the Unreal port's cars wear with: chips, scratches, grime, mud, dents and smoke (`unreal/Art/wear/`) | `unreal/Scripts/wear_textures.py` |
 | Landscapes of the Unreal port: trees, shrubs, cacti, corn, grass, boulders (`unreal/Art/land/`), the ground, water and buildings | `unreal/Scripts/grow_plants.py`, `unreal/Scripts/import_art.py`, `unreal/Source/DemolitionHill/Core/src/land.cpp`, `unreal/Source/DemolitionHill/DHLand.cpp` |
 | Arcade races of the Unreal port: crates, items, plates, flames and their pictures (`unreal/Art/arcade/`) | `unreal/Scripts/build_items.py`, `unreal/Scripts/import_art.py` |
 | Boards painted on the Unreal port's walls (`unreal/Art/boards.jpg`; firms that don't exist) | `unreal/Scripts/paint_boards.py`, with the letters above (SIL OFL 1.1) |
