@@ -158,6 +158,8 @@ private:
 	void Show(FDHPart& Part);
 	/** Has every material drawn on bent metal once, out of sight: the first time one is, it's grey for a moment. */
 	void WarmUp();
+	/** Blackens round the engine as it burns. */
+	void Blacken(float DeltaSeconds, double Burns);
 	/** Takes its latest dents a bit further. */
 	void Fold(FDHPart& Part, double DeltaSeconds);
 	ADHDebris* BreakOff(FDHPart& Part, const dh::port::SprayCar& Trace);
@@ -180,6 +182,7 @@ private:
 	std::vector<dh::port::Vec3> Broken;
 	FRandomStream Dice;
 	FLinearColor Burning = FLinearColor::White;
+	float Soot = 0.0f, SootShown = 0.0f;  // 0..1, from a burning engine
 	int32 LampPieces[2] = {INDEX_NONE, INDEX_NONE};  // that hold the headlamps
 	/** Whether this is about the car as it is now, mending it first if need be. */
 	bool CatchUp(uint8 Repairs);

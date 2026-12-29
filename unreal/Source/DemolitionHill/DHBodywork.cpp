@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <string_view>
 
+#include "Async/ParallelFor.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -16,6 +17,7 @@
 #include "DHConvert.h"
 #include "DHCrashes.h"
 #include "DHMods.h"
+#include "DHSettings.h"
 #include "DemolitionHill.h"
 
 using dh::damage::Float3;
@@ -31,6 +33,8 @@ namespace
 
 	/** How much of the way a dent still has to go: quick at first, as the car is. */
 	double ToGo(double Folding) { return FMath::Square(FMath::Max(1.0 - Folding / FoldsIn, 0.0)); }
+
+	constexpr float SootsIn = 14.0f;      // s, an engine that burns as badly as it can
 
 	Float3 ToCar(const FVector3f& V, float Scale) { return {V.X * Scale, V.Z * Scale, V.Y * Scale}; }
 	FVector ToMesh(const Float3& V, double Scale) { return FVector(V.x, V.z, V.y) * Scale; }
@@ -57,14 +61,20 @@ namespace
 		const TSharedRef<FDHPartShape> Shape = MakeShared<FDHPartShape>();
 		std::vector<Float3> Points, Normals;
 		std::vector<int> Triangles;
+		// Metal needs corners to fold at. A Deck makes do with those there are, and windows only crack.
+		const bool bFiner = !UDHUserSettings::OnDeck() && !From->GetName().Contains(TEXT("_Glass"));
 		// Sections may share vertices; give each its own run of them.
 		for (const FStaticMeshSection& Section : Lod.Sections)
 		{
 			FDHPartShape::FSection& Mine = Shape->Sections.AddDefaulted_GetRef();
 			Mine.First = int32(Points.size());
 			Mine.Slot = Section.MaterialIndex;
-			Mine.bGlass = From->GetStaticMaterials()[Section.MaterialIndex].MaterialSlotName.ToString().StartsWith(TEXT("Lamps"));  // that breaks where it's hit; windows are Panes
+			const FString Slot = From->GetStaticMaterials()[Section.MaterialIndex].MaterialSlotName.ToString();
+			Mine.bGlass = Slot.StartsWith(TEXT("Lamps"));  // that breaks where it's hit; windows are Panes
 			TMap<uint32, int32> Placed;
+			std::vector<Float3> Its, Facing;
+			std::vector<int> Corners;
+			Corners.reserve(Section.NumTriangles * 3);
 			for (uint32 i = 0; i < Section.NumTriangles * 3; ++i)
 			{
 				const uint32 Corner = Indices[Section.FirstIndex + i];
@@ -72,13 +82,30 @@ namespace
 				if (!At)
 				{
 					At = &Placed.Add(Corner, Placed.Num());
-					Points.push_back(ToCar(Positions.VertexPosition(Corner), 0.01f));
-					Normals.push_back(ToCar(FVector3f(Rest.VertexTangentZ(Corner)), 1.0f));
+					Its.push_back(ToCar(Positions.VertexPosition(Corner), 0.01f));
+					Facing.push_back(ToCar(FVector3f(Rest.VertexTangentZ(Corner)), 1.0f));
 					Shape->UVs.Add(FVector2D(Rest.GetVertexUV(Corner, 0)));
 					Shape->Colors.Add(Colors.GetNumVertices() > Corner ? Colors.VertexColor(Corner) : FColor::White);
 				}
-				Mine.Triangles.Add(*At);
-				Triangles.push_back(Mine.First + *At);
+				Corners.push_back(*At);
+			}
+			if (bFiner && !Slot.StartsWith(TEXT("Seats")))
+			{
+				for (const dh::port::Midway& New : dh::port::refine(Its, Facing, Corners))
+				{
+					const int32 A = Mine.First + New.a, B = Mine.First + New.b;
+					const FVector2D UV = (Shape->UVs[A] + Shape->UVs[B]) * 0.5;
+					const FColor One = Shape->Colors[A], Other = Shape->Colors[B];
+					Shape->UVs.Add(UV);
+					Shape->Colors.Add(FColor(uint8((One.R + Other.R) / 2), uint8((One.G + Other.G) / 2), uint8((One.B + Other.B) / 2), uint8((One.A + Other.A) / 2)));
+				}
+			}
+			Points.insert(Points.end(), Its.begin(), Its.end());
+			Normals.insert(Normals.end(), Facing.begin(), Facing.end());
+			for (const int Corner : Corners)
+			{
+				Mine.Triangles.Add(Corner);
+				Triangles.push_back(Mine.First + Corner);
 			}
 			Mine.Count = int32(Points.size()) - Mine.First;
 		}
@@ -483,6 +510,7 @@ void UDHBodywork::Step(float DeltaSeconds, const dh::port::SprayCar& Trace, dh::
 			Ground = FMath::Min(Ground, Trace.pose.to_local_direction(Wheel.at - Trace.pose.origin).y);
 		}
 	}
+	Blacken(DeltaSeconds, Trace.burning);
 	Broken.clear();
 	Wreck.step(DeltaSeconds, Trace.pose, Trace.velocity, Trace.speed, Ground);
 	for (const dh::port::Impact& Impact : Wreck.impacts())
@@ -565,6 +593,24 @@ void UDHBodywork::Step(float DeltaSeconds, const dh::port::SprayCar& Trace, dh::
 	if (!Wreck.broken_off().empty())
 	{
 		Shine(Burning);
+	}
+}
+
+void UDHBodywork::Blacken(float DeltaSeconds, double Burns)
+{
+	constexpr float Noticed = 0.02f;
+	Soot = FMath::Min(Soot + float(Burns) * DeltaSeconds / SootsIn, 1.0f);
+	if (Soot - SootShown < Noticed)
+	{
+		return;
+	}
+	SootShown = Soot;
+	for (UMaterialInstanceDynamic* Skin : Skins)
+	{
+		if (Skin)
+		{
+			Skin->SetScalarParameterValue(TEXT("Soot"), Soot);
+		}
 	}
 }
 
@@ -667,7 +713,9 @@ void UDHBodywork::Show(FDHPart& Part)
 		Below.SetNumUninitialized(Section.Count);
 		UVs.Append(&Part.Shape->UVs[Section.First], Section.Count);
 		Colors.Append(&Part.Shape->Colors[Section.First], Section.Count);
-		for (int32 i = 0; i < Section.Count; ++i)
+		// Tens of thousands of them, and the frame waits.
+		constexpr int32 AtOnce = 2048;
+		ParallelFor(TEXT("DHBodywork"), Section.Count, AtOnce, [&](int32 i)
 		{
 			const int32 At = Section.First + i;
 			Points[i] = ToMesh(Metal.points()[At], 100.0);
@@ -695,8 +743,8 @@ void UDHBodywork::Show(FDHPart& Part)
 			Part.Behind[At] = bGone || Part.bAtOnce ? FVector3f::ZeroVector : Part.Going[At] + Part.Behind[At] * Left - To;
 			Part.Going[At] = To;
 			Behind[i] = FVector2D(Part.Behind[At].X, Part.Behind[At].Y);
-			Below[i] = FVector2D(Part.Behind[At].Z, 0.0);
-		}
+			Below[i] = FVector2D(Part.Behind[At].Z, Metal.mask()[At * 4 + 2] / 255.0);  // and how sharply it's folded
+		});
 		if (bNew)
 		{
 			Part.Bent->CreateMeshSection(s, Points, Section.Triangles, Normals, UVs, Hurt, Behind, Below, Colors, TArray<FProcMeshTangent>(), false);
@@ -867,10 +915,12 @@ void UDHBodywork::Repair()
 		Part.Whole->SetRelativeTransform(FTransform(MeshTurn));
 		Part.Whole->SetVisibility(true);
 	}
+	Soot = SootShown = 0.0f;
 	for (UMaterialInstanceDynamic* Skin : Skins)
 	{
 		if (Skin)
 		{
+			Skin->SetScalarParameterValue(TEXT("Soot"), 0.0f);
 			Skin->SetScalarParameterValue(TEXT("Worn"), 0.0f);
 			Skin->SetScalarParameterValue(TEXT("Folding"), 0.0f);
 		}
