@@ -1,10 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """What package.bat has made, ready to hand out: a zip for everything, and an installer for Windows.
 
-    python unreal/Scripts/release.py 0.2.0 [C:\\path\\to\\ISCC.exe]
+    python unreal/Scripts/release.py 0.2.0 [C:\\path\\to\\ISCC.exe] [--publish]
 
 They end up in build/release/VERSION, with their checksums. ISCC.exe is Inno
-Setup's compiler (jrsoftware.org); without it there's no installer.
+Setup's compiler (jrsoftware.org); without it there's no installer, and the
+game can't update itself to that version.
+
+A version like 0.4.0-beta.1 is a beta: only who has chosen betas gets it. The
+game has to know which it is, so before package.bat, ProjectVersion in
+unreal/Config/DefaultGame.ini has to be the same.
+
+--publish puts them on GitHub with gh, which has to be logged in as somebody
+who may; players are offered it from then on.
 """
 import hashlib
 import pathlib
@@ -15,6 +23,7 @@ import sys
 import zipfile
 
 TOP = pathlib.Path(__file__).resolve().parents[2]
+REPO, TAG = "xerxeszh3/demolition-hill", "unreal-v"  # where the game looks: dh/port/updates.hpp
 READ_ME = """DEMOLITION HILL, THE UNREAL VERSION {version}
 An early test version, for Windows, Steam Deck and Linux.
 
@@ -47,6 +56,11 @@ Source code: https://github.com/xerxeszh3/demolition-hill/tree/unreal-v{version}
 """
 
 
+def known_as(ini: pathlib.Path) -> str:
+    found = re.search(r"^ProjectVersion=(.*)$", ini.read_text(encoding="utf-8"), re.MULTILINE)
+    return found[1].strip() if found else "nothing"
+
+
 def nameless(game: pathlib.Path) -> None:
     """The compiler leaves the paths it worked in, and with them whose computer it was."""
     who = pathlib.Path.home().name
@@ -62,8 +76,16 @@ def nameless(game: pathlib.Path) -> None:
 
 
 def main() -> None:
-    version = sys.argv[1]
-    assert re.fullmatch(r"\d+\.\d+\.\d+", version), "a version is like 0.2.0"
+    publish = "--publish" in sys.argv
+    given = [each for each in sys.argv[1:] if each != "--publish"]
+    version, iscc = given[0], given[1] if len(given) > 1 else None
+    numbers = re.fullmatch(r"(\d+\.\d+\.\d+)(-beta\.\d+)?", version)
+    assert numbers, "a version is like 0.2.0 or 0.2.0-beta.1"
+    if publish and not iscc:
+        sys.exit("without the installer nobody's game could update itself: say where ISCC.exe is")
+    packaged = known_as(TOP / "unreal" / "Config" / "DefaultGame.ini")
+    if packaged != version:
+        sys.exit(f"the game takes itself for {packaged}: set ProjectVersion in unreal/Config/DefaultGame.ini to {version}, and package it again")
     out = TOP / "build" / "release" / version
     game = out / "Demolition Hill"
     if out.exists():
@@ -76,15 +98,20 @@ def main() -> None:
     with zipfile.ZipFile(made[0], "w", zipfile.ZIP_DEFLATED, compresslevel=6) as box:
         for file in sorted(p for p in game.rglob("*") if p.is_file()):
             box.write(file, file.relative_to(out))
-    if len(sys.argv) > 2:
+    if iscc:
         name = f"DemolitionHill-Unreal-{version}-Windows-Setup"
-        subprocess.run([pathlib.Path(sys.argv[2]).resolve(), "/Qp", f"/DVersion={version}", f"/DFrom={game}", f"/DTo={out}", f"/DName={name}", str(TOP / "unreal" / "Scripts" / "installer.iss")], check=True)
+        subprocess.run([pathlib.Path(iscc).resolve(), "/Qp", f"/DVersion={version}", f"/DNumbers={numbers[1]}", f"/DFrom={game}", f"/DTo={out}", f"/DName={name}", str(TOP / "unreal" / "Scripts" / "installer.iss")], check=True)
         made.append(out / (name + ".exe"))
     sums = "".join(f"{hashlib.sha256(each.read_bytes()).hexdigest()}  {each.name}\n" for each in made)
     (out / "SHA256SUMS.txt").write_text(sums, newline="\n")
     for each in made:
         print(each.name, each.stat().st_size, "bytes")
     print(sums, end="")
+    if publish:
+        commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=TOP, check=True, capture_output=True, text=True).stdout.strip()
+        kind = "--prerelease" if numbers[2] else "--latest"
+        subprocess.run(["gh", "release", "create", TAG + version, "--repo", REPO, "--title", f"Demolition Hill Unreal {version}", "--notes", f"Demolition Hill Unreal {version}", kind, "--target", commit,
+                        *map(str, made), str(out / "SHA256SUMS.txt")], check=True)
 
 
 if __name__ == "__main__":
