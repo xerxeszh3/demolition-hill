@@ -21,8 +21,11 @@ constexpr double kLeastThrottle = 0.15;
 constexpr double kHeldOver = 1.1, kLeastHeld = 0.5;  // of what there's grip for
 constexpr double kAirborneLoad = 0.6;                // of one wheel's usual load
 constexpr double kBothDrive = 0.5;
-constexpr double kBrakeSlip = 1.3;
+constexpr double kBrakeSlip = 1.3, kBrakeSlipOurs = 1.1;
 constexpr double kLeastBrake = 0.08;
+// Of the front tyres' best slip angle that a floored brake leaves them, and of
+// the back ones' slip that braking may take in a turn.
+constexpr double kBrakeTurned = 0.5, kBrakeTurning = 0.6;
 constexpr double kBrakeShut = 12.0;
 constexpr double kBrakeOpen = 3.0;
 constexpr double kEaseGain = 4.0;
@@ -202,12 +205,31 @@ double ease_throttle(const Chassis& car, double limit, double wanted, double ang
     return std::clamp(eased, std::min(kLeastThrottle, held * kLeastHeld), std::min(mix(held * kHeldOver, 1.0, drift), 1.0));
 }
 
+// How much of its best slip a pair of wheels brakes with. In a turn the inside
+// one has next to no weight on it: what it does matters as little.
+double braking_slip(const Chassis& car, int left) {
+    double sum = 0.0, loads = 0.0;
+    for (int i = left; i < left + 2; ++i) {
+        const vehicle::WheelOutput& w = wheel(car, i);
+        if (car.hits()[static_cast<std::size_t>(i)].hit) {
+            sum += w.suspension_force * std::min(w.slip_ratio / wheel_grip(car, i).ratio, 0.0);
+            loads += w.suspension_force;
+        }
+    }
+    return loads > 0.0 ? -sum / loads : 0.0;
+}
+
 double ease_brake(const Chassis& car, double limit, double dt) {
     if (std::abs(car.ground_speed()) < kCatchFrom) {
         return std::min(limit + kEaseShut * dt, 1.0);
     }
     const double cornering = std::clamp(std::abs(rear_slide(car)) / rear_grip(car).angle, 0.0, 1.0);
     double spare = 1.0;
+    if (!car.on_edges) {
+        const double front = braking_slip(car, vehicle::kFrontLeft), rear = braking_slip(car, vehicle::kRearLeft);
+        spare = 1.0 - std::max(front, rear / mix(1.0, kBrakeTurning, cornering)) / kBrakeSlipOurs;
+        return std::clamp(limit + std::clamp(spare * kEaseGain, -kBrakeShut, kBrakeOpen) * dt, kLeastBrake, 1.0);
+    }
     for (int i = 0; i < vehicle::kWheelCount; ++i) {
         if (!car.hits()[static_cast<std::size_t>(i)].hit) {
             continue;
@@ -256,16 +278,18 @@ double everyday_lock(const Chassis& car) {
     return kEveryday.max_angle_at(car.ground_speed());
 }
 
-double limit_lock(const Chassis& car, double steer, double correction, double help) {
+// `brake`: how hard it brakes. The front tyres can't do both with all they have.
+double limit_lock(const Chassis& car, double steer, double correction, double help, double brake) {
     const double speed = car.ground_speed();
     if (steer * correction > 0.0 || speed < kCatchFrom) {
         return steer;
     }
     const double side = sign(steer);
-    const double best = std::max(wheel_grip(car, vehicle::kFrontLeft).angle, wheel_grip(car, vehicle::kFrontRight).angle) * limits(car).front;
+    const double best = std::max(wheel_grip(car, vehicle::kFrontLeft).angle, wheel_grip(car, vehicle::kFrontRight).angle) * limits(car).front *
+                        (car.on_edges ? 1.0 : mix(1.0, kBrakeTurned, brake));
     const double slip = (wheel(car, vehicle::kFrontLeft).slip_angle + wheel(car, vehicle::kFrontRight).slip_angle) * 0.5 * side;
     double most = (car.sim().steering().angle() * side + best - slip) / everyday_lock(car);
-    most = mix(1.0, std::clamp(most, 0.0, 1.0), from_catch_speed(speed) * help);
+    most = mix(1.0, std::clamp(most, car.on_edges ? 0.0 : -brake, 1.0), from_catch_speed(speed) * help);
     return side * std::min(std::abs(steer), most);
 }
 
@@ -353,7 +377,7 @@ vehicle::DriverInput DrivingAids::update(const Chassis& car, const BodyState& bo
     out.brake = std::min(raw.brake, brake_limit_);
     const double correction = slide_correction(car, body, slide + slide_rate_ * kLookAhead);
     wheel_ = turn_wheel(car, wheel_, raw.steer, correction, dt);
-    double steer = std::clamp((limit_lock(car, wheel_, correction, help_) + correction * help_) * lock, -1.0, 1.0);
+    double steer = std::clamp((limit_lock(car, wheel_, correction, help_, raw.brake) + correction * help_) * lock, -1.0, 1.0);
     if (drift_ > 0.0 && angle > kDriftGone) {
         const double push = std::clamp(kDriftBite + (wanted_ - angle) * kAnglePull - widening * kAngleDamping, -1.0, 1.0);
         const double peak = std::max(wheel_grip(car, vehicle::kFrontLeft).angle, wheel_grip(car, vehicle::kFrontRight).angle);

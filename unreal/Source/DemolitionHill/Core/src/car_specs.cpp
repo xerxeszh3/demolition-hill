@@ -21,6 +21,8 @@ constexpr double kSpring = 0.8, kDamper = 0.9, kFrontRoll = 0.7, kRearRoll = 1.6
 // DrivingAids.
 constexpr double kFullLock = 0.75, kLockRate = 3.0;  // rad, fractions of it per second
 
+constexpr double kBrakeGrip = 0.6;
+
 struct Spec {
     const char* name;
     double mass, power, grip, nose, height;
@@ -187,6 +189,14 @@ CarSetup car_setup(BodyStyle style) {
     p.suspension.rebound_damping *= kDamper;
     p.front_anti_roll *= kFrontRoll;
     p.rear_anti_roll *= kRearRoll;
+    // How the brakes are shared out goes by where a car's weight is, or the back
+    // wheels of one with a heavy nose lock long before the front ones do. In all
+    // of them both ends give in together where there's this much grip.
+    const double brakes = p.max_brake_torque_front + p.max_brake_torque_rear;
+    const double height = kRideHeight + car.center_of_mass.y;
+    const double front = 0.5 - car.center_of_mass.z / p.wheelbase + kBrakeGrip * height / p.wheelbase;
+    p.max_brake_torque_front = brakes * front;
+    p.max_brake_torque_rear = brakes * (1.0 - front);
     p.steering = {kFullLock, kLockRate, kLockRate, 1e6, p.steering.ackermann};
     const bool muscle = car.built_on == static_cast<int>(BodyStyle::Muscle);
     if (muscle) {

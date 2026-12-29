@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // How the cars answer somebody who drives them hard: with the wheel all the
-// way over, and sliding round on the handbrake.
+// way over, sliding round on the handbrake, and braking in a
+// turn.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -174,12 +175,79 @@ void test_slow() {
     check(most > 20.0, "the handbrake does nothing at walking pace");
 }
 
+std::string car_on(int style, int surface) { return std::string(car_setup(static_cast<BodyStyle>(style)).name) + " on " + name_of(surface); }
+
+// m from 60 mph to a standstill, with the driving aids or with a foot that just stamps.
+double stop_from_60(BodyStyle style, int surface, bool aided) {
+    TestCar car = rolling(style, surface, 26.8);
+    const double from = car.body.pose.origin.z;
+    vehicle::DriverInput keys;
+    keys.brake = 1.0;
+    for (int i = 0; i < 2400 && car.chassis.ground_speed() > 0.3; ++i) {
+        car.tick(keys, kStep);
+        if (!aided) {
+            car.chassis.set_input(keys);
+        }
+    }
+    return from - car.body.pose.origin.z;
+}
+
+// The help with the brakes may not cost what it's there to save.
+void test_stop_from_60_aided_is_no_longer_than_locked_up() {
+    for (const int surface : {kAsphalt, kDirt, kSnow}) {
+        double longest = 0.0, share = 0.0;
+        for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
+            const double aided = stop_from_60(static_cast<BodyStyle>(style), surface, true);
+            const double locked = stop_from_60(static_cast<BodyStyle>(style), surface, false);
+            longest = std::max(longest, aided);
+            share = std::max(share, aided / locked);
+            check(aided < locked * 1.06, car_on(style, surface) + ": stops in " + std::to_string(aided) + " m, and in " + std::to_string(locked) + " with its wheels locked");
+        }
+        std::printf("%-7s from 60 mph in %.1f m at most, %.2f of what locked wheels take\n", name_of(surface), longest, share);
+    }
+}
+
+// Brakes work in a turn as well: the car slows down, goes on turning and
+// keeps its tail in.
+void test_brake_wheel_hard_over_slows_and_still_turns() {
+    for (const int surface : {kAsphalt, kDirt, kSnow}) {
+        double least = 9.0, widest = 0.0;
+        for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
+            TestCar car = rolling(static_cast<BodyStyle>(style), surface, 24.0);
+            vehicle::DriverInput keys;
+            keys.steer = 1.0;
+            keys.throttle = 0.5;
+            for (int i = 0; i < 180; ++i) {
+                car.tick(keys, kStep);
+            }
+            const double before = car.body.linear_velocity.length(), from = heading(car);
+            keys.throttle = 0.0;
+            keys.brake = 1.0;
+            double wide = 0.0;
+            for (int i = 0; i < 180; ++i) {
+                car.tick(keys, kStep);
+                wide = std::max(wide, std::abs(angle(car)));
+            }
+            const double slowed = (before - car.body.linear_velocity.length()) / 1.5 / kGravity;
+            const double turned = std::remainder(heading(car) - from, 360.0);
+            least = std::min(least, slowed);
+            widest = std::max(widest, wide);
+            check(slowed > (surface == kSnow ? 0.29 : 0.4), car_on(style, surface) + ": hardly brakes in a turn, " + std::to_string(slowed) + " g");
+            check(turned > (surface == kSnow ? 5.0 : 12.0), car_on(style, surface) + ": braking takes it straight on, " + std::to_string(turned) + " deg");
+            check(wide < (surface == kSnow ? 27.0 : 18.0), car_on(style, surface) + ": braking brings its tail round, " + std::to_string(wide) + " deg");
+        }
+        std::printf("%-7s brakes with %.2f g in a turn at least, %.0f deg sideways at most\n", name_of(surface), least, widest);
+    }
+}
+
 }  // namespace
 
 int main() {
     test_cornering();
     test_drifts();
     test_slow();
+    test_stop_from_60_aided_is_no_longer_than_locked_up();
+    test_brake_wheel_hard_over_slows_and_still_turns();
     std::printf(failures == 0 ? "all handling checks passed\n" : "%d checks failed\n", failures);
     return failures == 0 ? 0 : 1;
 }
