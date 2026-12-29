@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <vector>
 
 #include "dh/port/car_specs.hpp"
@@ -14,6 +15,7 @@
 #include "dh/port/driving_aids.hpp"
 #include "dh/port/line_driver.hpp"
 #include "dh/port/oval_track.hpp"
+#include "dh/port/ruts.hpp"
 
 struct TestCar {
     using Vec3 = dh::port::Vec3;
@@ -26,6 +28,8 @@ struct TestCar {
     dh::vehicle::GroundSample ground;
     const dh::port::OvalTrack* track = nullptr;  // flat and all one surface without
     dh::port::TrackGround track_ground;
+    std::shared_ptr<dh::port::Ruts> ruts;  // whoever drives there shares them; the ground doesn't give without
+    std::array<dh::port::RutFeel, dh::vehicle::kWheelCount> feels;
     std::array<dh::port::WheelHit, dh::vehicle::kWheelCount> hits;
     Vec3 force, torque;
 
@@ -45,14 +49,19 @@ struct TestCar {
         body.linear_velocity = body.angular_velocity = {};
     }
 
-    void on_track(const dh::port::OvalTrack& oval) {
+    void on_track(const dh::port::OvalTrack& oval, std::shared_ptr<dh::port::Ruts> given = nullptr) {
         track = &oval;
+        ruts = std::move(given);
         track_ground = oval.ground();
     }
 
     void find_ground() {
         for (int i = 0; i < dh::vehicle::kWheelCount; ++i) {
             dh::port::WheelHit& hit = hits[static_cast<std::size_t>(i)];
+            if (track && ruts) {
+                hit = dh::port::land_on(*track, track_ground, *ruts, chassis, i, body.pose, feels[static_cast<std::size_t>(i)], 1.0 / 120.0);
+                continue;
+            }
             const Vec3 mount = body.pose.to_world(chassis.mount(i));
             const dh::port::GroundPlane plane = track ? ground_under(*track, mount) : dh::port::GroundPlane{{}, {0.0, 1.0, 0.0}};
             hit = chassis.land(i, body.pose, plane.point, plane.normal);
@@ -68,6 +77,9 @@ struct TestCar {
     // Wheels and weight. Returns what the wheels did, for whatever they stand on.
     dh::port::ChassisForces wheels(double dt) {
         const dh::port::ChassisForces out = chassis.step(dt, body, hits);
+        if (ruts) {
+            dh::port::press_in(*ruts, chassis, body, hits, dt);
+        }
         force += out.drag + Vec3{0.0, -dh::port::kGravity * setup.mass, 0.0};
         for (const dh::port::WheelForce& w : out.wheels) {
             if (w.active) {

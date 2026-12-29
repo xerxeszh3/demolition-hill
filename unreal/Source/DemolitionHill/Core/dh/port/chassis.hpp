@@ -29,6 +29,9 @@ struct WheelHit {
     double compression = 0.0;    // m, 0 = full droop
     Vec3 ground_velocity;        // of a moving body under the wheel, at `point`
     bool blocks_reverse = false; // the trailer deck: braking there never selects reverse
+    bool on_track = false;       // on the ground itself, which gives way: see ruts.hpp
+    Vec3 uphill;                 // in the ground's plane: m it rises per metre, where it isn't level under the tyre
+    double rising = 0.0;         // m/s the ground comes up at the wheel, rolling over what's uneven
     vehicle::GroundSample ground;
 };
 

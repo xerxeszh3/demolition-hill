@@ -797,10 +797,10 @@ int test_race(vehicle::Paving paving, const char* name, Shape shape = Shape::Ova
     std::vector<LapClock> clocks(kCars);
     RaceRound race;
     race.start(kCars, 4, track.lap_length());
+    const auto ruts = std::make_shared<Ruts>(track);
     for (int i = 0; i < kCars; ++i) {
         TestCar& car = cars.emplace_back(static_cast<BodyStyle>(i % static_cast<int>(BodyStyle::Count)), 1);
-        car.track = &track;
-        car.track_ground = track.ground();
+        car.on_track(track, ruts);
         const TrackCoords slot = grid_slot(track, i, kCars);
         car.body.pose = track.pose_at(slot.along, slot.lateral);
         car.body.pose.origin += car.body.pose.up * 0.72;

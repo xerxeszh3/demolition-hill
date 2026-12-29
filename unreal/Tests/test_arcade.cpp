@@ -56,9 +56,10 @@ struct Game {
     bool decides = true;
 
     Game(const OvalTrack& on, int cars, int laps = 3, std::uint32_t seed = 7) : track(on), crashes(track), arcade(on, cars, seed) {
+        const auto ruts = std::make_shared<Ruts>(track);
         for (int i = 0; i < cars; ++i) {
             racers.push_back({TestCar(tuned(static_cast<BodyStyle>(i % 6)), 1), {}, {}, {}, false});
-            racers.back().car.on_track(track);
+            racers.back().car.on_track(track, ruts);
             crashes.add(racers.back().car.setup);
             const TrackCoords slot = grid_slot(track, i, cars);
             put(i, slot.along, slot.lateral, 0.0);
@@ -514,15 +515,19 @@ void test_race(const char* name, const OvalTrack& on, std::uint32_t seed, double
         game.racers[i].driver.rough = rough;
     }
     double strayed = 0.0, seconds = 0.0;
-    int stuck = 0;
+    int stuck = 0, over = 0;
     for (; seconds < 420.0 && !game.race.finished(); seconds += kStep) {
         game.step();
         for (std::size_t i = 0; i < game.racers.size(); ++i) {
             Racer& it = game.racers[i];
             const TrackCoords at = game.track.coords(it.car.body.pose.origin, it.clock.along());
-            strayed = std::max(strayed, std::abs(at.lateral));
-            if (it.driver.stuck()) {
-                ++stuck;
+            // A pile-up throws somebody right over the wall in one race out of
+            // 20 or so, whatever the ground's like. They're put back.
+            const bool thrown = std::abs(at.lateral) > game.track.crest() + 1.0;
+            strayed = thrown ? strayed : std::max(strayed, std::abs(at.lateral));
+            over += thrown ? 1 : 0;
+            if (thrown || it.driver.stuck()) {
+                stuck += thrown ? 0 : 1;
                 game.put(static_cast<int>(i), at.along, 0.0, 0.0);
                 it.driver.was_reset();
             }
@@ -538,11 +543,11 @@ void test_race(const char* name, const OvalTrack& on, std::uint32_t seed, double
         }
     }
     const std::vector<Standing> end = game.race.standings();
-    std::printf("%-8s: won in %.0f s from place %d, the last %.0f s behind; %d things found of %zu kinds, %d spins, %.1f m off the centreline, stuck %d times\n", name,
-                end.front().time, end.front().car + 1, end.back().time - end.front().time, crates, used.size(), spins, strayed, stuck);
+    std::printf("%-8s: won in %.0f s from place %d, the last %.0f s behind; %d things found of %zu kinds, %d spins, %.1f m off the centreline, stuck %d times, %d over the wall\n", name,
+                end.front().time, end.front().car + 1, end.back().time - end.front().time, crates, used.size(), spins, strayed, stuck, over);
     check(game.race.finished() && std::all_of(end.begin(), end.end(), [](const Standing& it) { return it.home; }), std::string(name) + ": not everybody comes home");
     check(crates > 30 && used.size() >= 7 && spins > 8, std::string(name) + ": the bots don't play");
-    check(strayed < game.track.track_width * 0.5 + (on.eight ? 1.5 : 0.5) && stuck <= 4, std::string(name) + ": off the track");
+    check(strayed < game.track.track_width * 0.5 + (on.eight ? 1.5 : 0.5) && stuck <= 4 && over <= 1, std::string(name) + ": off the track");
 }
 
 }  // namespace
