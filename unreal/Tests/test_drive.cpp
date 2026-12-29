@@ -558,6 +558,51 @@ bool test_torque(const std::vector<CarSetup>& cars) {
     return holds.done();
 }
 
+// g. Out of a turn in top: the foot to the floor has the automatic change
+// down, and it pulls about as well as somebody who shifts. Half the pedal doesn't.
+double out_of_a_turn(const CarSetup& setup, int ground, bool shifts, double pedal, int& lowest, int& changes) {
+    Player me(setup, ground, false);
+    me.roll(27.0);
+    me.drive(0.5);
+    RevShifter shifter;
+    for (int i = 0; i < 4000 && me.speed() > 18.0; ++i) {  // rolls out, into top
+        me.car.tick(shifts ? shifter.update({}, me.car.chassis, kStep) : vehicle::DriverInput{}, kStep);
+    }
+    int was = me.gearbox();
+    lowest = was;
+    changes = 0;
+    double t = 0.0;
+    for (; t < 15.0 && me.speed() < 30.0; t += kStep) {
+        vehicle::DriverInput keys;
+        keys.throttle = pedal;
+        me.car.tick(shifts ? shifter.update(keys, me.car.chassis, kStep) : keys, kStep);
+        changes += me.gearbox() != was ? 1 : 0;
+        was = me.gearbox();
+        lowest = std::min(lowest, was);
+    }
+    return t;
+}
+
+bool test_kickdown(const std::vector<CarSetup>& cars) {
+    Section holds("g. the automatic kicks down");
+    double worst = 0.0;
+    for (const CarSetup& setup : cars) {
+        for (const int ground : kGrounds) {
+            const std::string who = say("%s on %s", setup.name, name_of(ground));
+            int lowest = 0, changes = 0, ignored = 0;
+            const double manual = out_of_a_turn(setup, ground, true, 1.0, lowest, ignored);
+            const double automatic = out_of_a_turn(setup, ground, false, 1.0, lowest, changes);
+            worst = std::max(worst, automatic / manual);
+            holds.check(automatic < manual * 1.1, who + say(": %.1f s from 18 to 30 m/s, %.1f shifted by hand", automatic, manual));
+            holds.check(lowest == 2 && changes <= 2, who + say(": down to %d in %d changes", lowest, changes));
+            out_of_a_turn(setup, ground, false, 0.5, lowest, changes);
+            holds.check(lowest == 3, who + ": changes down on half the pedal");
+        }
+    }
+    std::printf("   out of a turn the automatic takes %.2f of the manual's time at most\n", worst);
+    return holds.done();
+}
+
 void record(const std::vector<CarSetup>& cars) {
     for (const CarSetup& setup : cars) {
         std::printf("    {");
@@ -591,6 +636,7 @@ int main(int count, char** words) {
     good = test_pedal(cars) && good;
     good = test_speed(cars) && good;
     good = test_torque(cars) && good;
+    good = test_kickdown(cars) && good;
     std::puts(good ? "all driving checks passed" : "some driving checks failed");
     return good ? 0 : 1;
 }

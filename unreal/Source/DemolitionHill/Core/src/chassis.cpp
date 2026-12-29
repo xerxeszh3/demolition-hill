@@ -12,6 +12,7 @@ constexpr double kBrakePressed = 0.1;
 constexpr double kResting = 0.15;  // of a pedal: no more than a foot on it, or a worn trigger
 constexpr double kClearly = 0.05;  // more than the other pedal
 constexpr double kReverseBelow = 3.0;  // m/s ahead a manual's reverse goes in at
+constexpr double kFloored = 0.9, kKickdown = 0.6;  // of the throttle, and of the redline in the gear below
 constexpr double kIdlePull = 0.05;     // of the throttle
 constexpr double kDriveBelow = 3.0, kDriveAfter = 1.0, kDriveAnyway = 2.5;  // m/s backwards, s and s
 // Lean (sine) at which a tyre is fully on its edge. Next to nothing, but it
@@ -104,6 +105,15 @@ vehicle::DriverInput Chassis::to_gearbox(bool stays, double dt) {
         }
     } else {
         turning_back_ = 0.0;
+    }
+    if (automatic && now > 1 && out.throttle > kFloored && !sim_.telemetry().shifting) {
+        // Down a gear with the foot to the floor. The gearbox does that by
+        // itself only when it's all but idling.
+        const vehicle::GearboxParams& box = params_.gearbox;
+        const double lower = ground_speed_ / params_.wheel_radius * box.forward_ratios[static_cast<std::size_t>(now) - 2] * box.final_drive * 30.0 / kPi;
+        if (lower < params_.engine.redline_rpm * kKickdown) {
+            out.gear = now - 1;  // for one tick, as above
+        }
     }
     if (automatic && now >= 0 && stopped && out.brake <= kResting) {
         out.brake = std::min(out.brake, kBrakePressed);  // not enough to ask for reverse
