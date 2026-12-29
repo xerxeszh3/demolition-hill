@@ -318,7 +318,7 @@ void UDHUserSettings::ApplyNonResolutionSettings()
 int32 UDHUserSettings::Quality() const
 {
 	// Unreal would have the resolution go with it.
-	for (int32 Level = 0; Level < 4; ++Level)
+	for (int32 Level = 0; Level <= TopQuality(); ++Level)
 	{
 		Scalability::FQualityLevels Plain;
 		Plain.SetFromSingleQualityLevel(Level);
@@ -334,7 +334,7 @@ int32 UDHUserSettings::Quality() const
 void UDHUserSettings::SetQuality(int32 Level)
 {
 	const int32 Before = Resolution();  // comes along with the level otherwise
-	SetOverallScalabilityLevel(FMath::Clamp(Level, 0, 3));
+	SetOverallScalabilityLevel(FMath::Clamp(Level, 0, TopQuality()));
 	SetResolution(Before);
 }
 

@@ -445,7 +445,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-menutest=editor` | Only the track editor: draws a track with mouse, keys and gamepad, drives it, saves it, races it and deletes it |
 | `-menutest=code -code=CODE` | Codes that are none, that nobody hosts, and one's own. Needs the internet |
 | `-steamdeck` | Pretends to be on a Steam Deck: its settings, its buttons' names, larger writing |
-| `-quality=0..3` | In a test: the quality, low to best |
+| `-quality=0..4` | In a test: the quality, low to cinematic |
 | `-upscaler=0..2`, `-resolution=33..100`, `-sharpness=0..1` | In a test: TSR, FSR or TAA, and how |
 | `-lessdelay=0..2`, `-norays`, `-count` | In a test: Anti-Lag 2 or Reflex, no ray tracing, frames a second in the corner |
 | `-menutest=deck -steamdeck` | The menus by gamepad alone, letters and all |

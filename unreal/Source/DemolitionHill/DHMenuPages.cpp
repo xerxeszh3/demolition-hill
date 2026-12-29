@@ -716,13 +716,13 @@ FDHMenuPage ADHGameMode::GraphicsPage(TFunction<void()> Back)
 		Settings->ApplyNonResolutionSettings();
 		Settings->SaveSettings();
 	};
-	Page.Rows.Add(Choice(TEXT("Quality"), TEXT("Shadows, light, reflections, smoke and the like. Turn it down if the game stutters."), [Settings] {
+	Page.Rows.Add(Choice(TEXT("Quality"), TEXT("Shadows, light, reflections, smoke and the like. Turn it down if the game stutters. Cinematic is for pictures, and cards with a lot to spare."), [Settings] {
 		const int32 Level = Settings->Quality();
-		const TCHAR* Names[] = {TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Best")};
-		return FString(Level >= 0 && Level < 4 ? Names[Level] : TEXT("Mixed"));
+		const TCHAR* Names[] = {TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Best"), TEXT("Cinematic")};
+		return FString(Level >= 0 && Level <= UDHUserSettings::TopQuality() ? Names[Level] : TEXT("Mixed"));
 	}, [Settings, Apply](int32 By) {
 		const int32 Level = Settings->Quality();
-		Settings->SetQuality(Level < 0 ? 3 : FMath::Clamp(Level + By, 0, 3));
+		Settings->SetQuality(Level < 0 ? 3 : FMath::Clamp(Level + By, 0, UDHUserSettings::TopQuality()));
 		Apply();
 	}));
 	Page.Rows.Add(Choice(TEXT("Upscaling"), DHPicture::Fsr().IsEmpty() ? TEXT("What fills in the rest where not every pixel is drawn, and smooths the edges. Unreal's TSR looks best, TAA is quicker. AMD's FSR can't be had here.") : TEXT("What fills in the rest where not every pixel is drawn, and smooths the edges: Unreal's TSR, AMD's FSR, or TAA, which is quickest and softest."), [Settings] {
@@ -840,10 +840,10 @@ FDHMenuPage ADHGameMode::AdvancedPage(TFunction<void()> Back)
 	using FLevels = Scalability::FQualityLevels;
 	const auto Part = [&Page, Settings, Apply](const TCHAR* Name, const TCHAR* Note, int32 FLevels::* Which) {
 		Page.Rows.Add(Choice(Name, Note, [Settings, Which] {
-			const TCHAR* const Names[] = {TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Best")};
-			return FString(Names[FMath::Clamp(Settings->Levels().*Which, 0, 3)]);
+			const TCHAR* const Names[] = {TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Best"), TEXT("Cinematic")};
+			return FString(Names[FMath::Clamp(Settings->Levels().*Which, 0, 4)]);
 		}, [Settings, Which, Apply](int32 By) {
-			Settings->Levels().*Which = FMath::Clamp(Settings->Levels().*Which + By, 0, 3);
+			Settings->Levels().*Which = FMath::Clamp(Settings->Levels().*Which + By, 0, UDHUserSettings::TopQuality());
 			Apply();
 		}));
 	};

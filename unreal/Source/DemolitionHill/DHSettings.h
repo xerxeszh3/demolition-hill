@@ -161,7 +161,9 @@ public:
 
 	/** Share of the screen's pixels that are drawn, in percent each way; 0 leaves it to Unreal. */
 	int32 Resolution() const { return FMath::RoundToInt(ScalabilityQuality.ResolutionQuality); }
-	/** 0..3, or -1 for a mixture. */
+	/** The finest there is: Unreal's cinematic one, which would only choke a Deck. */
+	static int32 TopQuality() { return OnDeck() ? 3 : 4; }
+	/** 0..TopQuality(), or -1 for a mixture. */
 	int32 Quality() const;
 	void SetQuality(int32 Level);
 	void SetResolution(int32 Percent);
