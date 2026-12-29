@@ -44,6 +44,9 @@ public:
     // Where a node sits on the undamaged outline: along its face, x for the
     // ends and z for the sides.
     double place(int node) const;
+    // A spot of the metal that's a node's, `share` of the way across it, 0..1.
+    // Half way to its neighbours, or to the corner.
+    double across(int node, double share) const;
     int nearest(int face, double along) const;
     // How far the outline has moved in for good, m.
     double dent(int node) const;

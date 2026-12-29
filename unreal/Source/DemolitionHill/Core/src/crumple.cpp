@@ -32,6 +32,14 @@ double Crumple::place(int node) const {
     return ((node % kPerFace) * 2.0 / (kPerFace - 1) - 1.0) * kOutermost * half(face_of(node));
 }
 
+double Crumple::across(int node, double share) const {
+    const int step = node % kPerFace;
+    const double edge = half(face_of(node));
+    const double low = step == 0 ? -edge : 0.5 * (place(node - 1) + place(node));
+    const double high = step == kPerFace - 1 ? edge : 0.5 * (place(node) + place(node + 1));
+    return low + (high - low) * share;
+}
+
 double Crumple::step_of(int face, double along) const {
     return std::clamp((along / (half(face) * kOutermost) + 1.0) * 0.5 * (kPerFace - 1), 0.0, kPerFace - 1.0);
 }

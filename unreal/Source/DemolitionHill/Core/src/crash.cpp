@@ -221,9 +221,8 @@ void Crashes::press_on_boxes(CrashBody& car, const Pose& place, const BodyState*
         const int face = Crumple::face_of(node);
         const Vec3 out = out_of(face);
         const double length = Crumple::law(face).depth + kInsideCore;
-        const double apart = (car.metal.place(node) - car.metal.place(node % Crumple::kPerFace ? node - 1 : node + 1)) / kPerStrip;
         for (int look = 0; look < kPerStrip; ++look) {
-            const double along = car.metal.place(node) + (look - (kPerStrip - 1) * 0.5) * apart;
+            const double along = car.metal.across(node, (look + 0.5) / kPerStrip);
             double deepest = 0.0;
             Vec3 point, normal;
             for (const double row : kRows) {

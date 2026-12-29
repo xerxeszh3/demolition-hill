@@ -312,6 +312,23 @@ void test_feel() {
     check(hurt.empty(), "a nudge hurts");
 }
 
+void test_corner_beside_truck_clear_of_it_feels_nothing() {
+    const CarSetup sedan = car_setup(BodyStyle::Sedan), truck = truck_setup(vehicle::Paving::Clay);
+    const double clear = 0.05;
+    for (const double side : {-1.0, 1.0}) {
+        // Its nose level with the truck's tail, going by.
+        for (double along = 6.0; along > -6.0; along -= 0.1) {
+            Crashes crashes{OvalTrack()};
+            crashes.bodies = {CrashBody::car(sedan), CrashBody::solid(truck, truck_boxes(truck))};
+            crashes.bodies[0].state.pose.origin = {side * ((sedan.lower.size.x + truck.lower.size.x) * 0.5 + clear), 0.0, along};
+            crashes.bodies[0].state.linear_velocity = {0.0, 0.0, -10.0};
+            crashes.bodies[0].there = crashes.bodies[1].there = true;
+            crashes.step(kStep);
+            check(crashes.bodies[0].force.length() == 0.0, "touches a truck that's 5 cm away");
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -321,6 +338,7 @@ int main() {
     test_all_walls();
     test_rig();
     test_feel();
+    test_corner_beside_truck_clear_of_it_feels_nothing();
     std::printf(failures == 0 ? "all crash checks passed\n" : "%d checks failed\n", failures);
     return failures == 0 ? 0 : 1;
 }
