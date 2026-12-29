@@ -64,13 +64,13 @@ seconds, as `Tests/test_tyres.cpp` drives them:
 
 | | All-terrains | The best | |
 |---|---|---|---|
-| Dry clay | 23.8 / 31.1 | 23.1 / 29.9 | Dirt tyres |
-| Wet clay | 24.9 / 33.8 | 24.1 / 32.3 | Mud tyres |
-| Dry asphalt | 21.9 / 27.7 | 20.4 / 26.0 | Slicks |
-| Wet asphalt | 24.6 / 32.1 | 22.7 / 29.7 | Rain tyres |
-| Snow | 30.9 / 40.8 | 28.4 / 37.4 | Snow tyres |
+| Dry clay | 23.3 / 30.9 | 22.4 / 29.6 | Dirt tyres |
+| Wet clay | 24.8 / 33.1 | 23.9 / 32.0 | Mud tyres |
+| Dry asphalt | 21.4 / 27.4 | 19.9 / 25.6 | Slicks |
+| Wet asphalt | 24.3 / 31.7 | 22.1 / 29.2 | Rain tyres |
+| Snow | 30.9 / 40.2 | 28.4 / 37.0 | Snow tyres |
 
-The wrong ones cost more than the right ones win: slicks take 32.1 / 42.3 on wet asphalt and 39.8 / 52.6 on snow. The
+The wrong ones cost more than the right ones win: slicks take 31.9 / 42.4 on wet asphalt and 40.0 / 52.8 on snow. The
 deeper the water and the faster you go, the more it floats a tyre without channels. All-terrains are what the rest of the game was
 tuned on, so nothing has changed for them. Tyres don't wear, and all stand alike on the trailer's deck. Half of the bots
 fit the best set for the track and weather; in a career it's the more of them the higher the league. The rules are
@@ -90,6 +90,16 @@ The driving aids (`Core/src/driving_aids.cpp`) turn the front wheels as far as t
 car gets 90% of its grip out of a turn at speed, where it used to get about 80%. Pull the handbrake in a turn and the
 tail comes out to some 26 degrees, not round. Keep your foot down and it stays there: the rear tyres spin and push the car on
 round the bend, steering out of the slide takes it wider and steering in brings it tighter. Lift, or steer straight, and it comes back into line.
+Let go of the wheel in a slide and the front wheels turn towards where the car is going, as caster has them do: on snow it's
+straight again in under 2 seconds instead of 3 to 5.
+
+The brakes work in a turn as well. The front tyres are left half of their best slip angle and brake with the rest, so a car with the
+wheel hard over and a foot on the brake loses some 0.45 g on clay and asphalt, where it used to lose 0.25, and still turns. The share
+of the front brakes follows each car's weight.
+
+A gamepad's stick is no key: at speed most of its way is for the few degrees the tyres can use (`DrivingAids::stick`). All the way
+over is the same as a key. A bent front wheel pulls as hard as it does in the Godot game, and no longer nearly three times that.
+
 The Godot game steers as it always did.
 
 ## King of the hill, broken down
@@ -302,6 +312,8 @@ g instead of less than one, and slide as they did before.
 
 Only the two rated points of an engine are published; the parabola through them is ours, and so are the 3.73 axle and the size of
 the carburettor. The same pedal gives the same share of the engine's torque in both gearboxes.
+With the foot to the floor the automatic kicks down a gear when that gives less than 60 % of the redline, so it leaves a turn about as
+fast as somebody who shifts.
 
 A damaged engine keeps its power until half its health is gone and still has 60 % just before it dies, and a bent wheel keeps at
 least 80 % of its grip. The Godot game is harsher: there a battered car takes half a minute to get up to speed. A lamp by the rev counter says
