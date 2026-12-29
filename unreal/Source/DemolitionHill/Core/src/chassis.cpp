@@ -21,6 +21,13 @@ constexpr double kEdgeLean = 0.0005;
 // An axle keeps its tyres flat on the ground until the car has leaned this
 // far; from there it goes up on their edges.
 constexpr double kFlatUntil = 0.2, kOnEdgeFrom = 0.4;
+// A wheel that's locked pushes a wedge of whatever is loose ahead of it, as one
+// going sideways does beside it (SurfaceGrip::plow). On loose gravel cars with
+// anti-lock brakes, which never build one, took 27 % further to stop in NHTSA's
+// tests (SAE 1999-01-1287), and less far on everything firmer, packed snow and
+// clay among it: there's nothing there to push.
+constexpr double kWedge = 2.0, kWedgeFrom = 0.3, kFirmPlow = 0.05;
+constexpr double kWedgeBelow = 1.0;  // m/s it fades out at
 }
 
 vehicle::DriverInput without_resting(const vehicle::DriverInput& pedals) {
@@ -176,7 +183,7 @@ ChassisForces Chassis::step(double dt, const BodyState& body,
         vehicle::WheelContact& c = contacts[i];
         c.in_contact = true;
         c.compression = hit.compression;
-        c.compression_velocity = -v.dot(up);
+        c.compression_velocity = -v.dot(up) + hit.rising;
         c.ground_vx = v.dot(along);
         c.ground_vy = v.dot(sideways[i]);
         c.ground = hit.ground.grip;
@@ -195,7 +202,13 @@ ChassisForces Chassis::step(double dt, const BodyState& body,
         const vehicle::WheelOutput& w = sim_.wheels()[i];
         spin_[i] = std::fmod(spin_[i] - w.omega * dt, 2.0 * kPi);
         if (hits_[i].hit) {
-            out.wheels[i] = {true, up * w.suspension_force + rolling[i] * w.fx + sideways[i] * w.fy, hits_[i].point};
+            // What stands on a slope is pushed down it, however small the slope: that's
+            // how a groove leads a tyre along and an edge has to be climbed.
+            const Vec3 downhill = hits_[i].uphill * -w.suspension_force;
+            const double rolls = contacts[i].ground_vx;
+            const double drags = on_edges ? 0.0 : std::clamp((-w.slip_ratio * (rolls < 0.0 ? -1.0 : 1.0) - kWedgeFrom) / (1.0 - kWedgeFrom), 0.0, 1.0);
+            const double wedge = -std::clamp(rolls / kWedgeBelow, -1.0, 1.0) * kWedge * std::max(hits_[i].ground.grip.plow - kFirmPlow, 0.0) * w.suspension_force * drags;
+            out.wheels[i] = {true, up * w.suspension_force + rolling[i] * (w.fx + wedge) + sideways[i] * w.fy + downhill, hits_[i].point};
         }
     }
     const double speed = body.linear_velocity.length();

@@ -24,6 +24,7 @@
 #include "dh/port/snapshot.hpp"
 #include "dh/port/derby.hpp"
 #include "dh/port/sound.hpp"
+#include "dh/port/ruts.hpp"
 #include "dh/port/spray.hpp"
 
 #include "DHControls.h"
@@ -32,6 +33,7 @@
 
 class ADHCar;
 class ADHTrack;
+struct FDHRuts;
 struct FDHCrashes;
 class ADHTrailer;
 class UBoxComponent;
@@ -413,6 +415,8 @@ private:
 	// Physics thread only once play has begun.
 	dh::port::OvalTrack Oval;
 	dh::port::TrackGround Ground;
+	TSharedPtr<FDHRuts> Earth;
+	std::array<dh::port::RutFeel, dh::vehicle::kWheelCount> Feels;
 	dh::port::CarSetup Spec;
 	dh::port::Chassis Chassis;
 	dh::port::DrivingAids Aids;

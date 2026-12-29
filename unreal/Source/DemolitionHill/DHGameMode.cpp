@@ -148,6 +148,7 @@ void ADHGameMode::StartPlay()
 	Shape.raining = dh::port::rains(Weather, On);
 	UKismetMaterialLibrary::SetScalarParameterValue(World, LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/Art/Materials/Weather.Weather")), TEXT("Wet"), Shape.raining ? 1.0f : 0.0f);
 	Track->Build(Shape);
+	Earth = Track->Ruts();
 	Fair = World->SpawnActor<ADHFair>();
 	Fair->Build(Track, Lamps);
 	Land = World->SpawnActor<ADHLand>();
@@ -647,6 +648,11 @@ void ADHGameMode::Tick(float DeltaSeconds)
 			RunOnlineTestMenu();
 		}
 		return;
+	}
+	if (Earth && !Field->bGuest)
+	{
+		FScopeLock Hold(&Earth->Lock);
+		Earth->Map.settle(DeltaSeconds);
 	}
 	if (Field->bDerby && !Field->bGuest)
 	{
@@ -1222,6 +1228,23 @@ void ADHGameMode::RunDerbyTest()
 /** Writes down how it went, with the frame rate, and quits. */
 void ADHGameMode::Finish(FString Report)
 {
+	if (Earth && Earth->Map.any())
+	{
+		FScopeLock Hold(&Earth->Lock);
+		double Deepest = 0.0, Dug = 0.0, Heaped = 0.0;
+		for (int32 Row = 0; Row < Earth->Map.rows(); ++Row)
+		{
+			for (int32 Column = 0; Column < Earth->Map.columns(); ++Column)
+			{
+				const double Depth = Earth->Map.depth(Row, Column);
+				Deepest = FMath::Max(Deepest, Depth);
+				(Depth > 0.0 ? Dug : Heaped) += FMath::Abs(Depth);
+			}
+		}
+		// Of all cells: the same for a guest as for its host.
+		const double Cells = double(Earth->Map.rows()) * Earth->Map.columns();
+		Report += FString::Printf(TEXT("ruts %.1f cm deep at most; %.3f mm dug in and %.3f heaped up on average\n"), Deepest * 100.0, Dug / Cells * 1000.0, Heaped / Cells * 1000.0);
+	}
 	FrameTimes.Sort();
 	const auto Percentile = [this](double Share) { return FrameTimes.IsEmpty() ? 0.0 : double(FrameTimes[int32((FrameTimes.Num() - 1) * Share)]); };
 	Report = FString::Printf(TEXT("frame ms median %.2f, 99th %.2f, worst %.2f over %d frames\n"), Percentile(0.5), Percentile(0.99), Percentile(1.0), FrameTimes.Num()) + Report;

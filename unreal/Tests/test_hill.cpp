@@ -34,8 +34,9 @@ struct TestRig {
 
     TestRig(const OvalTrack* track, double along) : truck(truck_setup(track ? track->paving : vehicle::Paving::Clay), 1), trailer(trailer_setup(), 1) {
         if (track) {
-            truck.on_track(*track);
-            trailer.on_track(*track);
+            const auto ruts = std::make_shared<Ruts>(*track);
+            truck.on_track(*track, ruts);
+            trailer.on_track(*track, ruts);
             put(rig_poses(*track, along, 0.0, 0.1));
         } else {
             Pose at;
@@ -207,7 +208,7 @@ void test_rides(vehicle::Paving paving, const char* name, bool raining) {
         std::vector<SeenCar> seen(2);
         for (std::size_t i = 0; i < 2; ++i) {
             TestCar& car = cars.emplace_back(seed % 2 ? BodyStyle::Muscle : static_cast<BodyStyle>(i), 1);
-            car.on_track(track);
+            car.on_track(track, rig.truck.ruts);
             Pose at = rig.trailer.body.pose;
             at.origin += at.up * 0.85 + at.back * (i * 5.43 - 2.7);
             car.place(at);
@@ -361,7 +362,7 @@ Mishaps test_round(vehicle::Paving paving, const char* name, double rough, std::
     for (int i = 0; i < kCars; ++i) {
         const std::size_t n = static_cast<std::size_t>(i);
         TestCar& car = cars.emplace_back(static_cast<BodyStyle>(i), 1);
-        car.on_track(track);
+        car.on_track(track, rig.truck.ruts);
         const TrackCoords slot = hill_slot(track, i, kCars);
         Pose at = track.pose_at(slot.along, slot.lateral);
         at.origin += at.up * 0.72;

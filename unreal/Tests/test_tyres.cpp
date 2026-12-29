@@ -117,7 +117,7 @@ Lap lap_of(const OvalTrack& track, BodyStyle style, Tyres tyres) {
     constexpr double kStep = 1.0 / 120.0;
     TestCar car(style, 1);
     car.chassis.tyres = tyres;
-    car.on_track(track);
+    car.on_track(track, std::make_shared<Ruts>(track));
     Pose start = track.pose_at(20.0, track.lane_at(20.0, -2.16));
     start.origin += start.up * 0.72;
     car.place(start);

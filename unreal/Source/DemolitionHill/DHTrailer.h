@@ -10,12 +10,14 @@
 
 #include "dh/port/hill.hpp"
 #include "dh/port/rig.hpp"
+#include "dh/port/ruts.hpp"
 #include "dh/port/spray.hpp"
 
 #include "DHTrailer.generated.h"
 
 class ADHCar;
 class ADHTrack;
+struct FDHRuts;
 class UBoxComponent;
 class UMaterialInstanceDynamic;
 class UPhysicsConstraintComponent;
@@ -96,6 +98,8 @@ private:
 	// Physics thread only once play has begun.
 	dh::port::OvalTrack Oval;
 	dh::port::TrackGround Ground;
+	TSharedPtr<FDHRuts> Earth;
+	std::array<dh::port::RutFeel, dh::vehicle::kWheelCount> Feels;
 	dh::port::Chassis Chassis;
 	double Raise = 0.0;  // rad
 

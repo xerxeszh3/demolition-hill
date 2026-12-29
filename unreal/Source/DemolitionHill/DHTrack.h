@@ -3,15 +3,25 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "HAL/CriticalSection.h"
 
 #include "dh/port/oval_track.hpp"
+#include "dh/port/ruts.hpp"
 #include "dh/port/spray.hpp"
 
 #include "DHTrack.generated.h"
 
 class UMaterialInterface;
 class UProceduralMeshComponent;
+class UTexture2D;
 class UTextureRenderTarget2D;
+
+/** The ground everybody shares: wheels press it in on the physics thread, the game draws it and tells it to others. */
+struct FDHRuts
+{
+	FCriticalSection Lock;
+	dh::port::Ruts Map;
+};
 
 /** The banked oval, the figure eight, the road course or the derby's arena, built from the maths the cars drive on. */
 UCLASS()
@@ -25,6 +35,7 @@ public:
 	void Build(const dh::port::OvalTrack& Shape);
 
 	const dh::port::OvalTrack& Shape() const { return Oval; }
+	const TSharedPtr<FDHRuts>& Ruts() const { return Soil; }
 	/** There's a landscape round it, made of this: that's drawn in place of its own level ground, which stays there to drive on. */
 	void Surround(UMaterialInterface* Earth, bool bInside);
 
@@ -41,6 +52,9 @@ private:
 	/** How wide and long that map is, m. */
 	FVector2D Extent() const;
 	void MakeMarksMap();
+	void MakeRutsMap();
+	/** Brings what's drawn of the ruts up to date. */
+	void FlushRuts();
 	void BuildSurface();
 	void BuildGround();
 	void BuildWall(int32 Section, const dh::port::Outline& Line, bool bOuter);
@@ -62,6 +76,11 @@ private:
 	 */
 	UPROPERTY()
 	TObjectPtr<UTextureRenderTarget2D> Marks;
+
+	/** How deep the ground is pressed in, a texel to a cell of dh::port::Ruts: 128 is as it was built, each step 1 mm. */
+	UPROPERTY()
+	TObjectPtr<UTexture2D> RutsDrawn;
+	TSharedPtr<FDHRuts> Soil;
 
 	struct FMarkCorner
 	{
