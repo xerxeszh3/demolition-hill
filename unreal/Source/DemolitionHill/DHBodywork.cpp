@@ -61,8 +61,9 @@ namespace
 		const TSharedRef<FDHPartShape> Shape = MakeShared<FDHPartShape>();
 		std::vector<Float3> Points, Normals;
 		std::vector<int> Triangles;
-		// Metal needs corners to fold at. A Deck makes do with those there are, and windows only crack.
-		const bool bFiner = !UDHUserSettings::OnDeck() && !From->GetName().Contains(TEXT("_Glass"));
+		// Metal needs corners to fold at. A Deck and the lowest quality make do with
+		// those there are, and windows only crack.
+		const bool bFiner = !UDHUserSettings::OnDeck() && UDHUserSettings::Get()->Levels().ShadingQuality > 0 && !From->GetName().Contains(TEXT("_Glass"));
 		// Sections may share vertices; give each its own run of them.
 		for (const FStaticMeshSection& Section : Lod.Sections)
 		{
