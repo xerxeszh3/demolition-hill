@@ -13,6 +13,10 @@ public:
     // One tick, after Chassis::step. Returns what to hand to set_input.
     vehicle::DriverInput update(const Chassis& car, const BodyState& body, const vehicle::DriverInput& raw, double dt);
 
+    // What a stick pushed so far (-1..1) asks of the wheel. At speed a few
+    // degrees at the front wheels are all the tyres can use, so most of the
+    // stick's way is for those. All the way is all the way, as with a key.
+    static double stick(double pushed, const Chassis& car);
     static double pedal_curve(double pedal, double grip);
     // The share of its full torque an engine gives at `revs`, of its redline,
     // with the throttle opened so far: 0..1 each.

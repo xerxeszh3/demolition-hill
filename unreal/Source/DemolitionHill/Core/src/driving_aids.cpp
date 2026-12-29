@@ -70,6 +70,9 @@ constexpr double kDriftBite = 0.8;    // of the front tyres' peak: what holds ag
 constexpr double kAnglePull = 0.15, kAngleDamping = 0.035;             // of the front tyres' peak per degree and per degree/s
 constexpr double kHandbrakeAngle = 28.0, kHandbrakeAhead = 0.3;        // degrees at which it lets go, s it looks ahead
 constexpr double kDriftSpin = 1.2, kDriftSpinWide = 0.25, kWide = 20.0;  // slip ratio, and as many degrees past the angle asked for
+constexpr double kStickSlip = 0.15;  // of the front tyres' best slip angle that a turn takes on top of what its radius does
+constexpr double kStickFrom = 1.2, kStickFull = 1.8;  // of the back tyres' best slip angle
+constexpr double kStickEnd = 4.0;
 constexpr double kDegrees = 180.0 / kPi;
 
 double mix(double a, double b, double t) { return a + (b - a) * t; }
@@ -310,6 +313,20 @@ double way_ahead(const Chassis& car) {
 double DrivingAids::pedal_curve(double pedal, double grip) {
     const double linear = mix(kPedalLinearNoGrip, kPedalLinearTarmac, std::clamp(grip / kTarmacGrip, 0.0, 1.0));
     return pedal * (linear + (1.0 - linear) * pedal);
+}
+
+double DrivingAids::stick(double pushed, const Chassis& car) {
+    const double speed = car.ground_speed();
+    if (speed < 1.0) {
+        return pushed;
+    }
+    const Grip left = wheel_grip(car, vehicle::kFrontLeft), right = wheel_grip(car, vehicle::kFrontRight);
+    const Grip& best = left.mu > right.mu ? left : right;
+    const double enough = car.params().wheelbase * best.mu * kGravity / (speed * speed) + best.angle * kStickSlip;
+    // Sliding round it says how far, and then all of its way counts.
+    const double sliding = std::clamp((std::abs(rear_slide(car)) / rear_grip(car).angle - kStickFrom) / (kStickFull - kStickFrom), 0.0, 1.0);
+    const double usable = mix(std::min(enough / everyday_lock(car), 1.0), 1.0, sliding);
+    return pushed * mix(std::pow(std::abs(pushed), kStickEnd), 1.0, usable);
 }
 
 double DrivingAids::torque_share(double opened, double revs) {

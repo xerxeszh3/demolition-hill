@@ -255,7 +255,8 @@ double DHControls::Pull(const APlayerController& Player, EDHAction What)
 	if (const FAxis* Axis = AxisOf(Its.Pad))
 	{
 		const double At = Player.GetInputAnalogKeyState(Axis->Axis) * Axis->Way;
-		Far = At > Axis->DeadZone ? FMath::Min(At, 1.0) : 0.0;
+		// From nothing, not with a jump, where the dead zone ends.
+		Far = At > Axis->DeadZone ? FMath::Min((At - Axis->DeadZone) / (1.0 - Axis->DeadZone), 1.0) : 0.0;
 	}
 	else if (Its.Pad.IsValid())
 	{

@@ -1131,6 +1131,10 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	}
 	else
 	{
+		if (Who == EDHDriver::Player)
+		{
+			Raw.steer = dh::port::DrivingAids::stick(Raw.steer, Chassis);
+		}
 		bDirect = Drive(State, bAboard, DeltaTime, Raw);
 	}
 	if (bRunAmok && !bHeld)

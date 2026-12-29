@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // How the cars answer somebody who drives them hard: with the wheel all the
 // way over, sliding round on the handbrake, braking in a turn, letting go of
-// the wheel, and with a wheel bent.
+// the wheel, and with a stick in the place of keys.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -268,6 +268,41 @@ void test_wheel_let_go_in_a_slide_straightens_up() {
     }
 }
 
+// g to the side with a gamepad's stick pushed so far.
+double stick_turn(int surface, double speed, double pushed) {
+    TestCar car = rolling(BodyStyle::Sedan, surface, speed);
+    double sum = 0.0;
+    for (int i = 0; i < 300; ++i) {
+        vehicle::DriverInput keys;
+        keys.steer = DrivingAids::stick(pushed, car.chassis);
+        keys.throttle = std::clamp((speed - car.chassis.ground_speed()) * 0.6 + 0.15, 0.0, 1.0);
+        car.tick(keys, kStep);
+        sum += i >= 180 ? std::abs(car.body.angular_velocity.y) * car.body.linear_velocity.length() / kGravity / 120.0 : 0.0;
+    }
+    return sum;
+}
+
+// A stick isn't a key: half of its way is about half a turn, at any speed.
+void test_stick_part_way_turns_part_as_hard() {
+    for (const int surface : {kAsphalt, kDirt, kSnow}) {
+        for (const double speed : {10.0, 18.0, 28.0}) {
+            const double grip = vehicle::surface_grip(surface).mu;
+            const double fifth = stick_turn(surface, speed, 0.2) / grip, two_fifths = stick_turn(surface, speed, 0.4) / grip;
+            const std::string where = std::string(name_of(surface)) + " at " + std::to_string(static_cast<int>(speed)) + " m/s";
+            std::printf("the stick on %s: %.0f%% of the grip at 20%%, %.0f%% at 40%%\n", where.c_str(), fifth * 100.0, two_fifths * 100.0);
+            check(fifth > 0.12 && fifth < 0.55, where + ": a fifth of the stick is nothing, or everything");
+            check(two_fifths > fifth * 1.5, where + ": more stick isn't more turn");
+        }
+    }
+}
+
+void test_stick_all_the_way_or_not_at_all_is_a_key() {
+    const TestCar car = rolling(BodyStyle::Sedan, kDirt, 28.0);
+    for (const double pushed : {-1.0, 0.0, 1.0}) {
+        check(DrivingAids::stick(pushed, car.chassis) == pushed, "a key steers otherwise than the stick all the way over");
+    }
+}
+
 // Hands off with a front wheel bent as far as it goes: it pulls, but it can be driven.
 void test_bent_wheel_hands_off_pulls_gently() {
     for (const int surface : {kAsphalt, kDirt, kSnow}) {
@@ -294,6 +329,8 @@ int main() {
     test_stop_from_60_aided_is_no_longer_than_locked_up();
     test_brake_wheel_hard_over_slows_and_still_turns();
     test_wheel_let_go_in_a_slide_straightens_up();
+    test_stick_part_way_turns_part_as_hard();
+    test_stick_all_the_way_or_not_at_all_is_a_key();
     test_bent_wheel_hands_off_pulls_gently();
     std::printf(failures == 0 ? "all handling checks passed\n" : "%d checks failed\n", failures);
     return failures == 0 ? 0 : 1;
