@@ -456,8 +456,9 @@ void ADHLand::Mow()
 	}
 	Mown = Level;
 	const float Reaches[] = {0.0f, 16.0f, 26.0f, 38.0f, 70.0f};  // m from the camera
-	const float Reach = Reaches[Level] * 100.0f * (bDim ? 0.55f : 1.0f);
-	const bool bThick = Level >= 3 && !(bDim && Level == 3);
+	// The lamps and the rain take the card's time already.
+	const float Reach = bDim && Level < 4 ? 0.0f : Reaches[Level] * 100.0f;
+	const bool bThick = Level >= 3;
 	if (UMaterialInstanceDynamic* Its = Look(TEXT("M_Grass")))
 	{
 		Its->SetScalarParameterValue(TEXT("Reach"), Reach);
@@ -466,7 +467,7 @@ void ADHLand::Mow()
 	{
 		if (Each)
 		{
-			Each->SetVisibility(Level > 0 && (bThick || !Each->ComponentHasTag(TEXT("Thick"))));
+			Each->SetVisibility(Reach > 0.0f && (bThick || !Each->ComponentHasTag(TEXT("Thick"))));
 			Each->SetCullDistances(int32(Reach), int32(Reach));
 		}
 	}
