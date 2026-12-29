@@ -97,6 +97,8 @@ private:
 	/** Of them, where there's no time for all: those nearest to where it's seen from. */
 	void PickShadows();
 	void Cheer(float DeltaSeconds);
+	/** Tells the materials whether there's time for what only shows close by, which can change in the settings at any moment. */
+	void Refine();
 	UPROPERTY()
 	TObjectPtr<const ADHSound> Sound;
 	UPROPERTY()
@@ -104,4 +106,5 @@ private:
 	int32 Fans = 0;
 	float Mood = 0.0f;
 	double PickIn = 0.0;  // s
+	float Fine = -1.0f;  // 0 or 1, once they know
 };

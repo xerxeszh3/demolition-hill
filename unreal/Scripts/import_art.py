@@ -65,16 +65,22 @@ def texture(path, name, kind):
 
 
 def weather():
-    """What all materials ask about the weather."""
+    """What all materials ask about: the weather, and whether there's time for what only shows close by (ADHFair::Tick)."""
     path = "/Game/Art/Materials/Weather"
     if assets.does_asset_exist(path):
-        return unreal.load_asset(path)
-    collection = tools.create_asset("Weather", "/Game/Art/Materials", unreal.MaterialParameterCollection, unreal.MaterialParameterCollectionFactoryNew())
-    wet = unreal.CollectionScalarParameter()
-    wet.set_editor_property("parameter_name", "Wet")
-    wet.set_editor_property("default_value", 0.0)
-    collection.set_editor_property("scalar_parameters", [wet])
-    assets.save_loaded_asset(collection)
+        collection = unreal.load_asset(path)
+    else:
+        collection = tools.create_asset("Weather", "/Game/Art/Materials", unreal.MaterialParameterCollection, unreal.MaterialParameterCollectionFactoryNew())
+    has = list(collection.get_editor_property("scalar_parameters"))
+    lacks = [(name, value) for name, value in (("Wet", 0.0), ("Fine", 1.0)) if name not in [str(one.get_editor_property("parameter_name")) for one in has]]
+    for name, value in lacks:
+        one = unreal.CollectionScalarParameter()
+        one.set_editor_property("parameter_name", name)
+        one.set_editor_property("default_value", value)
+        has.append(one)
+    if lacks:
+        collection.set_editor_property("scalar_parameters", has)
+        assets.save_loaded_asset(collection)
     return collection
 
 
@@ -108,6 +114,9 @@ class Graph:
 
     def wet(self):
         self.feed("Wet", self.node(unreal.MaterialExpressionCollectionParameter, collection=weather(), parameter_name="Wet"))
+
+    def fine(self):
+        self.feed("Fine", self.node(unreal.MaterialExpressionCollectionParameter, collection=weather(), parameter_name="Fine"))
 
     def textures(self, **named):
         for name, asset in named.items():
@@ -198,6 +207,39 @@ if (nearRain > 0.0)
 }
 """
 
+# Where old ruts run: `line_`, m across them, twice over with a `share` each, and
+# `out_`, the way that counts. They follow the lap. In the arena nobody goes
+# round, and every patch has the arcs of whoever slid through it: two layers of
+# patches, each thinning out before it ends, so that nothing meets at an edge.
+RUTS = """
+float3 line_ = float3(across, 0.0, 0.0);
+float2 share = float2(1.0, 0.0), out_[2] = {float2(1.0, 0.0), float2(1.0, 0.0)}, pivot[2] = {float2(0.0, 0.0), float2(0.0, 0.0)};
+float2 own = float2(0.37, 0.37);
+bool arena = Size.z > 0.5;
+// In the arena there are more of them here than there, and shallower ones.
+float macro = TEX(Noise, World.xy * 0.00011).r;
+float worn2 = arena ? 0.1 + 0.6 * smoothstep(0.4, 0.62, macro) : 1.0;
+if (arena)
+{
+    for (int k = 0; k < 2; ++k)
+    {
+        float2 q = float2(across + 0.31 * along, along - 0.31 * across) / 15.0 + k * 0.5 + 0.13;
+        float2 cell = floor(q);
+        float3 roll = frac(sin(float3(dot(cell, float2(127.1, 311.7)), dot(cell, float2(269.5, 183.3)), dot(cell, float2(113.5, 271.9))) + k * 5.7) * 43758.5453);
+        float2 in_ = frac(q) - 0.5;
+        share[k] = 0.02 + smoothstep(0.62, 0.12, length(in_)) * smoothstep(0.5, 0.36, max(abs(in_.x), abs(in_.y)));
+        // Turned round a point somewhere beside the patch: tight, or nearly straight.
+        float2 to = float2(cos(roll.x * 6.2832), sin(roll.x * 6.2832)) * (11.0 + 30.0 * roll.y);
+        float2 here = float2(in_.x - 0.31 * in_.y, in_.y + 0.31 * in_.x) * 15.0 / 1.0961;
+        pivot[k] = float2(across, along) - here + to;
+        out_[k] = normalize(here - to);
+        line_[k] = length(here - to);
+        own[k] = roll.z;
+    }
+    share /= share.x + share.y;
+}
+"""
+
 # The tyres' lines (ADHTrack::Marks): `press` -1 heaped up .. 1 deep, `slid`,
 # `driven`, and `lean`, the slope of it all for the bump. Tread close by.
 MARKS = """
@@ -205,9 +247,6 @@ MARKS = """
 // laid out from above rather than along a lap.
 float2 markAt = float2(across, along) / Size.xy;
 float2 dampAt = Size.z > 0.5 ? markAt : float2(Groove.x / 18.0, along / Size.y);
-// Old ruts follow the lap; in the arena they wind every which way, and shallower.
-float across2 = Size.z > 0.5 ? across * 0.75 + along * 0.55 + (TEX(Noise, World.xy * 0.000043 + 0.2).r - 0.5) * 60.0 : across;
-float worn2 = Size.z > 0.5 ? 0.55 : 1.0;
 float3 mark = TEX(Marks, markAt).rgb;
 float press = (mark.r - 0.502) * 2.0, slid = mark.g, driven = mark.b;
 press *= step(0.012, abs(press));
@@ -221,10 +260,73 @@ float tread = cos((along + lug) * 6.2832 / 0.062) * saturate(press * 2.0) * (1.0
 lean.y += tread * 0.16;
 """
 
+# How deep the ground is, close by: the road is flat, and what's looked at is
+# found where the line of sight goes into it. Tyres stand on the flat road, so
+# what they've pressed is hardly below it and what's heaped up stands above.
+# RISE(OUT, X): the ground's height there, m. `relief`: 1 close by .. 0.
+# `shade`: what the ground's own bumps leave of the sun; `aside`: how far over that is on the map, m.
+RELIEF = """
+float relief = Fine > 0.5 ? saturate(2.0 - Depth / 1500.0) : 0.0;
+float shade = 1.0;
+float2 aside = float2(0.0, 0.0);
+[branch] if (relief > 0.0)
+{
+    #define RUT(K, X) smoothstep(0.3, 0.7, Texture2DSampleLevel(Noise, NoiseSampler, arena ? float2(length((X) - pivot[K]) * 0.21, own[K] + (X).x * 0.004) : float2(((X).x + wander) * 0.21, (X).y * 0.0025), 1).r)
+    #define RISE(OUT, X) { \
+        float2 x_ = (X); \
+        float m_ = (Texture2DSampleLevel(Marks, MarksSampler, x_ / Size.xy, 0).r - 0.502) * 2.0; \
+        float r_ = arena ? RUT(0, x_) * share.x + RUT(1, x_) * share.y : RUT(0, x_); \
+        OUT = ((r_ - 0.5) * 0.075 * worn2 * (1.0 - edge) * (1.0 - 0.6 * saturate(abs(m_) * 2.0)) - m_ * (m_ > 0.0 ? 0.02 : 0.055) \
+            + (Texture2DSampleLevel(PackedR, PackedRSampler, x_ / 2.6, 2).b - 0.33) * 0.028) * relief; }
+    float edge = smoothstep(0.82, 0.98, Groove.x / 18.0);
+    float3 across_ = Parameters.TangentToWorld[0], up_ = Parameters.TangentToWorld[2];
+    float3 along_ = cross(across_, up_);
+    float3 sight = float3(dot(Parameters.CameraVector, across_), dot(Parameters.CameraVector, along_), max(dot(Parameters.CameraVector, up_), 0.14));
+    sight.xy /= sight.z;
+    float2 from_ = float2(across, along);
+    const float top = 0.055, bottom = -0.06;
+    const int steps = 10;
+    // Another start in every pixel and frame leaves no layers.
+    float down = (top - bottom) / steps;
+    float level_ = top + down * InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) * 0.5, above = 0.05, ground = 0.0;
+    for (int k = 0; k < steps; ++k)
+    {
+        level_ -= down;
+        RISE(ground, from_ + sight.xy * level_)
+        if (ground >= level_)
+        {
+            break;
+        }
+        above = level_ - ground;
+    }
+    level_ += down * saturate((ground - level_) / max(ground - level_ + above, 0.0001));
+    float2 moved = sight.xy * clamp(level_, bottom, top);
+    // Towards the sun: whatever's higher than the light on its way.
+    float3 sun = float3(dot(Sun, across_), dot(Sun, along_), dot(Sun, up_));
+    if (sun.z > 0.03 && sun.z < 0.98)
+    {
+        float cover = 0.0;
+        for (int k = 1; k <= 4; ++k)
+        {
+            float high_ = 0.014 * k;
+            float there;
+            RISE(there, from_ + moved + sun.xy / max(sun.z, 0.16) * high_)
+            cover = max(cover, (there - level_ - high_) / (0.006 + 0.004 * k));
+        }
+        shade = 1.0 - 0.62 * saturate(cover) * relief;
+    }
+    across += moved.x;
+    along += moved.y;
+    line_.xy += arena ? float2(dot(moved, out_[0]), dot(moved, out_[1])) : moved.xx;
+    aside = across_.xy * moved.x + along_.xy * moved.y;
+}
+"""
+
 # The groove, cushion and damp patches of game/shaders/track_dirt.gdshader.
-DIRT = SAMPLE + "float across = UV.x, along = UV.y;" + MARKS + RAIN + """
-float2 w = World.xy * 0.01;
-float macro = TEX(Noise, w * 0.011).r;
+DIRT = SAMPLE + "float across = UV.x, along = UV.y;" + RUTS + """
+float wander = arena ? 0.0 : (TEX(Noise, float2(along * 0.004, 0.37)).r - 0.5) * 3.0;
+""" + RELIEF + MARKS + RAIN + """
+float2 w = World.xy * 0.01 + aside;
 float detail = TEX(Noise, w * 0.07 + float2(0.3, 0.7)).r;
 float2 a = float2(across, along) / 2.6;
 float2 b = float2(0.43 - across / 2.6 * 0.77, along / 2.6 * 0.77 + 0.31);
@@ -248,11 +350,18 @@ groove = saturate(groove + saturate(press) * 0.3);
 float mixed = saturate((groove - 0.5) * 2.2 + 0.5 + (packedR.b - looseR.b) * 0.7);
 mixed = lerp(mixed, groove, abs(groove - 0.5) * 2.0);
 
-float wander = (TEX(Noise, float2(along * 0.004, 0.37)).r - 0.5) * 3.0;
-float deep = TEX(Noise, float2((across2 + wander) * 0.21, along * 0.0025)).r;
-float deep2 = TEX(Noise, float2((across2 + 0.06 + wander) * 0.21, along * 0.0025)).r;
-float rut = lerp(0.5, smoothstep(0.3, 0.7, deep), worn2);
-float slope = (smoothstep(0.3, 0.7, deep2) - smoothstep(0.3, 0.7, deep)) * worn2 / 0.06 * (1.0 - cushion);
+// How high the ground is between ruts, 0..1, and which way it slopes.
+#define DEEP(K, MORE) smoothstep(0.3, 0.7, TEX(Noise, arena ? float2((line_[K] + MORE) * 0.21, own[K] + across * 0.004) : float2((line_.x + MORE + wander) * 0.21, along * 0.0025)).r)
+float rut = DEEP(0, 0.0);
+float2 slope = out_[0] * (DEEP(0, 0.06) - rut) * share.x;
+[branch] if (arena)
+{
+    float other = DEEP(1, 0.0);
+    slope += out_[1] * (DEEP(1, 0.06) - other) * share.y;
+    rut = rut * share.x + other * share.y;
+}
+slope *= worn2 * (1.0 - cushion) / 0.06;
+rut = lerp(0.5, rut, worn2);
 
 float wet = TEX(Damp, dampAt).r;
 wet = saturate(wet + (0.5 - rut) * 0.35 * step(0.02, wet));
@@ -264,13 +373,15 @@ float rough = lerp(lerp(looseR.g, packedR.g, mixed), 0.42, damp * 0.75);
 // Fresh lines: dark in the bottom, crumbs along the edges, scuffs where it slid.
 color *= lerp(1.0, 0.7, saturate(press)) * lerp(1.0, 1.1, saturate(-press)) * (1.0 + slid * 0.2 * (1.0 - groove));
 rough = lerp(rough, 0.6, saturate(press) * 0.4 * damp);
+color *= shade;
 float level = wet * 0.62 - (rut - 0.5) * 0.5 + press * 0.12 * step(0.02, wet);
 float pooled = wet * smoothstep(level + 0.06, level - 0.1, height);
-color *= lerp(1.0, 0.55, pooled);
-Rough = lerp(rough, 0.07, pooled);
+// Muddy water: what's under it hardly shows, and it lies still enough to mirror.
+color = lerp(color, lerp(color * 0.4, float3(0.035, 0.022, 0.014), 0.5), pooled);
+Rough = lerp(rough, 0.035, pooled);
 Spec = lerp(0.3, 0.5, max(damp * 0.6, pooled));
 float3 n = lerp(looseN, packedN, mixed);
-n.xy = n.xy * lerp(1.3, 0.8, saturate(press)) - float2(slope * 0.12, 0.0) + lean * 0.9;
+n.xy = n.xy * lerp(1.3, 0.8, saturate(press)) - float2(slope.x, -slope.y) * 0.1 + lean * 0.9;
 n.xy *= 1.0 - pooled * 0.94;
 n.xy += ring * pooled;
 Bump = normalize(n);
@@ -367,16 +478,22 @@ return color;
 """
 
 # game/shaders/track_snow.gdshader: packed groove, deep snow by the walls, ice.
-SNOW_TRACK = SNOW + "float across = UV.x, along = UV.y;" + MARKS + """
-float macro = TEX(Noise, w * 0.011).r;
+SNOW_TRACK = SNOW + "float across = UV.x, along = UV.y;" + RUTS + MARKS + """
 float u = Groove.x / 18.0;
 float cushion = saturate(smoothstep(0.82, 0.98, u) + smoothstep(0.06, 0.0, u) * 0.6);
 float off = abs(u - 0.38) / 0.32 + (macro - 0.5) * 0.5;
 float packed = saturate((1.0 - smoothstep(0.55, 1.05, off)) * (1.0 - cushion) + saturate(press) * 0.55);
 float ice = TEX(Damp, dampAt).r * (1.0 - cushion);
-float wander = across2 + (TEX(Noise, float2(along * 0.006, 0.37)).r - 0.5) * 5.0;
-float rut = TEX(Noise, float2(wander * 0.42, along * 0.021)).r;
-float rutNext = TEX(Noise, float2((wander + 0.05) * 0.42, along * 0.021)).r;
+float wander = arena ? 0.0 : (TEX(Noise, float2(along * 0.006, 0.37)).r - 0.5) * 5.0;
+#define DEEP(K, MORE) TEX(Noise, float2((line_[K] + wander + MORE) * 0.42, along * (arena ? 0.006 : 0.021) + own[K] - 0.37)).r
+float rut = DEEP(0, 0.0);
+float2 slope = out_[0] * (DEEP(0, 0.05) - rut) * share.x;
+[branch] if (arena)
+{
+    float other = DEEP(1, 0.0);
+    slope += out_[1] * (DEEP(1, 0.05) - other) * share.y;
+    rut = rut * share.x + other * share.y;
+}
 float worn = smoothstep(0.35, 0.65, TEX(Noise, w * 0.045 + 0.6).r);
 float3 packedSnow = lerp(float3(0.43, 0.47, 0.53), float3(0.56, 0.6, 0.66), smoothstep(0.38, 0.62, lerp(rut, here, 0.35 + 0.4 * worn)));
 color = lerp(color, packedSnow * lerp(0.88, 1.06, macro), packed * 0.9);
@@ -396,7 +513,7 @@ if (abs(from) < 1.0 && Size.z < 0.5)
     float kept = smoothstep(0.3, 0.55, here + 0.08 - abs(press) * 0.2);
     color = lerp(color, lerp(float3(0.5, 0.03, 0.03), float3(0.03, 0.27, 0.07), fmod(cell.x + cell.y, 2.0)), kept * 0.85);
 }
-float2 bump = lerp(-lumps.yx * float2(1.0, -1.0) * 2.6, float2((rut - rutNext) * 1.6 * (1.0 - worn * 0.6), 0.0) - lumps.yx * float2(1.0, -1.0) * 0.9, packed);
+float2 bump = lerp(-lumps.yx * float2(1.0, -1.0) * 2.6, float2(-slope.x, slope.y) * worn2 * 1.6 * (1.0 - worn * 0.6) - lumps.yx * float2(1.0, -1.0) * 0.9, packed);
 Bump = normalize(float3(bump * (1.0 - ice * 0.85) * near + lean * 2.4, 1.0));
 Emit = float3(0.7, 0.8, 1.0) * GLINT(w) * (1.0 - packed * 0.7) * 0.6 * GlintScale;
 return color;
@@ -1749,6 +1866,9 @@ def everything():
     dirt.feed("World", dirt.node(unreal.MaterialExpressionWorldPosition))
     dirt.feed("Depth", dirt.node(unreal.MaterialExpressionPixelDepth))
     dirt.wet()
+    dirt.fine()
+    # Nought at night, when there's none.
+    dirt.feed("Sun", dirt.node(unreal.MaterialExpressionSkyAtmosphereLightDirection, light_index=0))
     packed, loose = sets["muddytracks"], sets["ground112"]
     dirt.textures(PackedC=packed[0], PackedN=packed[1], PackedR=packed[2], LooseC=loose[0], LooseN=loose[1], LooseR=loose[2], Noise=noise, Damp=noise, Marks=noise)
     dirt.finish(DIRT, SURFACE)

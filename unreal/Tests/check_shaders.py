@@ -24,7 +24,7 @@ GIVES = {
     "TextureCoordinate": "float2", "WorldPosition": "float3", "LocalPosition": "float3", "PreSkinnedPosition": "float3", "PreSkinnedNormal": "float3", "VertexNormalWS": "float3",
     "PixelNormalWS": "float3", "Transform": "float3", "CameraPositionWS": "float3", "CameraVectorWS": "float3", "ActorPositionWS": "float3", "ObjectPositionWS": "float3",
     "VertexColor": "float3", "VectorParameter": "float3", "PerInstanceCustomData3Vector": "float3", "AppendVector": "float4",
-    "ParticleColor": "float3", "DynamicParameter": "float4", "Constant3Vector": "float3",
+    "ParticleColor": "float3", "SkyAtmosphereLightDirection": "float3", "DynamicParameter": "float4", "Constant3Vector": "float3",
 }
 OUTPUT = {"A": "float", "R": "float", "G": "float", "B": "float", "RGBA": "float4", "RGB": "float3"}
 

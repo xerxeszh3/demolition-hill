@@ -7,7 +7,9 @@
 #include "Components/SpotLightComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "Math/RandomStream.h"
 #include "ProceduralMeshComponent.h"
 
@@ -114,11 +116,22 @@ void ADHFair::Tick(float DeltaSeconds)
 	// About its axle, which points along the straights (ahead).
 	BigWheel->AddLocalRotation(FQuat(FVector::ForwardVector, WheelSpin * DeltaSeconds));
 	Cheer(DeltaSeconds);
+	Refine();
 	PickIn -= DeltaSeconds;
 	if (UDHUserSettings::OnDeck() && PickIn <= 0.0)
 	{
 		PickIn = 0.25;
 		PickShadows();
+	}
+}
+
+void ADHFair::Refine()
+{
+	const float Wanted = !UDHUserSettings::OnDeck() && UDHUserSettings::Get()->Levels().ShadingQuality > 0 ? 1.0f : 0.0f;
+	if (Wanted != Fine)
+	{
+		Fine = Wanted;
+		UKismetMaterialLibrary::SetScalarParameterValue(this, LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/Art/Materials/Weather.Weather")), TEXT("Fine"), Fine);
 	}
 }
 
