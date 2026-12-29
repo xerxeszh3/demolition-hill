@@ -3,6 +3,12 @@
 
 #include "CoreMinimal.h"
 
+namespace dh::port
+{
+	struct CarSetup;
+	struct Pose;
+	struct Vec3;
+}
 class ADHCar;
 class UWorld;
 class FDHPushes;
@@ -21,6 +27,9 @@ public:
 	/** Once they're all there. */
 	void Start(UWorld* World, const ADHCar* Mine, const TArray<const ADHCar*>& Others);
 	void Stop();
+
+	/** Game thread, once a frame: pieces that lie about fly out of this car's way. It doesn't feel them. */
+	static void Kick(const UWorld* World, const dh::port::CarSetup& Car, const dh::port::Pose& Pose, const dh::port::Vec3& Velocity, double DeltaSeconds);
 
 private:
 	TWeakObjectPtr<UWorld> In;

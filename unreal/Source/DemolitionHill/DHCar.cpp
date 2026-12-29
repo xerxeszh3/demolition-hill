@@ -20,6 +20,7 @@
 
 #include "DHBody.h"
 #include "DHBodywork.h"
+#include "DHContacts.h"
 #include "DHConvert.h"
 #include "DHControls.h"
 #include "DHCrashes.h"
@@ -518,6 +519,7 @@ void ADHCar::Wear(float DeltaSeconds, const dh::port::SprayCar& Now, dh::port::S
 		Body->Crash(FDHCrashes::Who(Each), Each.point * Share, Each.push * Share, Each.impulse, Each.expected);
 	}
 	Body->Step(DeltaSeconds, Now, &Spray);
+	FDHContacts::Kick(GetWorld(), Spec, Now.pose, Now.velocity, DeltaSeconds);
 	const dh::port::Wreck& State = Body->State();
 	Knocks.insert(Knocks.end(), State.impacts().begin(), State.impacts().end());
 	for (const dh::port::Impact& Impact : State.impacts())

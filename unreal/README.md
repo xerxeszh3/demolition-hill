@@ -290,7 +290,8 @@ dents you see come in over the same 75 ms (`UDHBodywork::Fold`).
 
 Two cars only stop each other if their cores are in each other's way. When it's no more than a corner, that corner folds
 as far as it can and tears loose, and they get past: 10 cm of one, head on at 20 mph each, costs a third of the speed and
-hardly any health.
+hardly any health. Pieces that lie about fly off when somebody drives into them (`Core/src/debris.cpp`); the car doesn't
+feel it, and everybody in a game over the network sees them fly their own way.
 
 A mod's car on wheels of half a metre or more goes over the others (`Core/src/climb.cpp`): a wheel that meets a car rolls up
 its hood, windscreen and roof and flattens them, and the car underneath carries the weight. Metal gives way before it throws

@@ -5,14 +5,21 @@
 #include "Chaos/SimCallbackObject.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 
+#include "dh/port/debris.hpp"
+
+#include "DHBodywork.h"
 #include "DHCar.h"
+#include "DHConvert.h"
 
 namespace
 {
+	constexpr double KicksFrom = 1.0;  // m/s; whoever's slower only nudges
+	constexpr double KickReach = 5.0;  // m from a car's middle, and as far as it goes in a frame
 	constexpr double Steep = 0.5;  // more than this much of a push goes up: leave it out
 
 	Chaos::FSingleParticlePhysicsProxy* ProxyOf(const ADHCar* Car)
@@ -87,4 +94,29 @@ void FDHContacts::Stop()
 		World->GetPhysicsScene()->GetSolver()->UnregisterAndFreeSimCallbackObject_External(Pushes);
 	}
 	Pushes = nullptr;
+}
+
+void FDHContacts::Kick(const UWorld* World, const dh::port::CarSetup& Car, const dh::port::Pose& Pose, const dh::port::Vec3& Velocity, double DeltaSeconds)
+{
+	const double Speed = Velocity.length();
+	if (Speed < KicksFrom)
+	{
+		return;
+	}
+	const FVector Here = DHConvert::Position(Pose.origin);
+	const double Reach = (KickReach + Speed * DeltaSeconds) * 100.0;
+	for (const ADHDebris* Piece : TActorRange<ADHDebris>(World))
+	{
+		UPrimitiveComponent* Hull = Cast<UPrimitiveComponent>(Piece->GetRootComponent());
+		if (!Hull || FVector::DistSquared(Here, Hull->GetComponentLocation()) > Reach * Reach)
+		{
+			continue;
+		}
+		const dh::port::Kick Got = dh::port::kicked(Car, Pose, Velocity, DHConvert::Position(Hull->GetComponentLocation()), DHConvert::Position(Hull->GetPhysicsLinearVelocity()), DeltaSeconds);
+		if (Got.hit)
+		{
+			Hull->SetPhysicsLinearVelocity(DHConvert::Position(Got.velocity));
+			Hull->SetPhysicsAngularVelocityInRadians(DHConvert::Spin(Got.spin));
+		}
+	}
 }

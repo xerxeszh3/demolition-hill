@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "dh/port/crash.hpp"
+#include "dh/port/debris.hpp"
 #include "dh/port/rig.hpp"
 #include "dh/port/wreck.hpp"
 #include "test_body.hpp"
@@ -378,6 +379,29 @@ void test_corner_beside_truck_clear_of_it_feels_nothing() {
     }
 }
 
+void test_debris_driven_into_flies_ahead() {
+    const CarSetup car = car_setup(BodyStyle::Sedan);
+    const Pose pose;
+    for (const double speed : {5.0, 15.0, 45.0}) {
+        for (const double dt : {1.0 / 120.0, 1.0 / 30.0}) {
+            // Somewhere in the last frame's way.
+            const Vec3 piece{0.6, -0.6, -2.85 + speed * dt * 0.5};
+            const Kick kick = kicked(car, pose, {0.0, 0.0, -speed}, piece, {}, dt);
+            check(kick.hit && kick.velocity.z < -speed, "a car drives over a piece");
+            check(kick.velocity.x > 0.0 && kick.velocity.y > 0.0 && kick.velocity.y <= 3.0, "it stays in the way, or goes into orbit");
+        }
+    }
+}
+
+void test_debris_out_of_the_way_is_left_alone() {
+    const CarSetup car = car_setup(BodyStyle::Sedan);
+    const Vec3 going{0.0, 0.0, -15.0};
+    check(!kicked(car, Pose{}, going, {0.0, 0.0, -2.0}, going, kStep).hit, "a car kicks the bumper that just came off it");
+    check(!kicked(car, Pose{}, going, {1.4, -0.6, -2.8}, {}, kStep).hit, "kicks what lies beside its way");
+    check(!kicked(car, Pose{}, going, {0.0, 1.5, -2.8}, {}, kStep).hit, "kicks what flies over it");
+    check(!kicked(car, Pose{}, going, {0.0, -0.6, -2.8}, {0.0, 0.0, -20.0}, kStep).hit, "kicks what's faster");
+}
+
 }  // namespace
 
 int main() {
@@ -391,6 +415,8 @@ int main() {
     test_corner_clip_wider_overlap_costs_more_speed();
     test_corner_clip_narrow_overlap_expects_what_comes();
     test_corner_beside_truck_clear_of_it_feels_nothing();
+    test_debris_driven_into_flies_ahead();
+    test_debris_out_of_the_way_is_left_alone();
     std::printf(failures == 0 ? "all crash checks passed\n" : "%d checks failed\n", failures);
     return failures == 0 ? 0 : 1;
 }
