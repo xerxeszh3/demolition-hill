@@ -1252,6 +1252,22 @@ void test_wreck() {
     check(nose_in > 0.25 && nose_in < 0.8 && tail_moved < 0.03, "the wrong end crumples, or not enough");
     check(bent > 100 && apart < 1e-5 && unsound == 0 && folded < static_cast<int>(points.size()) / 20, "the skin tears open or shades wrong");
 
+    double stretched = 0.0;
+    int over = 0, sharp = 0, far_folds = 0;
+    for (const SheetShape::Edge& edge : shape->edges) {
+        const damage::Float3 &a = sheet.points()[static_cast<std::size_t>(edge.a)], &b = sheet.points()[static_cast<std::size_t>(edge.b)];
+        const double times = std::hypot(double(a.x) - b.x, double(a.y) - b.y, double(a.z) - b.z) / edge.length;
+        stretched = std::max(stretched, times);
+        over += times > 1.3 ? 1 : 0;
+    }
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        sharp += sheet.mask()[i * 4 + 2] > 60 ? 1 : 0;
+        far_folds = std::max(far_folds, points[i].z > 1.5f ? int(sheet.mask()[i * 4 + 2]) : 0);
+    }
+    std::printf("crash: metal %.2f times as long at most, %d of %zu edges over 1.3, %d corners in a fold, %d/255 at the tail\n", stretched, over, shape->edges.size(), sharp, far_folds);
+    check(far_folds < 10, "metal that nothing touched is folded");
+    check(over * 50 < static_cast<int>(shape->edges.size()) && sharp > 10, "the metal stretches like rubber, or doesn't fold");
+
     Spray spray;
     OvalTrack track;
     spray.crash(track.pose_at(10.0, 0.0).origin, {0.0, 0.0, 1.0}, {}, 30000.0, 50.0);
@@ -1263,6 +1279,53 @@ void test_wreck() {
 }
 
 }  // namespace
+
+// Two meshes that share an edge, and what refining them must keep.
+void test_refine() {
+    using namespace dh;
+    const auto area = [](const std::vector<damage::Float3>& points, const std::vector<int>& triangles, bool& turned) {
+        double sum = 0.0;
+        for (std::size_t t = 0; t < triangles.size(); t += 3) {
+            const auto at = [&](std::size_t k) { const damage::Float3& p = points[static_cast<std::size_t>(triangles[t + k])]; return Vec3{p.x, p.y, p.z}; };
+            const Vec3 across = (at(1) - at(0)).cross(at(2) - at(0));
+            turned = turned || across.x <= 0.0;
+            sum += across.length() * 0.5;
+        }
+        return sum;
+    };
+    struct Mesh {
+        std::vector<damage::Float3> points, normals;
+        std::vector<int> triangles{0, 1, 2};
+    };
+    Mesh one{{{0.0f, 0.0f, -2.0f}, {0.0f, 0.31f, -1.2f}, {0.0f, 0.6f, -2.0f}}, std::vector<damage::Float3>(3, {1.0f, 0.0f, 0.0f})};
+    Mesh other{{{0.0f, 0.31f, -1.2f}, {0.0f, 0.0f, -2.0f}, {0.0f, -0.05f, 0.4f}}, std::vector<damage::Float3>(3, {1.0f, 0.0f, 0.0f})};
+    std::swap(other.triangles[1], other.triangles[2]);
+    std::swap(one.triangles[1], one.triangles[2]);
+    bool turned = false, before = false;
+    const double was = area(one.points, one.triangles, before) + area(other.points, other.triangles, before);
+    const std::size_t had = one.points.size();
+    const std::vector<Midway> added = refine(one.points, one.normals, one.triangles);
+    refine(other.points, other.normals, other.triangles);
+    check(!before && one.points.size() == had + added.size() && one.points.size() == one.normals.size() && added.size() > 20, "refining adds no corners, or loses count");
+    const double now = area(one.points, one.triangles, turned) + area(other.points, other.triangles, turned);
+    check(std::abs(now - was) < 1e-4 && !turned, "refining changes the shape, or turns triangles over");
+    // Along the edge they share, both have the same corners.
+    const auto shared = [](const Mesh& mesh) {
+        std::vector<float> out;
+        for (const damage::Float3& p : mesh.points) {
+            const double t = (p.z + 2.0) / 0.8;
+            if (t > -1e-4 && t < 1.0 + 1e-4 && std::abs(p.y - 0.31 * t) < 1e-5) {
+                out.push_back(p.z);
+            }
+        }
+        std::sort(out.begin(), out.end());
+        return out;
+    };
+    check(shared(one).size() > 5 && shared(one) == shared(other), "a gap opens between two meshes");
+    std::vector<damage::Float3> points{{0.0f, 0.0f, 0.0f}, {0.0f, 0.05f, 0.0f}, {0.0f, 0.0f, 0.05f}}, normals = points;
+    std::vector<int> triangles{0, 1, 2};
+    check(refine(points, normals, triangles).empty() && triangles == std::vector<int>({0, 1, 2}), "small triangles are split as well");
+}
 
 void test_brake_lights() {
     vehicle::DriverInput pedals;
@@ -1279,6 +1342,7 @@ void test_brake_lights() {
 }
 
 int main() {
+    test_refine();
     test_brake_lights();
     test_gears();
     test_track();

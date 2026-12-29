@@ -6,6 +6,7 @@
 #include <string_view>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "dh/port/gear.hpp"
 #include "dh/port/mods.hpp"
@@ -37,6 +38,12 @@ constexpr double kGroundClearance = 0.03;  // m
 constexpr double kAirLift = 0.2;           // rad/s^2 per (m/s)^2
 constexpr double kBendScale = 0.6;         // rad, paint fully cracked
 constexpr double kHalfLength = 2.72;       // m
+constexpr double kCabin = 0.95;            // m from the middle; beyond, it crumples
+constexpr float kStretches = 1.1f;         // times its length: steel tears rather than give more
+constexpr float kPacks = 0.45f;            // times its length, when folded flat
+constexpr double kNoseCreases = 0.45, kDoorCreases = 0.16;  // see CrushParams
+constexpr int kPulls = 10;                 // rounds of pulling the metal back into its size
+constexpr float kFoldScale = 0.7f;         // how far normals part along an edge that's a sharp fold
 
 double dice(std::uint32_t seed) {
     seed ^= seed >> 16;
@@ -49,6 +56,18 @@ double dice(std::uint32_t seed) {
 
 damage::Float3 to_float(const Vec3& v) {
     return {static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z)};
+}
+
+Vec3 to_vec(const damage::Float3& p) { return {p.x, p.y, p.z}; }
+
+// `built` turned the way that takes `from` to `to`, all of them unit.
+Vec3 turned_along(const Vec3& built, const Vec3& from, const Vec3& to) {
+    const double c = from.dot(to);
+    if (c < -0.98) {
+        return -built;  // folded right over: any axis will do
+    }
+    const Vec3 v = from.cross(to);
+    return built * c + v.cross(built) + v * (v.dot(built) / (1.0 + c));
 }
 
 // Whether a hit rips off the panel running from its hinge along its reach.
@@ -520,6 +539,70 @@ vehicle::HandlingModifiers Wreck::handling() const {
     return out;
 }
 
+std::vector<Midway> refine(std::vector<damage::Float3>& points, std::vector<damage::Float3>& normals, std::vector<int>& triangles, double longest, double coarse) {
+    constexpr int kRounds = 3;
+    std::vector<Midway> added;
+    const auto apart = [&points](int a, int b) { return (to_vec(points[static_cast<std::size_t>(a)]) - to_vec(points[static_cast<std::size_t>(b)])).length(); };
+    const auto too_long = [&](int a, int b) {
+        const double z = 0.5 * std::abs(points[static_cast<std::size_t>(a)].z + points[static_cast<std::size_t>(b)].z);
+        return apart(a, b) > (z > kCabin ? longest : coarse);
+    };
+    for (int round = 0; round < kRounds; ++round) {
+        std::unordered_map<std::uint64_t, int> halves;
+        const auto half = [&](int a, int b) {
+            const auto [low, high] = std::minmax(a, b);
+            const auto [at, fresh] = halves.try_emplace(static_cast<std::uint64_t>(low) << 32 | static_cast<std::uint32_t>(high), static_cast<int>(points.size()));
+            if (fresh) {
+                const auto one = static_cast<std::size_t>(a), other = static_cast<std::size_t>(b);
+                points.push_back(to_float((to_vec(points[one]) + to_vec(points[other])) * 0.5));
+                const Vec3 n = to_vec(normals[one]) + to_vec(normals[other]);
+                normals.push_back(n.length() > 0.01 ? to_float(n.normalized()) : normals[one]);
+                added.push_back({a, b});
+            }
+            return at->second;
+        };
+        std::vector<int> out;
+        out.reserve(triangles.size() * 2);
+        const auto add = [&out](int a, int b, int c) { out.insert(out.end(), {a, b, c}); };
+        for (std::size_t t = 0; t + 2 < triangles.size(); t += 3) {
+            // Turned until the first side is split and, of two, the last isn't.
+            int a = triangles[t], b = triangles[t + 1], c = triangles[t + 2];
+            bool ab = too_long(a, b), bc = too_long(b, c), ca = too_long(c, a);
+            for (int turn = 0; turn < 2 && (ab || bc || ca) && !(ab && (!ca || bc)); ++turn) {
+                std::tie(a, b, c, ab, bc, ca) = std::tuple(b, c, a, bc, ca, ab);
+            }
+            if (!ab) {
+                add(a, b, c);
+            } else if (!bc) {
+                const int m = half(a, b);
+                add(a, m, c);
+                add(m, b, c);
+            } else if (!ca) {
+                const int m = half(a, b), n = half(b, c);
+                add(m, b, n);
+                if (apart(a, n) < apart(m, c)) {
+                    add(a, m, n);
+                    add(a, n, c);
+                } else {
+                    add(a, m, c);
+                    add(m, n, c);
+                }
+            } else {
+                const int m = half(a, b), n = half(b, c), o = half(c, a);
+                add(a, m, o);
+                add(m, b, n);
+                add(o, n, c);
+                add(m, n, o);
+            }
+        }
+        triangles = std::move(out);
+        if (halves.empty()) {
+            break;
+        }
+    }
+    return added;
+}
+
 SheetShape::SheetShape(std::vector<damage::Float3> in_points, std::vector<damage::Float3> in_normals, const std::vector<int>& in_triangles)
     : points(std::move(in_points)), normals(std::move(in_normals)) {
     const auto key = [](const damage::Float3& p) {
@@ -551,6 +634,17 @@ SheetShape::SheetShape(std::vector<damage::Float3> in_points, std::vector<damage
         clockwise = true;
         work_out();
     }
+    std::unordered_set<std::uint64_t> seen;
+    seen.reserve(triangles.size());
+    for (std::size_t t = 0; t + 2 < triangles.size(); t += 3) {
+        for (std::size_t k = 0; k < 3; ++k) {
+            const auto [a, b] = std::minmax(triangles[t + k], triangles[t + (k + 1) % 3]);
+            if (a != b && seen.insert(static_cast<std::uint64_t>(a) << 32 | static_cast<std::uint32_t>(b)).second) {
+                const Vec3 along = to_vec(points[static_cast<std::size_t>(a)]) - to_vec(points[static_cast<std::size_t>(b)]);
+                edges.push_back({a, b, static_cast<float>(along.length())});
+            }
+        }
+    }
 }
 
 Sheet::Sheet(std::shared_ptr<const SheetShape> shape) : shape_(std::move(shape)) {
@@ -561,6 +655,28 @@ Sheet::Sheet(std::shared_ptr<const SheetShape> shape) : shape_(std::move(shape))
         wear_.resize(points_.size());
         mask_.resize(points_.size() * 4);
         shattered_.resize(points_.size());
+    }
+}
+
+// A crush moves every corner by where it is, so neighbours can end up far
+// apart: shards. Steel hardly stretches; it pulls what's around it along.
+void Sheet::hold_together() {
+    for (int round = 0; round < kPulls; ++round) {
+        for (const SheetShape::Edge& edge : shape_->edges) {
+            damage::Float3 &a = points_[static_cast<std::size_t>(edge.a)], &b = points_[static_cast<std::size_t>(edge.b)];
+            const float x = b.x - a.x, y = b.y - a.y, z = b.z - a.z;
+            const float most = edge.length * kStretches, least = edge.length * kPacks, squared = x * x + y * y + z * z;
+            if (squared <= most * most && squared >= least * least) {
+                continue;
+            }
+            const float length = std::max(std::sqrt(squared), 1e-6f);
+            const float share = 0.5f * (length - (length > most ? most : least)) / length;
+            a = {a.x + x * share, a.y + y * share, a.z + z * share};
+            b = {b.x - x * share, b.y - y * share, b.z - z * share};
+        }
+    }
+    for (std::size_t i = 0; i < points_.size(); ++i) {
+        points_[i] = points_[static_cast<std::size_t>(shape_->first[i])];
     }
 }
 
@@ -578,6 +694,9 @@ bool Sheet::take(const std::vector<Dent>& dents) {
             for (std::size_t i = 0; i < count; ++i) {
                 shattered_[i] |= damage::crush_weight(points_[i], dent.crush) > 0.45 ? 1 : 0;
             }
+            // A nose folds up like a bellows; a door is pushed in, with a few creases.
+            const Vec3 way = to_vec(dent.crush.direction).normalized();
+            params.crease_amount = kDoorCreases + (kNoseCreases - kDoorCreases) * std::abs(way.z);
             moved = std::max(moved, damage::apply_crush(points_.data(), shape_->points.data(), count, dent.crush, params));
         }
         damage::apply_scrape(wear_.data(), points_.data(), normals_.data(), count, dent.scrape);
@@ -586,13 +705,13 @@ bool Sheet::take(const std::vector<Dent>& dents) {
         return false;
     }
     if (moved > 0.0) {
+        hold_together();
         damage::compute_normals(points_.data(), count, shape_->triangles.data(), shape_->triangles.size(), shape_->clockwise, flat_.data());
         // Turned by as much as the metal under them, so that round stays round.
         for (std::size_t i = 0; i < count; ++i) {
             const std::size_t f = static_cast<std::size_t>(shape_->first[i]);
-            const damage::Float3 &built = shape_->normals[i], &now = flat_[f], &then = shape_->flat[f];
-            const Vec3 n = Vec3{double(built.x) + now.x - then.x, double(built.y) + now.y - then.y, double(built.z) + now.z - then.z}.normalized();
-            normals_[i] = n.dot(n) > 0.5 ? to_float(n) : now;
+            const Vec3 n = turned_along(to_vec(shape_->normals[i]), to_vec(shape_->flat[f]), to_vec(flat_[f])).normalized();
+            normals_[i] = n.dot(n) > 0.5 ? to_float(n) : flat_[f];
         }
     }
     std::vector<damage::Float3> now(count), then(count);
@@ -602,6 +721,17 @@ bool Sheet::take(const std::vector<Dent>& dents) {
         then[i] = shape_->flat[f];
     }
     damage::pack_damage_mask(now.data(), then.data(), wear_.data(), count, kBendScale, mask_.data());
+    std::vector<float> folds(count);
+    for (const SheetShape::Edge& edge : shape_->edges) {
+        const std::size_t a = static_cast<std::size_t>(edge.a), b = static_cast<std::size_t>(edge.b);
+        const auto part = [a, b](const std::vector<damage::Float3>& n) { return 1.0f - (n[a].x * n[b].x + n[a].y * n[b].y + n[a].z * n[b].z); };
+        const float fold = std::clamp((part(flat_) - part(shape_->flat)) / kFoldScale, 0.0f, 1.0f);
+        folds[a] = std::max(folds[a], fold);
+        folds[b] = std::max(folds[b], fold);
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        mask_[i * 4 + 2] = static_cast<std::uint8_t>(std::lround(folds[static_cast<std::size_t>(shape_->first[i])] * 255.0f));
+    }
     return true;
 }
 

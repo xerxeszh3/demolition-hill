@@ -177,6 +177,17 @@ private:
     bool started_ = false;
 };
 
+// A corner put half-way between two others.
+struct Midway {
+    int a = 0, b = 0;
+};
+// Splits triangles until no edge is longer than `longest` (m), `coarse` in the
+// cabin, which hardly folds. Adds the new corners behind the others, and says
+// where they came from, so that whatever else a corner has can follow. Meshes
+// that share an edge split it the same way: nothing opens between them.
+inline constexpr double kFine = 0.07, kCoarse = 0.13;
+std::vector<Midway> refine(std::vector<damage::Float3>& points, std::vector<damage::Float3>& normals, std::vector<int>& triangles, double longest = kFine, double coarse = kCoarse);
+
 // A part as it left the factory. Corners at the same spot are one for the
 // shading, however many the mesh has there.
 class SheetShape {
@@ -189,6 +200,12 @@ public:
     std::vector<int> triangles;           // over the first corner at each spot
     std::vector<int> first;               // that corner, for each
     std::vector<damage::Float3> flat;     // normals worked out from the triangles
+    // Every side of a triangle once, between first corners, and how long it was.
+    struct Edge {
+        int a = 0, b = 0;
+        float length = 0.0f;
+    };
+    std::vector<Edge> edges;
     bool clockwise = false;
 };
 
@@ -202,12 +219,15 @@ public:
 
     const std::vector<damage::Float3>& points() const { return points_; }
     const std::vector<damage::Float3>& normals() const { return normals_; }
-    // Per corner: how far the metal is bent and how far rubbed bare, 0..255.
-    const std::vector<std::uint8_t>& mask() const { return mask_; }  // 4 each, first 2 used
+    // Per corner, 0..255: how far the metal is bent, how far rubbed bare, and
+    // how sharply it's folded right there.
+    const std::vector<std::uint8_t>& mask() const { return mask_; }  // 4 each, first 3 used
     // Per corner: hit hard enough to break glass.
     const std::vector<std::uint8_t>& shattered() const { return shattered_; }
 
 private:
+    void hold_together();
+
     std::shared_ptr<const SheetShape> shape_;
     std::vector<damage::Float3> points_, normals_, flat_;
     std::vector<float> wear_;
