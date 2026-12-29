@@ -422,12 +422,12 @@ void test_driving(const std::vector<OwnTrack>& tracks) {
             check(it.round, tracks[i].name + " on " + names[p] + ": didn't get round");
             if (it.strayed > track.track_width * 0.5 - 0.9) {
                 ++wide;
-                std::printf("%s on %s: %.1f m off at %.0f, with %.0f km/h\n", tracks[i].name.c_str(), names[p], it.strayed, it.where, it.speed * 3.6);
+                std::printf("%s on %s: %.1f m off at %.0f, with %.0f mph\n", tracks[i].name.c_str(), names[p], it.strayed, it.where, it.speed * 2.23694);
             }
             quickest = std::min(quickest, 1.0 / speed);
             slowest = std::max(slowest, 1.0 / speed);
         }
-        std::printf("%-8s: %.0f to %.0f km/h on average over a lap\n", names[p], 3.6 / slowest, 3.6 / quickest);
+        std::printf("%-8s: %.0f to %.0f mph on average over a lap\n", names[p], 2.23694 / slowest, 2.23694 / quickest);
     }
     // There are no walls here to catch them. One of these may be a track that nobody would race on.
     check(wide <= 2, std::to_string(wide) + " of them went into the wall");
