@@ -188,6 +188,31 @@ void test(const Layout& layout) {
     }
     check(land.items().size() < 45000, name + ": too much to draw");
 
+    // Grass close by: not in the way of a wheel on either side of a wall, nor where anything of the fair's stands.
+    const auto sow = std::chrono::steady_clock::now();
+    const std::vector<Tuft> lawn = land.lawn();
+    const double sown = std::chrono::duration<double>(std::chrono::steady_clock::now() - sow).count();
+    const bool green = (land.scenery() == Scenery::Farmland || land.scenery() == Scenery::Mountains) && !layout.track.arena;
+    check(green ? lawn.size() > 2000 : lawn.empty(), name + ": " + std::to_string(lawn.size()) + " patches of grass");
+    check(lawn.size() < 160000 && sown < 2.0, name + ": " + std::to_string(lawn.size()) + " patches of grass take " + std::to_string(sown) + " s");
+    int inside = 0;
+    for (std::size_t i = 0; i < lawn.size(); i += 7) {
+        const Tuft& it = lawn[i];
+        double off = 1e9;
+        for (const Vec3& at : middle) {
+            off = std::min(off, std::hypot(it.at.x - at.x, it.at.z - at.z));
+        }
+        off -= layout.track.track_width * 0.5 + layout.track.wall_thickness;
+        const std::string what = name + ": grass at " + std::to_string(it.at.x) + ", " + std::to_string(it.at.z);
+        check(off > 0.4, what + " grows on the road");
+        check(land.room(it.at.x, it.at.z) > 0.5, what + " grows through the fair");
+        check(it.at.y >= 0.0 && it.at.y < 6.0, what + " hangs in the air");
+        check(it.high > 0.3 && it.high < 2.0 && it.kind >= 0 && it.kind < Land::kTurfs && it.shade >= 0.0 && it.shade <= 1.0, what + " looks wrong");
+        inside += it.infield;
+    }
+    check(!green || inside > 100, name + ": hardly any grass in the infield");
+    std::printf("  %zu patches of grass in %.2f s\n", lawn.size(), sown);
+
     // The sun as it sets (5 degrees up) and rises (9), the moon (17), and the afternoon's in snow (16):
     // the bearings and heights of DHSky.cpp.
     struct Light {

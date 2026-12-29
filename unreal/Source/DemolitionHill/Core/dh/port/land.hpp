@@ -38,6 +38,16 @@ struct Cover {
     double bare;
 };
 
+// A patch of grass, about a metre across, to be drawn close by.
+struct Tuft {
+    Vec3 at;       // its foot
+    double yaw;
+    double high;   // times its model: trodden down by the walls, longer where no mower gets
+    double shade;  // 0..1
+    int kind;      // which model
+    bool infield;  // which is mown; the rest has the colour of the ground there
+};
+
 class Land {
 public:
     explicit Land(const OvalTrack& track);
@@ -78,6 +88,11 @@ public:
     double room(double x, double z) const;
 
     const std::vector<Item>& items() const { return items_; }
+    // Where grass grows that one passes near enough to see its blades. None in
+    // the desert or in town, and nobody asks when there's snow.
+    static constexpr int kTurfs = 3;
+    static constexpr double kLawn = 30.0;  // m from the walls
+    std::vector<Tuft> lawn() const;
     // The way to the fair: m from its middle.
     double off_the_road(double x, double z) const;
     double road_at(double x) const;  // its z

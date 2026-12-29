@@ -304,6 +304,48 @@ def corn(seed, stalks=18, patch=2.6):
     return mesh
 
 
+def turf(seed, count, high, wide, straw=0.12, stalks=0, flowers=0):
+    """A patch of grass a good metre across: every blade a narrow one that bends over."""
+    rng = np.random.default_rng(seed)
+    mesh = drivers.Mesh()
+    # In little clumps, thinner towards the edge, so that neighbours mix.
+    clumps = rng.normal(size=(count // 9, 2)) * 0.33
+    foot2 = clumps[rng.integers(0, len(clumps), count)] + rng.normal(size=(count, 2)) * 0.045
+    foot = np.stack([foot2[:, 0], np.full(count, -0.03), foot2[:, 1]], 1)
+    length = high * rng.uniform(0.45, 1.15, count) * (1.0 - 0.25 * np.clip(np.linalg.norm(foot2, axis=1) / 0.7, 0.0, 1.0)) + 0.03
+    turn = rng.uniform(0.0, 2.0 * np.pi, count)
+    lean = np.stack([np.cos(turn), np.zeros(count), np.sin(turn)], 1)
+    side = np.stack([-lean[:, 2], np.zeros(count), lean[:, 0]], 1)
+    bend = rng.uniform(0.1, 0.75, count)[:, None]
+    middle = foot + (UP + lean * bend * 0.45) * (length * 0.55)[:, None]
+    tip = foot + (UP * (1.0 - 0.3 * bend) + lean * bend) * length[:, None]
+    half = (wide * rng.uniform(0.7, 1.2, count) * 0.5)[:, None] * side
+    a, b, c, d = foot - half, foot + half, middle - half * 0.8, middle + half * 0.8
+    triangles = np.concatenate([np.stack(t, 1) for t in ((a, b, c), (b, d, c), (c, d, tip))])
+    # Lit as the lawn is, or it would glitter.
+    n = unit(UP + lean * 0.35 + rng.normal(size=(count, 3)) * 0.12)
+    normals = np.repeat(np.concatenate([n, n, n])[:, None], 3, 1)
+    green = np.array([[0.085, 0.13, 0.03]]) * (1.0 + rng.normal(size=(count, 1)) * np.array([[0.2, 0.1, 0.1]])) * rng.uniform(0.75, 1.25, (count, 1))
+    green = np.where(rng.uniform(size=(count, 1)) < straw, np.array([[0.27, 0.215, 0.09]]) * rng.uniform(0.7, 1.1, (count, 1)), green)
+    # Little light gets down to the roots.
+    low, half_up = green * 0.42, green * 0.92
+    colors = np.concatenate([np.stack(t, 1) for t in ((low, low, half_up), (low, half_up, half_up), (half_up, half_up, green * 1.12))])
+    paint(mesh, "Grass", triangles, normals, np.clip(colors, 0.004, 1.0), 1.0)
+    for k in range(stalks + flowers):
+        at = np.array([rng.normal() * 0.3, 0.0, rng.normal() * 0.3])
+        up = unit(UP + scattered(rng, 1)[0] * 0.18)
+        tall = high * (rng.uniform(1.25, 1.7) if k < stalks else rng.uniform(0.5, 0.8))
+        limb(mesh, [at, at + up * tall], [0.0035, 0.0025], [0.2, 0.18, 0.07] if k < stalks else [0.1, 0.13, 0.05], sides=3, slot="Grass", tint=0.0)
+        if k < stalks:
+            ways = unit(up * 1.4 + scattered(rng, 7) * 0.5)
+            blades(mesh, at + up * (tall * (0.78 + 0.03 * np.arange(7)))[:, None], ways, unit(np.cross(ways, scattered(rng, 7))), np.full(7, 0.06), np.full(7, 0.011), np.repeat(UP[None], 7, 0), np.tile([[0.3, 0.23, 0.1]], (7, 1)), slot="Grass", tint=0.0)
+        else:
+            petals = np.linspace(0.0, 2.0 * np.pi, 8)[:-1]
+            ways = unit(np.stack([np.cos(petals), np.full(7, 0.25), np.sin(petals)], 1))
+            blades(mesh, np.repeat((at + up * tall)[None], 7, 0), ways, unit(np.cross(UP, ways)), np.full(7, 0.022), np.full(7, 0.018), np.repeat(UP[None], 7, 0), np.tile([[0.72, 0.5, 0.02]], (7, 1)), slot="Grass", tint=0.0)
+    return mesh
+
+
 # --- Rocks and the shape of a roof ----------------------------------------------------------
 
 def sphere(level):
@@ -375,6 +417,9 @@ PLANTS = {
     "Cactus1": lambda: cactus(7, 4.2, 1),
     "Corn0": lambda: corn(1),
     "Corn1": lambda: corn(6),
+    "Turf0": lambda: turf(3, 260, 0.13, 0.013),
+    "Turf1": lambda: turf(7, 240, 0.15, 0.013, 0.18, 0, 3),
+    "Turf2": lambda: turf(12, 230, 0.2, 0.012, 0.3, 9),
     "Boulder0": lambda: boulder(2),
     "Boulder1": lambda: boulder(5),
     "Boulder2": lambda: boulder(14),

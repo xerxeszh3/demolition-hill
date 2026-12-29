@@ -14,7 +14,7 @@ measured against.
 | `Scripts/fit_car.py` | Turns a downloaded car model into one of ours: size, wheels, panels that come off. All six cars and the truck are ([ASSETS.md](../ASSETS.md)) | Works |
 | `Scripts/fit_drivers.py` | Makes the people who drive out of MakeHuman's, seated and with their hands on the wheel | Works |
 | `Scripts/fit_fans.py` | Makes the fans out of the same people, lighter, and the ten things they do: watch, chat, clap, wave, jump... `--look FILE.png` draws them | Works |
-| `Scripts/grow_plants.py` | Grows the landscapes' trees, shrubs, cacti, corn and boulders into `Art/land`; `--look FILE.png` draws them | Works |
+| `Scripts/grow_plants.py` | Grows the landscapes' trees, shrubs, cacti, corn, grass and boulders into `Art/land`; `--look FILE.png` draws them | Works |
 | `Scripts/build_items.py` | Builds the crates of arcade races, what's in them and its pictures into `Art/arcade` | Works |
 | `Scripts/fit_trailer.py` | The same for the trailer and its ramp | Works |
 | `Scripts/get_fsr.py` | Fetches AMD's libraries for it into `build/fsr`, at one fixed version and checked | Works |

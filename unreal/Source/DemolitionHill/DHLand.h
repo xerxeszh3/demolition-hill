@@ -26,6 +26,7 @@ class ADHLand : public AActor
 
 public:
 	ADHLand();
+	virtual void Tick(float DeltaSeconds) override;
 
 	/** Lamps: 0..1 of them, as for the fair. */
 	void Build(ADHTrack* Track, float Lamps);
@@ -41,6 +42,10 @@ private:
 	void MakeMaps(const dh::port::Land& Land);
 	void BuildGround(const dh::port::Land& Land);
 	void Grow(const dh::port::Land& Land);
+	/** Blades of grass, where one comes near enough to see them. */
+	void Sow(const dh::port::Land& Land);
+	/** As much of it as the settings have it, which can change at any moment. */
+	void Mow();
 	void Construct(const dh::port::Land& Land);
 	void StackWrecks(const dh::port::Land& Land);
 	/** Of the lamps, windows and yards nearest to the fair: they light what's round them. */
@@ -51,7 +56,11 @@ private:
 	TObjectPtr<UProceduralMeshComponent> Ground;
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UMaterialInstanceDynamic>> Looks;
+	UPROPERTY()
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Lawns;  // those that are always there, and the others by turns
+	int32 Mown = -1;  // for which quality
 	bool bSnowy = false;
+	bool bDim = false;  // night or rain, which leave the card less time
 	bool bLit = false;
 	int32 Things = 0;
 };

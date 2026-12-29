@@ -540,6 +540,41 @@ Bump = normalize(float3(Bump.xy * (1.0 - pooled * 0.95) + ring * pooled, Bump.z)
 return color * %(tint)s * lerp(0.75, 1.15, macro);
 """
 
+# Where grass is drier, from the noise at two sizes: the lawn and its blades agree.
+DRIER = "float dry = smoothstep(0.5, 0.72, macro * 0.6 + middling * 0.4);\n"
+
+# The infield: mown in stripes, dry in places, trodden bare along the wall, and
+# with the wheel marks of whoever tows the wrecks out. Groove.x: m from the wall.
+INFIELD = SAMPLE + RAIN + """
+float2 w = World.xy * 0.01;
+float macro = TEX(Noise, World.xy * 0.00011).r, middling = TEX(Noise, World.xy * 0.0007 + 0.3).r;
+""" + DRIER + """
+float turn = smoothstep(0.4, 0.6, middling);
+float2 a = w / 2.5, b = w.yx / 2.5 * 0.73 + 0.31;
+float3 grass = lerp(TEX(BaseC, a).rgb, TEX(BaseC, b).rgb, turn);
+float3 orh = TEX(BaseR, a).rgb;
+Bump = lerp(BUMP(BaseN, a), BUMP(BaseN, b), turn);
+float stripe = clamp(sin(w.y * 6.2832 / 4.2) * 6.0, -1.0, 1.0) * smoothstep(12000.0, 5000.0, Depth);
+float3 color = grass * float3(0.6, 0.63, 0.55) * lerp(0.72, 1.18, macro) * (1.0 + 0.07 * stripe);
+color = lerp(color, dot(color, float3(0.3, 0.6, 0.1)) * float3(1.75, 1.35, 0.6), dry * 0.55);
+float ruts = smoothstep(0.32, 0.12, min(abs(Groove.x - 4.3), abs(Groove.x - 5.9)) + (middling - 0.5) * 0.3) * smoothstep(0.44, 0.56, macro);
+float trodden = max(smoothstep(2.4, 0.4, Groove.x + (middling - 0.5) * 5.0), ruts * 0.8);
+trodden = saturate(trodden * 1.6 - orh.b * 0.8);
+[branch] if (trodden > 0.01)
+{
+    color = lerp(color, TEX(LooseC, w / 2.3).rgb * float3(0.62, 0.52, 0.44), trodden);
+}
+Rough = 0.95;
+Spec = 0.2;
+// Wet grass is dark, and hardly glossier: every blade points another way. Water only stands where it's bare.
+float pooled = Wet * smoothstep(0.73, 0.8, TEX(Noise, World.xy * 0.0019 + 0.7).r + trodden * 0.1 - orh.b * 0.08);
+color *= lerp(1.0, 0.58, Wet) * lerp(1.0, 0.55, pooled);
+Rough = lerp(lerp(Rough, 0.74, Wet), 0.05, pooled);
+Spec = lerp(Spec, 0.5, pooled);
+Bump = normalize(float3(Bump.xy * (1.0 - pooled * 0.95) + ring * pooled, Bump.z));
+return color;
+"""
+
 # The tread of a set of tyres (dh::port::Tyres, 0 is the one in the picture),
 # drawn where the picture has its own: across the top. The patterns are those of
 # car_tire.gdshader in Jim Smith's Demolition Hill (GPL-3.0-or-later).
@@ -941,6 +976,17 @@ def ground(name, base, noise, uv, tile, tint, rough="orh.g"):
     graph.wet()
     graph.textures(BaseC=base[0], BaseN=base[1], BaseR=base[2], Noise=noise)
     graph.finish(PLAIN % {"uv": uv, "tile": tile, "tint": tint, "rough": rough}, SURFACE)
+
+
+def infield(sets, noise):
+    graph = Graph("M_Infield")
+    graph.feed("Groove", graph.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1))
+    graph.feed("World", graph.node(unreal.MaterialExpressionWorldPosition))
+    graph.feed("Depth", graph.node(unreal.MaterialExpressionPixelDepth))
+    graph.wet()
+    base = sets["grass004"]
+    graph.textures(BaseC=base[0], BaseN=base[1], BaseR=base[2], LooseC=sets["ground112"][0], Noise=noise)
+    graph.finish(INFIELD, SURFACE)
 
 
 def track(name, base, noise, code, outputs=SURFACE, **more):
@@ -1482,7 +1528,7 @@ Emit = float3(0.7, 0.8, 1.0) * GLINT(w) * 0.6 * GlintScale * lying;
 float film = Wet * lerp(0.45, 1.0, up.z);
 float pooled = Wet * smoothstep(0.99, 0.999, up.z) * smoothstep(0.62, 0.8, TEX(Noise, w * 0.09 + 0.7).r) * lerp(0.4, 1.0, on.a);
 color *= lerp(1.0, 0.6, film);
-Rough = lerp(lerp(Rough, 0.55, film), 0.05, pooled);
+Rough = lerp(lerp(Rough, lerp(0.76, 0.5, on.a), film), 0.05, pooled);
 Bump = normalize(up + float3(bump * (1.0 - pooled * 0.95) + ring * pooled, 0.0));
 return color;
 """
@@ -1495,6 +1541,28 @@ Rough = lerp(0.72, 0.45, Wet);
 Spec = 0.3;
 Through = lerp(color * float3(0.9, 1.0, 0.45), color * 0.4, lying);
 Bump = float3(0.0, 0.0, Parameters.TwoSidedSign);  // their normals are the crown's, whichever side one sees
+return color;
+"""
+
+# Blades of grass (ADHLand::Sow): they give in the wind, and further off sink
+# into the ground, which looks like them from there.
+GRASS_MOVES = """
+float up = saturate(Pos.z / 24.0);
+float gone = smoothstep(Reach * 0.55, Reach * 0.95, length(World - Eye) + Own * Reach * 0.12);
+float2 way = float2(0.8, 0.6);
+float gust = (0.5 + 0.5 * sin(dot(World.xy, way) * 0.0047 - Clock * 1.9 + Own)) * (0.5 + 0.5 * sin(dot(World.xy, float2(-0.35, 0.94)) * 0.0021 - Clock * 0.7));
+float2 sway = way * (0.6 + 5.5 * gust) + 0.7 * sin(Clock * (4.0 + 3.0 * Own) + World.yx * 0.05);
+return float3(sway * up * up, -gone * (Pos.z + 6.0) * 2.0);
+"""
+GRASS = SAMPLE + """
+float macro = TEX(Noise, World.xy * 0.00011).r, middling = TEX(Noise, World.xy * 0.0007 + 0.3).r;
+""" + DRIER + """
+float3 color = Color.rgb * Color.rgb * lerp(float3(1.0, 1.0, 1.0), Tint, Alpha) * lerp(0.72, 1.18, macro);
+color = lerp(color, dot(color, float3(0.3, 0.6, 0.1)) * float3(1.75, 1.35, 0.6), dry * 0.55 * Alpha) * lerp(1.0, 0.6, Wet);
+Rough = lerp(0.8, 0.55, Wet);
+Spec = 0.2;
+Through = color * float3(0.8, 0.9, 0.4);
+Bump = float3(0.0, 0.0, Parameters.TwoSidedSign);
 return color;
 """
 
@@ -1657,6 +1725,23 @@ def landscape(noise, sets=None):
         "Rock": grown("M_Rock", ROCK, rough),
     }
 
+    graph = Graph("M_Grass", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE, two_sided=True)
+    graph.feed("Pos", graph.node(unreal.MaterialExpressionPreSkinnedPosition))
+    graph.feed("World", graph.node(unreal.MaterialExpressionWorldPosition, world_position_shader_offset=unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS))
+    graph.feed("Eye", graph.node(unreal.MaterialExpressionCameraPositionWS))
+    graph.feed("Clock", graph.node(unreal.MaterialExpressionTime))
+    graph.feed("Reach", graph.node(number, parameter_name="Reach", default_value=4200.0))
+    graph.feed("Own", graph.node(each, data_index=3))
+    graph.block(GRASS_MOVES, {}, P.MP_WORLD_POSITION_OFFSET)
+    graph.inputs = []
+    graph.feed("World", graph.node(unreal.MaterialExpressionWorldPosition))
+    graph.feed("Color", graph.node(unreal.MaterialExpressionVertexColor))
+    graph.feed("Alpha", graph.node(unreal.MaterialExpressionVertexColor), "A")
+    graph.feed("Tint", graph.node(three, data_index=0, const_default_value=unreal.LinearColor(1.0, 1.0, 1.0, 1.0)))
+    graph.wet()
+    graph.textures(Noise=noise)
+    slots["Grass"] = graph.finish(GRASS, dict(SURFACE, Through=(F3, P.MP_SUBSURFACE_COLOR)))
+
     graph = begin("M_Water", depth=True)
     graph.feed("Clock", graph.node(unreal.MaterialExpressionTime))
     graph.feed("Freezes", graph.node(number, parameter_name="Freezes", default_value=0.0))
@@ -1687,7 +1772,7 @@ def landscape(noise, sets=None):
         leafy = False
         for index, slot in enumerate(mesh.get_editor_property("static_materials")):
             kind = str(slot.get_editor_property("material_slot_name"))
-            leafy = leafy or kind == "Leaf"
+            leafy = leafy or kind in ("Leaf", "Grass")
             mesh.set_material(index, slots[kind])
         nanite = mesh.get_editor_property("nanite_settings")
         plain = name == "Gable" or name.endswith("Far")
@@ -1697,7 +1782,7 @@ def landscape(noise, sets=None):
                 # Or a wood would thin out with the distance.
                 nanite.set_editor_property("shape_preservation", unreal.NaniteShapePreservation.PRESERVE_AREA)
             nanite.set_editor_property("fallback_target", unreal.NaniteFallbackTarget.PERCENT_TRIANGLES)
-            nanite.set_editor_property("fallback_percent_triangles", 1.0 if name.startswith("Corn") else 0.12)
+            nanite.set_editor_property("fallback_percent_triangles", 1.0 if name.startswith("Corn") else 0.3 if name.startswith("Turf") else 0.12)
             nanite.set_editor_property("fallback_relative_error", 0.0)
         mesh.set_editor_property("nanite_settings", nanite)
         box = mesh.get_bounding_box()
@@ -1877,7 +1962,7 @@ def everything():
     track("M_Asphalt", sets["asphalt031"], noise, ASPHALT, Damp=noise, Marks=noise)
     ground("M_Concrete", sets["concrete034"], noise, "UV", "2.4", "float3(0.82, 0.8, 0.76)")
     ground("M_Fairground", sets["gravel043"], noise, world, "2.2", "float3(0.72, 0.69, 0.66)", "lerp(0.6, 1.0, orh.g)")
-    ground("M_Infield", sets["grass004"], noise, world, "2.5", "float3(0.5, 0.55, 0.42)", "lerp(0.85, 1.0, orh.g)")
+    infield(sets, noise)
     ground("M_Stand", sets["concrete034"], noise, BOXED, "2.4", "float3(0.7, 0.69, 0.66)")
     ground("M_Planks", sets["planks023a"], noise, BOXED, "2.0", "float3(0.8, 0.76, 0.7)")
     props(noise)

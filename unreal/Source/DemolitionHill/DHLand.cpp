@@ -115,6 +115,8 @@ struct ADHLand::FPile
 
 ADHLand::ADHLand()
 {
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickInterval = 0.25f;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	RootComponent->SetMobility(EComponentMobility::Static);
 	Ground = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Ground"));
@@ -151,6 +153,12 @@ void ADHLand::Build(ADHTrack* Track, float Lamps)
 	MakeMaps(There);
 	BuildGround(There);
 	Grow(There);
+	bDim = bLit || Track->Shape().raining;
+	if (!bSnowy && !UDHUserSettings::OnDeck())
+	{
+		Sow(There);
+		Mow();
+	}
 	Construct(There);
 	StackWrecks(There);
 	if (bLit && !UDHUserSettings::OnDeck())
@@ -395,6 +403,79 @@ void ADHLand::Grow(const Land& There)
 			}
 		}
 	}
+}
+
+void ADHLand::Sow(const Land& There)
+{
+	constexpr int32 Shares = 2;
+	// What the models are coloured like, and how that has to change for the infield's picture of grass.
+	const FLinearColor Model(0.085f, 0.13f, 0.03f), Mown(0.86f, 0.82f, 0.8f);
+	FPile Piles[Shares][Land::kTurfs];
+	int32 Count = 0;
+	for (const dh::port::Tuft& One : There.lawn())
+	{
+		Pose At;
+		At.origin = One.at;
+		const FTransform Turned = DHConvert::Transform(In(At, {}, Up, One.yaw));
+		FLinearColor Tint = Mown;
+		if (!One.infield)
+		{
+			const Cover On = There.cover(One.at.x, One.at.z);
+			Tint = FLinearColor(float(On.r) / Model.R, float(On.g) / Model.G, float(On.b) / Model.B);
+		}
+		Tint *= float(0.85 + 0.3 * One.shade);
+		Piles[Count++ % Shares][One.kind].Add(FTransform(Turned.GetRotation() * MeshTurn, Turned.GetLocation(), FVector(1.0, 1.0, One.high)), {Tint.R, Tint.G, Tint.B, float(One.shade)});
+	}
+	for (int32 Share = 0; Share < Shares; ++Share)
+	{
+		for (int32 Kind = 0; Kind < Land::kTurfs; ++Kind)
+		{
+			UInstancedStaticMeshComponent* Copies = Commit(Piles[Share][Kind], FString::Printf(TEXT("/Game/Art/Land/Turf%d.Turf%d"), Kind, Kind), nullptr, false, 40.0);
+			if (Copies)
+			{
+				// It lies in others' shadow but throws none, and light has enough of the lawn under it to bounce off.
+				Copies->SetVisibleInRayTracing(false);
+				Copies->SetAffectDynamicIndirectLighting(false);
+				Copies->SetAffectDistanceFieldLighting(false);
+				if (Share > 0)
+				{
+					Copies->ComponentTags.Add(TEXT("Thick"));
+				}
+			}
+			Lawns.Add(Copies);
+		}
+	}
+}
+
+void ADHLand::Mow()
+{
+	const int32 Level = FMath::Clamp(UDHUserSettings::Get()->Levels().FoliageQuality, 0, 4);
+	if (Level == Mown || Lawns.IsEmpty())
+	{
+		return;
+	}
+	Mown = Level;
+	const float Reaches[] = {0.0f, 16.0f, 26.0f, 38.0f, 70.0f};  // m from the camera
+	const float Reach = Reaches[Level] * 100.0f * (bDim ? 0.55f : 1.0f);
+	const bool bThick = Level >= 3 && !(bDim && Level == 3);
+	if (UMaterialInstanceDynamic* Its = Look(TEXT("M_Grass")))
+	{
+		Its->SetScalarParameterValue(TEXT("Reach"), Reach);
+	}
+	for (UInstancedStaticMeshComponent* Each : Lawns)
+	{
+		if (Each)
+		{
+			Each->SetVisibility(Level > 0 && (bThick || !Each->ComponentHasTag(TEXT("Thick"))));
+			Each->SetCullDistances(int32(Reach), int32(Reach));
+		}
+	}
+}
+
+void ADHLand::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	Mow();
 }
 
 void ADHLand::StackWrecks(const Land& There)

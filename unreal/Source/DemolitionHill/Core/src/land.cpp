@@ -402,6 +402,54 @@ bool Land::taken(double x, double z, double radius) const {
     return std::any_of(yards_.begin(), yards_.end(), [&](const Yard& one) { return std::hypot(x - one.x, z - one.z) < one.radius + radius; });
 }
 
+std::vector<Tuft> Land::lawn() const {
+    std::vector<Tuft> all;
+    if (scenery_ == Scenery::Desert || scenery_ == Scenery::Harbour || track_.arena || track_.eight) {
+        return all;
+    }
+    constexpr double kApart = 0.72;  // m
+    constexpr int kSquare = 12;      // patches a side of a square that's looked at as a whole first
+    constexpr double kWide = kApart * kSquare;
+    const double wall = track_.track_width * 0.5 + track_.wall_thickness;
+    const int squares = static_cast<int>(std::ceil(level_ / kWide));
+    for (int j = -squares; j < squares; ++j) {
+        for (int i = -squares; i < squares; ++i) {
+            const double off = std::abs(track_.coords({(i + 0.5) * kWide, 0.0, (j + 0.5) * kWide}).lateral) - wall;
+            if (off < -kWide || off > kLawn + kWide) {
+                continue;
+            }
+            for (int k = 0; k < kSquare * kSquare; ++k) {
+                const int a = i * kSquare + k % kSquare, b = j * kSquare + k / kSquare;
+                const std::uint32_t roll = dice(a, b, 501), other = mix(roll + 7U);
+                const double x = (a + 0.15 + 0.7 * unit(roll)) * kApart, z = (b + 0.15 + 0.7 * unit(mix(roll + 1U))) * kApart;
+                const TrackCoords on = track_.coords({x, 0.0, z});
+                const double away = std::abs(on.lateral) - wall;
+                if (away < 0.55 || away > kLawn || std::hypot(x, z) > level_ || room(x, z) < 0.55) {
+                    continue;
+                }
+                const bool infield = on.lateral < 0.0;
+                if ((track_.made && !track_.made->clear(x, z, 0.5)) || std::any_of(yards_.begin(), yards_.end(), [&](const Yard& one) { return std::hypot(x - one.x, z - one.z) < one.radius; })) {
+                    continue;
+                }
+                const double patch = rolling(x, z, 7.0, 2, 81);
+                // Thinner where people walk along the wall, and gone in places.
+                const double trodden = smooth(3.2, 0.8, away + (patch - 0.5) * 3.0);
+                if (unit(other) < trodden * 0.75) {
+                    continue;
+                }
+                // Earth or gravel is only outside: the infield is grass all over.
+                if (!infield && (cover(x, z).bare > 0.35 || unit(mix(other + 3U)) < 0.35)) {
+                    continue;
+                }
+                const double rank = infield ? smooth(0.62, 0.78, patch) : 0.4 + 0.6 * smooth(0.4, 0.7, patch);
+                all.push_back({{x, std::max(foot(track_, x, z), 0.0), z}, unit(mix(other + 1U)) * 2.0 * kPi, (0.75 + 0.35 * unit(mix(other + 2U))) * mixed(1.0, 0.5, trodden) * mixed(1.0, 1.7, rank), unit(mix(other + 4U)),
+                               rank > 0.5 ? 2 : static_cast<int>(other % 2U), infield});
+            }
+        }
+    }
+    return all;
+}
+
 void Land::put(Thing what, double x, double z, double yaw, const Vec3& size, int kind, double shade) {
     items_.push_back({what, {x, height(x, z), z}, yaw, size, kind, shade});
 }

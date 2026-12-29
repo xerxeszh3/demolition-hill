@@ -31,6 +31,7 @@ namespace
 	constexpr int32 MarksAlong = 16384;  // under 2.5 cm a pixel
 	constexpr int32 MarksSquare = 4096;  // both ways, for the arena: under 2 cm a pixel
 	constexpr int32 MipsEvery = 12;      // frames; only the distance needs them
+	constexpr double TroddenReach = 8.0;  // from the inner wall, that the infield's material tells apart
 	constexpr double GroundDrop = 0.03;  // keeps the open ground from fighting with the track on the straights
 
 	struct FMeshBuffers
@@ -116,6 +117,7 @@ namespace
 			for (int32 i = 0; i < Count; ++i)
 			{
 				const int32 Index = Mesh.Add(Points[i], Normals[i], Right, FVector2D(Points[i].x, Points[i].z));
+				Mesh.Grooves.Add(FVector2D(i < 2 ? 0.0 : i == 2 ? 1.5 : TroddenReach, 0.0));
 				if (Row > 0 && (i == 1 || i == 2))
 				{
 					Mesh.Quad(Index - Count - 1, Index - Count, Index - 1, Index);
@@ -460,16 +462,23 @@ void ADHTrack::BuildGround()
 			BuildInnerBank(Oval, Infield);
 			continue;
 		}
-		const Vec3 Centre = Line.middle + Up * 0.02;
-		const int32 Middle = Infield.Add(Centre, Up, Right, FVector2D(Centre.x, Centre.z));
+		// The tightest infield isn't that wide.
+		const double Reach = FMath::Min(TroddenReach, 0.9 * (Oval.turn_radius - Half - Oval.wall_thickness));
+		const auto Put = [&Infield, &Up, &Right](Vec3 Point, double FromWall) {
+			Point.y = 0.02;
+			Infield.Grooves.Add(FVector2D(FromWall, 0.0));  // for the material: it's trodden bare there
+			return Infield.Add(Point, Up, Right, FVector2D(Point.x, Point.z));
+		};
+		const int32 Middle = Put(Line.middle, Reach);
 		for (const double Stop : Line.stops())
 		{
-			Vec3 Point = Line.at(Stop).origin;
-			Point.y = 0.02;
-			const int32 Index = Infield.Add(Point, Up, Right, FVector2D(Point.x, Point.z));
-			if (Index > Middle + 1)
+			const dh::port::Pose At = Line.at(Stop);
+			Put(At.origin, 0.0);
+			const int32 Index = Put(At.origin - At.right * Reach, Reach);
+			if (Index > Middle + 2)
 			{
-				Infield.Triangle(Middle, Index - 1, Index);
+				Infield.Quad(Index - 3, Index - 2, Index - 1, Index);
+				Infield.Triangle(Middle, Index - 2, Index);
 			}
 		}
 	}
