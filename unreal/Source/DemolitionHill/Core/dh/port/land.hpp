@@ -18,6 +18,7 @@ enum class Thing {
     Bale, Barn, Silo, House, Windpump, WaterTower,
     Wreck, Container, YardCrane, Shack,
     Cabin, Block, Chimney, Tank, QuayCrane, Ship, StreetLamp, Pole,
+    Tent, Camper, Toilets,
     Count
 };
 
@@ -118,6 +119,8 @@ private:
     void desert();
     void mountains();
     void harbour();
+    // Tents, campers and toilets on the level ground round the track.
+    void camp();
 
     OvalTrack track_;
     Scenery scenery_;

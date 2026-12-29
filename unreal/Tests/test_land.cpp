@@ -187,6 +187,21 @@ void test(const Layout& layout) {
         check(count[static_cast<std::size_t>(what)] > 0, name + ": lacks thing " + std::to_string(static_cast<int>(what)));
     }
     check(land.items().size() < 45000, name + ": too much to draw");
+    const auto of = [&](Thing what) { return count[static_cast<std::size_t>(what)]; };
+    if (land.scenery() == Scenery::Harbour || land.scenery() == Scenery::Desert) {
+        check(of(Thing::Tent) + of(Thing::Camper) + of(Thing::Toilets) == 0, name + ": camps in a scrapyard or in town");
+    } else {
+        check(of(Thing::Tent) > 0 && of(Thing::Camper) > 0, name + ": nobody camps here");
+        // Nothing grows through a tent.
+        for (const Item& tent : land.items()) {
+            if (tent.what != Thing::Tent) {
+                continue;
+            }
+            for (const Item& it : land.items()) {
+                check(it.what > Thing::Corn || it.by_hand || std::hypot(it.at.x - tent.at.x, it.at.z - tent.at.z) > 0.4 * tent.size.x, name + ": something grows through a tent");
+            }
+        }
+    }
 
     // Grass close by: not in the way of a wheel on either side of a wall, nor where anything of the fair's stands.
     const auto sow = std::chrono::steady_clock::now();
@@ -264,7 +279,7 @@ void draw(const Layout& layout, const std::string& folder) {
             const int half = std::max(0, static_cast<int>(reach(it) * 0.6 / step));
             const int ci = static_cast<int>(it.at.x / step) + kSize / 2, cj = static_cast<int>(it.at.z / step) + kSize / 2;
             const unsigned char colours[][3] = {{20, 70, 15}, {10, 50, 30}, {80, 110, 40}, {40, 160, 60}, {120, 120, 120}, {90, 160, 20}, {230, 190, 80}, {190, 40, 30}, {220, 220, 230}, {240, 240, 240}, {60, 60, 200}, {60, 60, 220},
-                                                {150, 60, 30}, {230, 120, 30}, {250, 220, 0}, {120, 120, 160}, {140, 80, 40}, {190, 180, 170}, {240, 60, 60}, {230, 230, 240}, {250, 220, 0}, {200, 40, 40}, {255, 255, 160}, {0, 0, 0}};
+                                                {150, 60, 30}, {230, 120, 30}, {250, 220, 0}, {120, 120, 160}, {140, 80, 40}, {190, 180, 170}, {240, 60, 60}, {230, 230, 240}, {250, 220, 0}, {200, 40, 40}, {255, 255, 160}, {0, 0, 0}, {250, 250, 250}, {200, 200, 255}, {30, 90, 200}};
             for (int j = std::max(cj - half, 0); j <= std::min(cj + half, kSize - 1); ++j) {
                 for (int i = std::max(ci - half, 0); i <= std::min(ci + half, kSize - 1); ++i) {
                     std::copy_n(colours[static_cast<int>(it.what)], 3, &pixels[(j * kSize + i) * 3]);

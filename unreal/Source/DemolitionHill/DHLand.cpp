@@ -409,7 +409,7 @@ void ADHLand::Sow(const Land& There)
 {
 	constexpr int32 Shares = 2;
 	// What the models are coloured like, and how that has to change for the infield's picture of grass.
-	const FLinearColor Model(0.085f, 0.13f, 0.03f), Mown(0.86f, 0.82f, 0.8f);
+	const FLinearColor Model(0.085f, 0.13f, 0.03f), Lawn(0.86f, 0.82f, 0.8f);
 	FPile Piles[Shares][Land::kTurfs];
 	int32 Count = 0;
 	for (const dh::port::Tuft& One : There.lawn())
@@ -417,7 +417,7 @@ void ADHLand::Sow(const Land& There)
 		Pose At;
 		At.origin = One.at;
 		const FTransform Turned = DHConvert::Transform(In(At, {}, Up, One.yaw));
-		FLinearColor Tint = Mown;
+		FLinearColor Tint = Lawn;
 		if (!One.infield)
 		{
 			const Cover On = There.cover(One.at.x, One.at.z);
@@ -870,6 +870,62 @@ void ADHLand::Construct(const Land& There)
 				Tube(In(At, {0.0, Size.y - 0.42, Z}), {0.09, 0.2, 0.09}, FLinearColor(0.3f, 0.36f, 0.34f));
 			}
 			break;
+		case Thing::Tent:
+		{
+			// Cloth on poles, open all round, its ridge along z.
+			const FLinearColor Cloths[] = {{0.62f, 0.6f, 0.55f}, {0.4f, 0.05f, 0.04f}, {0.05f, 0.13f, 0.3f}, {0.05f, 0.2f, 0.11f}};
+			const FLinearColor Cloth = Cloths[One.kind] * float(0.8 + 0.3 * One.shade);
+			const double Eaves = Size.y * 0.58, X = Size.x * 0.5, Z = Size.z * 0.5;
+			Gable(In(At, {0.0, Eaves, 0.0}), {Size.x + 0.3, Size.y - Eaves, Size.z + 0.3}, Cloth, Plain, One.shade);
+			const int32 Bays = FMath::Max(FMath::RoundToInt32(Size.z / 3.6), 1);
+			for (const double Side : {-1.0, 1.0})
+			{
+				for (int32 k = 0; k <= Bays; ++k)
+				{
+					Bar(At, {Side * X, 0.0, (double(k) / Bays * 2.0 - 1.0) * Z}, {Side * X, Eaves, (double(k) / Bays * 2.0 - 1.0) * Z}, 0.06, Steel);
+				}
+				Box(In(At, {Side * (X + 0.13), Eaves - 0.12, 0.0}), {0.03, 0.28, Size.z + 0.3}, White);
+				Box(In(At, {0.0, Eaves - 0.12, Side * (Z + 0.13)}), {Size.x + 0.3, 0.28, 0.03}, White);
+			}
+			// A table along the middle, and what's on it.
+			Box(In(At, {0.0, 0.74, 0.0}), {0.8, 0.05, Size.z * 0.7}, FLinearColor(0.3f, 0.24f, 0.16f));
+			Box(In(At, {0.0, 0.37, 0.0}), {0.6, 0.7, Size.z * 0.6}, Cloth * 0.6f);
+			Box(In(At, {0.1, 0.9, Size.z * 0.2}), {0.4, 0.28, 0.6}, FLinearColor(0.5f, 0.5f, 0.48f));
+			break;
+		}
+		case Thing::Camper:
+		{
+			// A trailer to sleep in, its drawbar to the front (-z).
+			const FLinearColor Stripes[] = {{0.3f, 0.12f, 0.04f}, {0.05f, 0.16f, 0.25f}, {0.1f, 0.2f, 0.08f}, {0.35f, 0.24f, 0.05f}};
+			const double X = Size.x * 0.5, Floor = 0.5, High = Size.y - Floor;
+			Box(In(At, {0.0, Floor + High * 0.5, 0.0}), {Size.x, High, Size.z}, White * float(0.8 + 0.25 * One.shade));
+			Box(In(At, {0.0, Floor + High * 0.3, 0.0}), {Size.x + 0.03, 0.22, Size.z + 0.03}, Stripes[One.kind]);
+			Box(In(At, {0.0, Size.y + 0.1, Size.z * 0.12}), {0.8, 0.2, 1.0}, Zinc);
+			for (const double Side : {-1.0, 1.0})
+			{
+				Tube(In(At, {Side * (X - 0.12), 0.34, 0.3}, Back, UE_DOUBLE_HALF_PI), {0.68, 0.2, 0.68}, Dark);
+				Window(At, {Side * (X + 0.02), Floor + High * 0.62, -Size.z * 0.28}, {0.06, 0.6, 1.1});
+				Window(At, {Side * (X + 0.02), Floor + High * 0.62, Size.z * 0.3}, {0.06, 0.6, 1.1});
+				Bar(At, {Side * X * 0.7, 0.45, -Size.z * 0.5}, {0.0, 0.45, -Size.z * 0.5 - 1.2}, 0.08, Steel);
+			}
+			Box(In(At, {X + 0.02, Floor + High * 0.44, 0.35}), {0.05, High * 0.84, 0.75}, White * 0.7f);
+			Box(In(At, {X + 0.3, 0.25, 0.35}), {0.45, 0.06, 0.7}, Steel);
+			break;
+		}
+		case Thing::Toilets:
+		{
+			const FLinearColor Plastic = One.kind == 0 ? FLinearColor(0.03f, 0.14f, 0.32f) : FLinearColor(0.04f, 0.24f, 0.16f);
+			const int32 Each = FMath::Max(FMath::RoundToInt32(Size.x / 1.2), 1);
+			for (int32 k = 0; k < Each; ++k)
+			{
+				const Pose Stall = In(At, {(k + 0.5) * Size.x / Each - Size.x * 0.5, 0.0, 0.0}, Up, 0.05 * FMath::Sin(k * 2.7));
+				Box(In(Stall, {0.0, Size.y * 0.47, 0.0}), {1.1, Size.y * 0.94, 1.1}, Plastic);
+				Box(In(Stall, {0.0, Size.y * 0.97, 0.0}), {1.16, 0.14, 1.16}, White);
+				Box(In(Stall, {0.0, Size.y * 0.46, -0.56}), {0.8, Size.y * 0.8, 0.04}, Plastic * 1.5f);
+				Box(In(Stall, {0.28, Size.y * 0.48, -0.59}), {0.08, 0.12, 0.03}, White);
+			}
+			break;
+		}
 		default:
 			break;
 		}

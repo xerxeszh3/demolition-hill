@@ -157,6 +157,9 @@ Land::Land(const OvalTrack& track) : track_(track), scenery_(scenery_of(track)),
         case Scenery::Mountains: mountains(); break;
         case Scenery::Harbour: harbour(); break;
     }
+    if (scenery_ == Scenery::Farmland || scenery_ == Scenery::Mountains) {
+        camp();  // nobody sleeps in a scrapyard or by the docks
+    }
 }
 
 double Land::foot(const OvalTrack& track, double x, double z) {
@@ -400,6 +403,42 @@ bool Land::taken(double x, double z, double radius) const {
         return true;
     }
     return std::any_of(yards_.begin(), yards_.end(), [&](const Yard& one) { return std::hypot(x - one.x, z - one.z) < one.radius + radius; });
+}
+
+void Land::camp() {
+    constexpr int kMost = 14;
+    constexpr double kRoom = 9.0;  // m, that one of them has to itself
+    const auto grows = [](const Item& it) { return it.what <= Thing::Bale; };
+    int count = 0;
+    std::vector<Vec3> camps;
+    for (int step = 0; count < kMost && step * 19.0 < track_.lap_length(); ++step) {
+        const std::uint32_t roll = dice(step, 3, 601);
+        const double along = (step + 0.5 * unit(roll)) * 19.0, out = track_.track_width * 0.5 + 23.0 + 16.0 * unit(mix(roll + 1U));
+        const Vec3 at = track_.point_at(along, out), to = track_.point_at(along);
+        if (std::hypot(at.x, at.z) > level_ - kRoom || taken(at.x, at.z, kRoom)) {
+            continue;
+        }
+        if (std::any_of(items_.begin(), items_.end(), [&](const Item& it) { return !grows(it) && std::hypot(it.at.x - at.x, it.at.z - at.z) < kRoom + 0.5 * std::hypot(it.size.x, it.size.z) + 1.0; })) {
+            continue;
+        }
+        yard(at.x, at.z, kRoom);
+        camps.push_back(at);
+        const double yaw = std::atan2(at.x - to.x, at.z - to.z) + 0.5 * (unit(mix(roll + 2U)) - 0.5);  // looks to the track
+        const double shade = unit(mix(roll + 3U));
+        const auto beside = [&](Thing what, double x, double z, double turn, const Vec3& size, int kind) {
+            put(what, at.x + std::cos(yaw) * x + std::sin(yaw) * z, at.z - std::sin(yaw) * x + std::cos(yaw) * z, yaw + turn, size, kind, shade);
+        };
+        switch (count++ % 4) {
+            case 0: beside(Thing::Tent, 0.0, 0.0, kPi * 0.5, {6.0, 4.0, 11.0}, static_cast<int>(roll % 4U)); break;
+            case 2: beside(Thing::Toilets, 0.0, 2.0, 0.0, {7.2, 2.3, 1.15}, static_cast<int>(roll % 2U)); break;
+            default:
+                beside(Thing::Camper, -2.6, 0.0, 0.1, {2.3, 2.7, 6.2}, static_cast<int>(roll % 4U));
+                beside(Thing::Tent, 3.4, 0.5, 0.0, {3.0, 2.7, 3.0}, static_cast<int>(roll / 5U % 4U));
+        }
+    }
+    items_.erase(std::remove_if(items_.begin(), items_.end(), [&](const Item& it) {
+        return grows(it) && !it.by_hand && std::any_of(camps.begin(), camps.end(), [&](const Vec3& at) { return std::hypot(it.at.x - at.x, it.at.z - at.z) < kRoom; });
+    }), items_.end());
 }
 
 std::vector<Tuft> Land::lawn() const {
