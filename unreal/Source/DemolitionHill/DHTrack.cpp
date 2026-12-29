@@ -157,6 +157,8 @@ ADHTrack::ADHTrack()
 void ADHTrack::Build(const dh::port::OvalTrack& Shape)
 {
 	Oval = Shape;
+	Soil = MakeShared<FDHRuts>();
+	Soil->Map = dh::port::Ruts(Oval);
 	BuildSurface();
 	BuildGround();
 	const double Middle = (Oval.track_width + Oval.wall_thickness) * 0.5;
@@ -285,8 +287,91 @@ void ADHTrack::BuildSurface()
 	}
 	MakeMarksMap();
 	Material->SetTextureParameterValue(TEXT("Marks"), Marks);
+	MakeRutsMap();
+	if (RutsDrawn)
+	{
+		Material->SetTextureParameterValue(TEXT("Ruts"), RutsDrawn);
+	}
 	Material->SetVectorParameterValue(TEXT("Size"), FLinearColor(float(Extent().X), float(Extent().Y), Oval.arena ? 1.0f : 0.0f, 0.0f));
 	Mesh.Commit(Surface, 0, Material);
+}
+
+namespace
+{
+	uint8 RutTexel(double Depth)
+	{
+		return uint8(FMath::Clamp(FMath::RoundToInt32(Depth / dh::port::Ruts::kStep) + 128, 0, 255));
+	}
+}
+
+void ADHTrack::MakeRutsMap()
+{
+	dh::port::Ruts& Map = Soil->Map;
+	if (!Map.any())
+	{
+		return;
+	}
+	Map.take_changed();
+	RutsDrawn = UTexture2D::CreateTransient(Map.columns(), Map.rows(), PF_G8);
+	RutsDrawn->SRGB = false;
+	RutsDrawn->Filter = TF_Bilinear;
+	RutsDrawn->AddressX = TA_Clamp;
+	RutsDrawn->AddressY = Oval.arena ? TA_Clamp : TA_Wrap;
+	FTexture2DMipMap& Mip = RutsDrawn->GetPlatformData()->Mips[0];
+	uint8* Pixels = static_cast<uint8*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+	for (int32 Row = 0; Row < Map.rows(); ++Row)
+	{
+		for (int32 Column = 0; Column < Map.columns(); ++Column)
+		{
+			*Pixels++ = RutTexel(Map.depth(Row, Column));
+		}
+	}
+	Mip.BulkData.Unlock();
+	RutsDrawn->UpdateResource();
+}
+
+void ADHTrack::FlushRuts()
+{
+	if (!RutsDrawn)
+	{
+		return;
+	}
+	const int32 Columns = Soil->Map.columns();
+	std::vector<int> Rows;
+	uint8* Pixels = nullptr;
+	{
+		FScopeLock Hold(&Soil->Lock);
+		Rows = Soil->Map.take_changed();
+		if (Rows.empty())
+		{
+			return;
+		}
+		// The renderer has these until it has copied them.
+		Pixels = new uint8[Rows.size() * size_t(Columns)];
+		uint8* To = Pixels;
+		for (const int Row : Rows)
+		{
+			for (int32 Column = 0; Column < Columns; ++Column)
+			{
+				*To++ = RutTexel(Soil->Map.depth(Row, Column));
+			}
+		}
+	}
+	FUpdateTextureRegion2D* Regions = new FUpdateTextureRegion2D[Rows.size()];
+	int32 Count = 0;
+	for (size_t i = 0; i < Rows.size(); ++i)
+	{
+		if (Count > 0 && Regions[Count - 1].DestY + Regions[Count - 1].Height == uint32(Rows[i]))
+		{
+			++Regions[Count - 1].Height;
+			continue;
+		}
+		Regions[Count++] = FUpdateTextureRegion2D(0, Rows[i], 0, int32(i), Columns, 1);
+	}
+	RutsDrawn->UpdateTextureRegions(0, Count, Regions, Columns, 1, Pixels, [](uint8* Data, const FUpdateTextureRegion2D* Drawn) {
+		delete[] Data;
+		delete[] Drawn;
+	});
 }
 
 void ADHTrack::MakeMarksMap()
@@ -353,6 +438,7 @@ void ADHTrack::AddMark(const dh::port::TrackCoords& From, const dh::port::TrackC
 
 void ADHTrack::FlushMarks()
 {
+	FlushRuts();
 	++FramesSinceMips;
 	FTextureRenderTargetResource* Target = Marks ? Marks->GameThread_GetRenderTargetResource() : nullptr;
 	if (!Target)

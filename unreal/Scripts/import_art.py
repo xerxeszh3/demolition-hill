@@ -127,7 +127,7 @@ class Graph:
                 sampler = unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL
             elif name in ("Moves", "Wear", "Bumps", "Lumps"):
                 sampler = unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR
-            elif name.endswith("R") or name in ("Noise", "Damp", "Marks"):
+            elif name.endswith("R") or name in ("Noise", "Damp", "Marks", "Ruts"):
                 sampler = unreal.MaterialSamplerType.SAMPLERTYPE_MASKS
             self.feed(name, self.node(unreal.MaterialExpressionTextureObjectParameter, parameter_name=name, texture=asset, sampler_type=sampler))
 
@@ -262,32 +262,48 @@ float tread = cos((along + lug) * 6.2832 / 0.062) * saturate(press * 2.0) * (1.0
 lean.y += tread * 0.16;
 """
 
+# The ground as the wheels have left it (dh::port::Ruts, drawn by ADHTrack):
+# GROUND(X) is m above how it was built. The cars drive on just that.
+GIVES = """
+#define GROUND(X) ((0.50196 - Texture2DSampleLevel(Ruts, RutsSampler, (X) / Size.xy, 0).r) * 0.255)
+"""
+# `low`: m it's pressed in there; and what that does to `lean`. It has no
+# smaller sizes to draw from, so far off it fades.
+GIVEN = """
+float low = 0.0;
+float shown = saturate(2.0 - Depth / 6000.0);
+[branch] if (shown > 0.0)
+{
+    float2 here_ = float2(across, along);
+    low = -GROUND(here_) * shown;
+    lean += float2(GROUND(here_ - float2(0.07, 0.0)) - GROUND(here_ + float2(0.07, 0.0)),
+        (GROUND(here_ + float2(0.0, 0.25)) - GROUND(here_ - float2(0.0, 0.25))) * 0.28) / 0.14 * shown;
+}
+"""
+
 # How deep the ground is, close by: the road is flat, and what's looked at is
-# found where the line of sight goes into it. Tyres stand on the flat road, so
-# what they've pressed is hardly below it and what's heaped up stands above.
+# found where the line of sight goes into it: down in the ruts, and on the
+# crumbs and tread that the tyres' own lines add to them.
 # RISE(OUT, X): the ground's height there, m. `relief`: 1 close by .. 0.
 # `shade`: what the ground's own bumps leave of the sun; `aside`: how far over that is on the map, m.
-RELIEF = """
+RELIEF = GIVES + """
 float relief = Fine > 0.5 ? saturate(2.0 - Depth / 1500.0) : 0.0;
 float shade = 1.0;
 float2 aside = float2(0.0, 0.0);
 [branch] if (relief > 0.0)
 {
-    #define RUT(K, X) smoothstep(0.3, 0.7, Texture2DSampleLevel(Noise, NoiseSampler, arena ? float2(length((X) - pivot[K]) * 0.21, own[K] + (X).x * 0.004) : float2(((X).x + wander) * 0.21, (X).y * 0.0025), 1).r)
     #define RISE(OUT, X) { \
         float2 x_ = (X); \
         float m_ = (Texture2DSampleLevel(Marks, MarksSampler, x_ / Size.xy, 0).r - 0.502) * 2.0; \
-        float r_ = arena ? RUT(0, x_) * share.x + RUT(1, x_) * share.y : RUT(0, x_); \
-        OUT = ((r_ - 0.5) * 0.075 * worn2 * (1.0 - edge) * (1.0 - 0.6 * saturate(abs(m_) * 2.0)) - m_ * (m_ > 0.0 ? 0.02 : 0.055) \
+        OUT = (GROUND(x_) - m_ * (m_ > 0.0 ? 0.008 : 0.022) \
             + (Texture2DSampleLevel(PackedR, PackedRSampler, x_ / 2.6, 2).b - 0.33) * 0.028) * relief; }
-    float edge = smoothstep(0.82, 0.98, Groove.x / 18.0);
     float3 across_ = Parameters.TangentToWorld[0], up_ = Parameters.TangentToWorld[2];
     float3 along_ = cross(across_, up_);
     float3 sight = float3(dot(Parameters.CameraVector, across_), dot(Parameters.CameraVector, along_), max(dot(Parameters.CameraVector, up_), 0.14));
     sight.xy /= sight.z;
     float2 from_ = float2(across, along);
-    const float top = 0.055, bottom = -0.06;
-    const int steps = 10;
+    const float top = 0.055, bottom = -0.13;
+    const int steps = 12;
     // Another start in every pixel and frame leaves no layers.
     float down = (top - bottom) / steps;
     float level_ = top + down * InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) * 0.5, above = 0.05, ground = 0.0;
@@ -327,7 +343,7 @@ float2 aside = float2(0.0, 0.0);
 # The groove, cushion and damp patches of game/shaders/track_dirt.gdshader.
 DIRT = SAMPLE + "float across = UV.x, along = UV.y;" + RUTS + """
 float wander = arena ? 0.0 : (TEX(Noise, float2(along * 0.004, 0.37)).r - 0.5) * 3.0;
-""" + RELIEF + MARKS + RAIN + """
+""" + RELIEF + MARKS + GIVEN + RAIN + """
 float2 w = World.xy * 0.01 + aside;
 float detail = TEX(Noise, w * 0.07 + float2(0.3, 0.7)).r;
 float2 a = float2(across, along) / 2.6;
@@ -362,8 +378,9 @@ float2 slope = out_[0] * (DEEP(0, 0.06) - rut) * share.x;
     slope += out_[1] * (DEEP(1, 0.06) - other) * share.y;
     rut = rut * share.x + other * share.y;
 }
-slope *= worn2 * (1.0 - cushion) / 0.06;
-rut = lerp(0.5, rut, worn2);
+slope *= worn2 * (1.0 - cushion) / 0.06 * 0.35;
+// Mostly where the ground really is lower; the rest is what the grader left.
+rut = saturate(lerp(lerp(0.5, rut, worn2), 0.62 - low * 9.0, 0.7 * shown));
 
 float wet = TEX(Damp, dampAt).r;
 wet = saturate(wet + (0.5 - rut) * 0.35 * step(0.02, wet));
@@ -480,11 +497,11 @@ return color;
 """
 
 # game/shaders/track_snow.gdshader: packed groove, deep snow by the walls, ice.
-SNOW_TRACK = SNOW + "float across = UV.x, along = UV.y;" + RUTS + MARKS + """
+SNOW_TRACK = SNOW + "float across = UV.x, along = UV.y;" + RUTS + MARKS + GIVES + GIVEN + """
 float u = Groove.x / 18.0;
 float cushion = saturate(smoothstep(0.82, 0.98, u) + smoothstep(0.06, 0.0, u) * 0.6);
 float off = abs(u - 0.38) / 0.32 + (macro - 0.5) * 0.5;
-float packed = saturate((1.0 - smoothstep(0.55, 1.05, off)) * (1.0 - cushion) + saturate(press) * 0.55);
+float packed = saturate((1.0 - smoothstep(0.55, 1.05, off)) * (1.0 - cushion) + saturate(press) * 0.55 + smoothstep(0.01, 0.06, low) * 0.5);
 float ice = TEX(Damp, dampAt).r * (1.0 - cushion);
 float wander = arena ? 0.0 : (TEX(Noise, float2(along * 0.006, 0.37)).r - 0.5) * 5.0;
 #define DEEP(K, MORE) TEX(Noise, float2((line_[K] + wander + MORE) * 0.42, along * (arena ? 0.006 : 0.021) + own[K] - 0.37)).r
@@ -502,7 +519,7 @@ color = lerp(color, packedSnow * lerp(0.88, 1.06, macro), packed * 0.9);
 float3 blueIce = lerp(float3(0.17, 0.27, 0.36), float3(0.32, 0.44, 0.53), smoothstep(0.3, 0.7, here));
 color = lerp(color, blueIce, ice * 0.85);
 // Tracks: greyer and a little brown in the bottom, clean snow heaped beside.
-float deep = saturate(press) * (1.0 - ice * 0.6);
+float deep = saturate(saturate(press) * 0.7 + low * 6.0) * (1.0 - ice * 0.6);
 color *= lerp(float3(1.0, 1.0, 1.0), float3(0.6, 0.58, 0.57), deep);
 color = lerp(color, white, saturate(-press) * 0.7);
 color = lerp(color, white * 0.92, slid * driven * 0.35 * (1.0 - ice));
@@ -2190,6 +2207,9 @@ def main():
         landscape(unreal.load_asset("/Game/Art/Textures/T_Noise"))
     elif "-onlycars" in unreal.SystemLibrary.get_command_line():
         cars(unreal.load_asset("/Game/Art/Textures/T_Noise"))
+    elif "-onlytracks" in unreal.SystemLibrary.get_command_line():
+        sets = {name: [unreal.load_asset("/Game/Art/Textures/T_%s_%s" % (name, kind)) for kind in "CNR"] for name in SETS}
+        tracks(unreal.load_asset("/Game/Art/Textures/T_Noise"), sets)
     elif "-onlyarcade" in unreal.SystemLibrary.get_command_line():
         arcade(unreal.load_asset("/Game/Art/Textures/T_Noise"))
     else:
@@ -2197,6 +2217,25 @@ def main():
     for problem in problems:
         unreal.log_error("DHART " + problem)
     unreal.log("DHART finished with %d problems" % len(problems))
+
+
+def tracks(noise, sets):
+    """What the cars drive on."""
+    dirt = Graph("M_Dirt")
+    dirt.feed("UV", dirt.node(unreal.MaterialExpressionTextureCoordinate))
+    dirt.feed("Groove", dirt.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1))
+    dirt.feed("Size", dirt.node(unreal.MaterialExpressionVectorParameter, parameter_name="Size", default_value=unreal.LinearColor(18.0, 401.06, 0.0, 0.0)))
+    dirt.feed("World", dirt.node(unreal.MaterialExpressionWorldPosition))
+    dirt.feed("Depth", dirt.node(unreal.MaterialExpressionPixelDepth))
+    dirt.wet()
+    dirt.fine()
+    # Nought at night, when there's none.
+    dirt.feed("Sun", dirt.node(unreal.MaterialExpressionSkyAtmosphereLightDirection, light_index=0))
+    packed, loose = sets["muddytracks"], sets["ground112"]
+    dirt.textures(PackedC=packed[0], PackedN=packed[1], PackedR=packed[2], LooseC=loose[0], LooseN=loose[1], LooseR=loose[2], Noise=noise, Damp=noise, Marks=noise, Ruts=noise)
+    dirt.finish(DIRT, SURFACE)
+    track("M_Asphalt", sets["asphalt031"], noise, ASPHALT, Damp=noise, Marks=noise)
+    track("M_Snow", None, noise, SNOW_TRACK, dict(SURFACE, Emit=(F3, P.MP_EMISSIVE_COLOR)), Damp=noise, Marks=noise, Ruts=noise)
 
 
 def everything():
@@ -2210,22 +2249,9 @@ def everything():
             texture(os.path.join(folder, "orh.jpg"), "T_%s_R" % name, "data"),
         ]
 
-    dirt = Graph("M_Dirt")
-    dirt.feed("UV", dirt.node(unreal.MaterialExpressionTextureCoordinate))
-    dirt.feed("Groove", dirt.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1))
-    dirt.feed("Size", dirt.node(unreal.MaterialExpressionVectorParameter, parameter_name="Size", default_value=unreal.LinearColor(18.0, 401.06, 0.0, 0.0)))
-    dirt.feed("World", dirt.node(unreal.MaterialExpressionWorldPosition))
-    dirt.feed("Depth", dirt.node(unreal.MaterialExpressionPixelDepth))
-    dirt.wet()
-    dirt.fine()
-    # Nought at night, when there's none.
-    dirt.feed("Sun", dirt.node(unreal.MaterialExpressionSkyAtmosphereLightDirection, light_index=0))
-    packed, loose = sets["muddytracks"], sets["ground112"]
-    dirt.textures(PackedC=packed[0], PackedN=packed[1], PackedR=packed[2], LooseC=loose[0], LooseN=loose[1], LooseR=loose[2], Noise=noise, Damp=noise, Marks=noise)
-    dirt.finish(DIRT, SURFACE)
+    tracks(noise, sets)
 
     world = "World.xy * 0.01"
-    track("M_Asphalt", sets["asphalt031"], noise, ASPHALT, Damp=noise, Marks=noise)
     barrier(sets["concrete034"], noise)
     roof(noise)
     ground("M_Fairground", sets["gravel043"], noise, world, "2.2", "float3(0.72, 0.69, 0.66)", "lerp(0.6, 1.0, orh.g)")
@@ -2236,7 +2262,6 @@ def everything():
     fence()
     sky()
     snowy = dict(SURFACE, Emit=(F3, P.MP_EMISSIVE_COLOR))
-    track("M_Snow", None, noise, SNOW_TRACK, snowy, Damp=noise, Marks=noise)
     track("M_SnowGround", None, noise, SNOW_GROUND, snowy)
     puff(noise)
     snowfall()

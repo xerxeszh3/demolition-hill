@@ -25,6 +25,7 @@ class ADHLand;
 class ADHShowroom;
 class ADHSound;
 class ADHTrack;
+struct FDHRuts;
 class ADHTrailer;
 class FDHNet;
 class SDHTrackMap;
@@ -301,6 +302,8 @@ private:
 	bool bSaidReady = false;
 	bool bHeard = false;
 	uint32 LastTick = 0;
+	double ToldRutsAt = 0.0;
+	TSharedPtr<FDHRuts> Earth;  // the ground everybody drives on
 	double HeardAt = 0.0;
 	double SteeredAt = 0.0;
 	uint16 InputNumber = 0;

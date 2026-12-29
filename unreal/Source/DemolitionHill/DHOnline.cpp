@@ -17,6 +17,7 @@
 #include "DHMods.h"
 #include "DHNet.h"
 #include "DHSettings.h"
+#include "DHTrack.h"
 #include "DHTrailer.h"
 #include "DemolitionHill.h"
 
@@ -25,6 +26,9 @@ namespace
 	constexpr double WaitForOthers = 40.0;  // s
 	constexpr double ResetRest = 2.0;       // s
 	constexpr double Quiet = 1.0;           // s
+	constexpr double RutsEvery = 0.1;       // s
+	constexpr int32 RutsAtOnce = 3;         // pieces of the ground, unless they come to more than...
+	constexpr size_t RutBytes = 600;
 }
 
 FDHNet& ADHGameMode::Net() const
@@ -220,6 +224,7 @@ void ADHGameMode::RunHost()
 	const dh::port::RoundConfig& Round = *Net().Round;
 	const double Now = FPlatformTime::Seconds();
 
+	const int32 StillLoading = Awaited.Num();
 	Awaited.Reset();
 	for (const int Id : Host.loading())
 	{
@@ -227,6 +232,12 @@ void ADHGameMode::RunHost()
 		{
 			Awaited.Add(UTF8_TO_TCHAR(Late->name.c_str()));
 		}
+	}
+	if (Earth && Awaited.Num() < StillLoading)
+	{
+		// Whoever has just come in heard nothing of the ground until now.
+		FScopeLock Hold(&Earth->Lock);
+		Earth->Map.tell_anew();
 	}
 	if (Field->bWaiting && (Awaited.IsEmpty() || Now - WaitedFrom > WaitForOthers))
 	{
@@ -343,6 +354,26 @@ void ADHGameMode::RunHost()
 		Host.tell(Each);
 	}
 
+	if (Earth && Now - ToldRutsAt > RutsEvery)
+	{
+		ToldRutsAt = Now;
+		size_t Told = 0;
+		for (int32 i = 0; i < RutsAtOnce && Told < RutBytes; ++i)
+		{
+			dh::port::Bytes News;
+			{
+				FScopeLock Hold(&Earth->Lock);
+				News = Earth->Map.tell(Round.number);
+			}
+			if (News.empty())
+			{
+				break;
+			}
+			Told += News.size();
+			Host.tell(News);
+		}
+	}
+
 	if (RoundOver() && !Placings)
 	{
 		Placings = true;
@@ -444,6 +475,15 @@ void ADHGameMode::RunGuest()
 				{
 					Field->Arcade.hear(Each);
 				}
+			}
+			continue;
+		}
+		if (dh::port::is_ruts(Data))
+		{
+			if (Earth)
+			{
+				FScopeLock Hold(&Earth->Lock);
+				Earth->Map.hear(Data, Round.number);
 			}
 			continue;
 		}

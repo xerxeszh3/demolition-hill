@@ -79,6 +79,7 @@ void ADHTrailer::Setup(const ADHTrack* Track, const TSharedRef<FDHField>& Race, 
 {
 	Oval = Track->Shape();
 	Ground = Oval.ground();
+	Earth = Track->Ruts();
 	Field = Race;
 	Crashes = Among;
 	const dh::port::CarSetup Spec = dh::port::trailer_setup();
@@ -237,12 +238,15 @@ void ADHTrailer::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	std::array<dh::port::WheelHit, dh::vehicle::kWheelCount> Hits;
 	for (int32 i = 0; i < dh::vehicle::kWheelCount; ++i)
 	{
-		const Vec3 Mount = State.pose.to_world(Chassis.mount(i));
-		const dh::port::GroundPlane Plane = dh::port::ground_under(Oval, Mount);
-		Hits[i] = Chassis.land(i, State.pose, Plane.point, Plane.normal);
-		Hits[i].ground = Ground.sample(Mount.x, Mount.z);
+		FScopeLock Hold(&Earth->Lock);
+		Hits[i] = dh::port::land_on(Oval, Ground, Earth->Map, Chassis, i, State.pose, Feels[i], 1.0 / dh::port::kTicksPerSecond);
 	}
 	const dh::port::ChassisForces Forces = Chassis.step(DeltaTime, State, Hits);
+	if (!Field->bGuest)
+	{
+		FScopeLock Hold(&Earth->Lock);
+		dh::port::press_in(Earth->Map, Chassis, State, Hits, DeltaTime);
+	}
 	if (!bFollows)
 	{
 		DHBody::Push(Handle, State, Forces);

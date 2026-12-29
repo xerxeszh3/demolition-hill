@@ -184,6 +184,7 @@ void ADHCar::Setup(const ADHTrack* Track, const dh::port::CarSetup& What, EDHDri
 {
 	Oval = Track->Shape();
 	Ground = Oval.ground();
+	Earth = Track->Ruts();
 	Spec = What;
 	if (bArcade)
 	{
@@ -785,10 +786,10 @@ int32 ADHCar::FindGround(const dh::port::BodyState& State, std::array<dh::port::
 	const dh::port::TrailerState Trailer = bTrailer ? Field->Trailer->Now() : dh::port::TrailerState();
 	for (int32 i = 0; i < dh::vehicle::kWheelCount; ++i)
 	{
-		const Vec3 Mount = State.pose.to_world(Chassis.mount(i));
-		const dh::port::GroundPlane Plane = dh::port::ground_under(Oval, Mount);
-		Hits[i] = Chassis.land(i, State.pose, Plane.point, Plane.normal);
-		Hits[i].ground = Ground.sample(Mount.x, Mount.z, Chassis.tyres, Chassis.ground_speed());
+		{
+			FScopeLock Hold(&Earth->Lock);
+			Hits[i] = dh::port::land_on(Oval, Ground, Earth->Map, Chassis, i, State.pose, Feels[i], 1.0 / dh::port::kTicksPerSecond);
+		}
 		if (bTrailer)
 		{
 			const dh::port::WheelHit Up = dh::port::land_on_trailer(Chassis, i, State.pose, Trailer);
@@ -999,6 +1000,11 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	std::array<dh::port::WheelHit, dh::vehicle::kWheelCount> Hits;
 	const int32 OnTrailer = FindGround(State, Hits);
 	const dh::port::ChassisForces Push = Chassis.step(DeltaTime, State, Hits);
+	if (!Field || !Field->bGuest)  // the host says what becomes of the ground
+	{
+		FScopeLock Hold(&Earth->Lock);
+		dh::port::press_in(Earth->Map, Chassis, State, Hits, DeltaTime);
+	}
 	if (!bFollows)
 	{
 		DHBody::Push(Handle, State, Push);
