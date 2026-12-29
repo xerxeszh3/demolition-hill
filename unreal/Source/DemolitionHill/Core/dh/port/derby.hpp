@@ -34,8 +34,8 @@ public:
 
     void start(int cars);
     // How much more a knock costs: nobody gets up much speed on snow or in the
-    // rain, and a round would never end.
-    static double frailty(const OvalTrack& arena) { return arena.paving == vehicle::Paving::Snow ? 1.5 : arena.raining ? 1.4 : 1.25; }
+    // rain, less so in ruts, and a round would never end, or by the clock.
+    static double frailty(const OvalTrack& arena) { return arena.paving == vehicle::Paving::Snow ? 1.8 : arena.raining ? 1.4 : 1.25; }
 
     // Two cars that still run came together, harder than kHit.
     void note_hit(int car);
@@ -94,6 +94,7 @@ private:
     void choose(const BodyState& body, const std::vector<SeenCar>& others);
     void back_off(const OvalTrack& arena, const BodyState& body, const std::vector<SeenCar>& others);
     vehicle::DriverInput get_clear(const OvalTrack& arena, const BodyState& body, double speed, const std::vector<SeenCar>& others, double dt);
+    vehicle::DriverInput rock_free(const OvalTrack& arena, const BodyState& body, double dt);
     vehicle::DriverInput attack(const OvalTrack& arena, const Chassis& car, const BodyState& body, double speed, const SeenCar& them);
 
     Dice dice_;
@@ -111,6 +112,7 @@ private:
     double circling_for_ = 0.0;
     double tipped_for_ = 0.0;
     double still_for_ = 0.0;
+    double rock_way_ = 0.0, rocking_for_ = 0.0;  // 1 ahead, -1 back, 0 not dug in
     Vec3 stood_at_;
     Vec3 lately_;  // its velocity, a moment ago
     bool started_ = false;

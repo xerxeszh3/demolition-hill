@@ -176,10 +176,11 @@ Outcome test_round(vehicle::Paving paving, const char* name, double rough, std::
     arena.raining = raining;
     std::vector<Bench> cars;
     std::vector<DerbyDriver> bots;
+    const auto ruts = std::make_shared<Ruts>(arena);
     for (int i = 0; i < count; ++i) {
         const BodyStyle style = static_cast<BodyStyle>((i + static_cast<int>(seed)) % static_cast<int>(BodyStyle::Count));
         cars.push_back({TestCar(style, 1), Wreck(car_setup(style), style, seed + static_cast<std::uint32_t>(i))});
-        cars.back().car.on_track(arena);
+        cars.back().car.on_track(arena, ruts);
         cars.back().wreck.set_frailty(DerbyRound::frailty(arena));
         cars.back().car.place(derby_slot(arena, i, count));
         bots.emplace_back(seed * 7919u + static_cast<std::uint32_t>(i) * 104729u);

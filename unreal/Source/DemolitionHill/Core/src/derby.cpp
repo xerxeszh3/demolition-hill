@@ -21,6 +21,8 @@ constexpr double kBlockedSeconds = 1.4;  // s of getting nowhere while backing o
 constexpr double kRunUp = 13.0;          // m from its victim: far enough
 constexpr double kHurry = 30.0;          // s left, when any hit will do
 constexpr double kAtLeast = 3.0;         // m from where it was, or it isn't clear of anything
+constexpr double kDugIn = 2.5;           // s on the same spot before it rocks itself free
+constexpr double kRockSeconds = 0.7;     // s it drives one way at least
 constexpr double kPushSeconds = 1.3;     // s locked together before it lets go
 constexpr double kCircleSeconds = 1.0;   // s of trying to turn onto somebody too close beside
 constexpr double kTightest = 6.5;        // m, about the smallest circle a car can drive
@@ -160,7 +162,7 @@ void DerbyRound::tell(double time, const std::vector<Car>& cars) {
 void DerbyDriver::was_reset() {
     choose_left_ = clear_left_ = pushing_for_ = circling_for_ = blocked_for_ = 0.0;
     back_pedal_ = pedal_ = 1.0;
-    tipped_for_ = still_for_ = 0.0;
+    tipped_for_ = still_for_ = rock_way_ = 0.0;
     started_ = false;
 }
 
@@ -252,6 +254,25 @@ vehicle::DriverInput DerbyDriver::get_clear(const OvalTrack& arena, const BodySt
     return out;
 }
 
+// Dug in: wheels straight, since turned ones plough, and to and fro, each time
+// until it comes to rest, so that it swings out of its holes.
+vehicle::DriverInput DerbyDriver::rock_free(const OvalTrack& arena, const BodyState& body, double dt) {
+    state_ = "rock free";
+    if (rock_way_ == 0.0) {
+        const double nose = arena.coords(body.pose.origin - body.pose.back * 3.0).lateral, tail = arena.coords(body.pose.origin + body.pose.back * 3.0).lateral;
+        rock_way_ = nose < tail ? 1.0 : -1.0;
+        rocking_for_ = 0.0;
+    }
+    rocking_for_ += dt;
+    if (rocking_for_ > kRockSeconds && -body.linear_velocity.dot(body.pose.back) * rock_way_ < 0.15) {
+        rock_way_ = -rock_way_;
+        rocking_for_ = 0.0;
+    }
+    vehicle::DriverInput out;
+    (rock_way_ > 0.0 ? out.throttle : out.brake) = rock_way_ > 0.0 ? pedal_ : back_pedal_;
+    return out;
+}
+
 vehicle::DriverInput DerbyDriver::attack(const OvalTrack& arena, const Chassis& car, const BodyState& body, double speed, const SeenCar& them) {
     // Where they'll be when it gets there, but not in the wall.
     const double gap = (them.pose.origin - body.pose.origin).length();
@@ -313,6 +334,10 @@ vehicle::DriverInput DerbyDriver::update(const OvalTrack& arena, const Chassis& 
         const auto found = std::find_if(others.begin(), others.end(), [this](const SeenCar& o) { return o.id == victim_ && o.alive; });
         return found == others.end() ? nullptr : &*found;
     };
+    if (still_for_ > kDugIn && std::any_of(others.begin(), others.end(), [](const SeenCar& o) { return o.alive; })) {
+        return rock_free(arena, body, dt);
+    }
+    rock_way_ = 0.0;
     choose_left_ -= dt;
     if (clear_left_ > 0.0) {
         const vehicle::DriverInput out = get_clear(arena, body, speed, others, dt);
