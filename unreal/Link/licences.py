@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Writes down whose code is in dh_link.dll, with every licence: licences.py OUT.txt"""
+"""Writes down whose code is in dh_link.dll (libdh_link.so on Linux), with every licence: licences.py OUT.txt"""
 import json
 import pathlib
 import subprocess
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
-TARGET = 'x86_64-pc-windows-msvc'
+TARGET = 'x86_64-unknown-linux-gnu' if sys.platform == 'linux' else 'x86_64-pc-windows-msvc'
 
 
 def main(out):
