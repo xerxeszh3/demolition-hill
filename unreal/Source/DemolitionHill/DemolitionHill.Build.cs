@@ -24,11 +24,12 @@ public class DemolitionHill : ModuleRules
 		}
 
 		// Joining by code (unreal/Link, built with cargo). The game does without it.
-		string Link = Path.GetFullPath(Path.Combine(ModuleDirectory, "../../../build/link/release/dh_link.dll"));
+		bool bLinux = Target.Platform == UnrealTargetPlatform.Linux;
+		string Link = Path.GetFullPath(Path.Combine(ModuleDirectory, "../../../build/link/release", bLinux ? "libdh_link.so" : "dh_link.dll"));
 		ExternalDependencies.Add(Link);  // has the build tool look again when it comes or goes
-		if (Target.Platform == UnrealTargetPlatform.Win64 && File.Exists(Link))
+		if ((bLinux || Target.Platform == UnrealTargetPlatform.Win64) && File.Exists(Link))
 		{
-			RuntimeDependencies.Add("$(ProjectDir)/Binaries/Win64/dh_link.dll", Link);
+			RuntimeDependencies.Add("$(ProjectDir)/Binaries/" + (bLinux ? "Linux/libdh_link.so" : "Win64/dh_link.dll"), Link);
 		}
 	}
 }

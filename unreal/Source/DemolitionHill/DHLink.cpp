@@ -25,7 +25,12 @@ namespace
 
 		FLibrary()
 		{
-			const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Binaries/Win64/dh_link.dll"));
+#if PLATFORM_LINUX
+			const TCHAR* Name = TEXT("Binaries/Linux/libdh_link.so");
+#else
+			const TCHAR* Name = TEXT("Binaries/Win64/dh_link.dll");
+#endif
+			const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / Name);
 			void* Handle = FPaths::FileExists(File) ? FPlatformProcess::GetDllHandle(*File) : nullptr;
 			if (!Handle)
 			{
