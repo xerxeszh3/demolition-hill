@@ -255,6 +255,16 @@ FSR isn't AMD's plug-in, which there isn't for Unreal 5.9 yet, but their library
 game once `python unreal/Scripts/get_fsr.py` has fetched it, before you build. There's no DLSS: NVIDIA's licence doesn't let it go together with code
 under a licence like ours. There's no frame generation either.
 
+## Made for Linux
+
+```sh
+unreal/Scripts/package.sh /path/to/UE_5.9
+python3 unreal/Scripts/release.py VERSION --linux
+```
+
+make the game as a folder that runs on Linux without Proton, `build/package/Linux`, and a zip of it. Unreal can't build the Windows version there. This one
+doesn't update itself.
+
 ## On a Steam Deck, or without Unreal
 
 ```bat
