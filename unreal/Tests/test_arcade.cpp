@@ -3,8 +3,10 @@
 // use it all, and guests who hear about it. After game/tests/test_arcade.gd of
 // Jim Smith's Demolition Hill.
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <future>
 #include <limits>
 #include <map>
 #include <string>
@@ -21,7 +23,7 @@ namespace vehicle = dh::vehicle;
 
 namespace {
 
-int failures = 0;
+std::atomic<int> failures{0};  // some races run side by side
 constexpr double kStep = 1.0 / 120.0;
 
 void check(bool ok, const std::string& what) {
@@ -507,7 +509,8 @@ void test_restart() {
     }
 }
 
-void test_race(const char* name, const OvalTrack& on, std::uint32_t seed, double rough) {
+// Returns how often somebody got stuck.
+int test_race(const char* name, const OvalTrack& on, std::uint32_t seed, double rough, int most_stuck = 4) {
     Game game(on, 8, Arcade::laps_for(on.lap_length()), seed);
     for (std::size_t i = 0; i < game.racers.size(); ++i) {
         game.racers[i].drives = true;
@@ -547,7 +550,26 @@ void test_race(const char* name, const OvalTrack& on, std::uint32_t seed, double
                 end.front().time, end.front().car + 1, end.back().time - end.front().time, crates, used.size(), spins, strayed, stuck, over);
     check(game.race.finished() && std::all_of(end.begin(), end.end(), [](const Standing& it) { return it.home; }), std::string(name) + ": not everybody comes home");
     check(crates > 30 && used.size() >= 7 && spins > 8, std::string(name) + ": the bots don't play");
-    check(strayed < game.track.track_width * 0.5 + (on.eight ? 1.5 : 0.5) && stuck <= 4 && over <= 1, std::string(name) + ": off the track");
+    check(strayed < game.track.track_width * 0.5 + (on.eight ? 1.5 : 0.5) && stuck <= most_stuck && over <= 1, std::string(name) + ": off the track");
+    return stuck;
+}
+
+// In the mud one race says little: about one in 20 has five or six cars stuck,
+// and which one it is changes with the compiler. So it goes by several.
+void test_races_in_mud() {
+    constexpr int kRaces = 5;
+    OvalTrack track = OvalTrack::county_loop(vehicle::Paving::Clay);
+    track.raining = true;
+    std::vector<std::future<int>> races;
+    for (int i = 0; i < kRaces; ++i) {
+        races.push_back(std::async(std::launch::async, [&track, i] { return test_race("wet clay", track, 4u + static_cast<std::uint32_t>(i) * 10u, 1.0, 8); }));
+    }
+    int stuck = 0;
+    for (std::future<int>& each : races) {
+        stuck += each.get();
+    }
+    std::printf("wet clay: stuck %.1f times a race\n", static_cast<double>(stuck) / kRaces);
+    check(stuck <= 3 * kRaces, "wet clay: cars keep getting stuck");
 }
 
 }  // namespace
@@ -572,12 +594,12 @@ int main() {
     test_race("clay", county(vehicle::Paving::Clay, false), 1, 0.35);
     test_race("asphalt", county(vehicle::Paving::Asphalt, false), 2, 0.7);
     test_race("snow", county(vehicle::Paving::Snow, false), 3, 0.35);
-    test_race("wet clay", county(vehicle::Paving::Clay, true), 4, 1.0);
+    test_races_in_mud();
     test_race("oval", OvalTrack(), 5, 0.35);
     test_race("eight", OvalTrack::figure_eight(), 6, 0.35);
     test_race("road", OvalTrack::road_course(), 7, 0.35);
     test_race("own one", OvalTrack::own(OwnTrack::examples()[0]), 8, 0.35);
     test_race("own two", OvalTrack::own(OwnTrack::examples()[1]), 9, 0.35);
-    std::printf(failures ? "%d checks failed\n" : "passed\n", failures);
+    std::printf(failures ? "%d checks failed\n" : "passed\n", failures.load());
     return failures ? 1 : 0;
 }
