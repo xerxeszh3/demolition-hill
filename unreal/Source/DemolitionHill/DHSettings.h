@@ -210,6 +210,9 @@ public:
 	/** The player shifts, instead of the automatic. */
 	UPROPERTY(config)
 	bool bManual;
+	/** dh::port::Help: how much of the driving is done for the player. */
+	UPROPERTY(config)
+	int32 DrivingHelp = 1;  // the pedals; in files from before there was a choice too
 	/** Seen from the driver's seat, not from behind. */
 	UPROPERTY(config)
 	bool bInside;

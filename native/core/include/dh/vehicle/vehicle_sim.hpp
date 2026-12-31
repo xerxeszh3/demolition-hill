@@ -29,6 +29,7 @@ struct VehicleParams {
     double rear_anti_roll = 8000.0;    // N/m
     TireParams tire;
     double grip_scale = 1.0;  // tuning multiplier on every surface's friction
+    double front_grip = 1.0;  // the front tyres' share of that: less, and a car pushes wide before its tail goes
     EngineParams engine;
     GearboxParams gearbox;
     SteeringParams steering;

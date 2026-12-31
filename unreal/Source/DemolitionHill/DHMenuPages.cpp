@@ -121,6 +121,21 @@ namespace
 			Settings->SaveSettings();
 		});
 	}
+	FDHMenuRow HelpRow()
+	{
+		return Choice(TEXT("Driving help"), TEXT("Pedals: eases spinning wheels and locked brakes, and the steering is all yours. Everything: catches slides for you as well. None: it's only you and the car."), [] {
+			switch (dh::port::Help(UDHUserSettings::Get()->DrivingHelp))
+			{
+			case dh::port::Help::Off: return FString(TEXT("None"));
+			case dh::port::Help::Full: return FString(TEXT("Everything"));
+			default: return FString(TEXT("Pedals"));
+			}
+		}, [](int32 By) {
+			UDHUserSettings* Settings = UDHUserSettings::Get();
+			Settings->DrivingHelp = Around(Settings->DrivingHelp, By, int32(dh::port::Help::Count));
+			Settings->SaveSettings();
+		});
+	}
 	FDHMenuRow ViewRow()
 	{
 		return Choice(TEXT("View"), *FString::Printf(TEXT("While you drive, %s or %s on a gamepad changes it too."), *DHControls::Keys(EDHAction::View, false), *DHControls::Keys(EDHAction::View, true)), [] {
@@ -876,6 +891,7 @@ FDHMenuPage ADHGameMode::ControlsPage(TFunction<void()> Back, const FString& Sai
 	Page.Title = TEXT("CONTROLS");
 	Page.Under = Said.IsEmpty() ? FString(TEXT("Choose one, then press the key or button you want for it")) : Said;
 	Page.Rows.Add(GearboxRow());
+	Page.Rows.Add(HelpRow());
 	for (int32 i = 0; i < int32(EDHAction::Count); ++i)
 	{
 		const EDHAction What = EDHAction(i);

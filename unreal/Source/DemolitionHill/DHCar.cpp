@@ -477,8 +477,15 @@ void ADHCar::CountHits()
 	}
 }
 
-void ADHCar::Steer(const dh::vehicle::DriverInput& Input, bool bNowHorn)
+dh::port::Help ADHCar::HelpWanted() const
 {
+	// The bots' lines and speeds go by the help they've always had.
+	return Who == EDHDriver::Player || Who == EDHDriver::Remote ? Helped.load() : dh::port::Help::Full;
+}
+
+void ADHCar::Steer(const dh::vehicle::DriverInput& Input, bool bNowHorn, dh::port::Help With)
+{
+	Helped = With;
 	bHorn = bNowHorn;
 	FScopeLock Hold(&Lock);
 	Controls = Input;
@@ -1172,7 +1179,7 @@ void ADHCar::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 		return;
 	}
 	Raw.throttle = Foot.update(Raw.throttle, Chassis, DeltaTime);
-	Apply(Aids.update(Chassis, State, Raw, DeltaTime));
+	Apply(Aids.update(Chassis, State, Raw, DeltaTime, HelpWanted()));
 }
 
 void ADHCar::Shift(dh::vehicle::DriverInput& Raw, double DeltaTime)
@@ -1310,6 +1317,7 @@ void ADHCar::ReadControls()
 		Settings->SaveSettings();
 	}
 	bManual = Settings->bManual;
+	Helped = dh::port::Help(Settings->DrivingHelp);
 	if (Pressed(EDHAction::View))
 	{
 		Settings->bInside = !Settings->bInside;

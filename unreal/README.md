@@ -125,7 +125,23 @@ ground and the rev limiter shake it; *Gamepad's rumble* in the settings says how
 
 ## Steering and sliding
 
-The driving aids (`Core/src/driving_aids.cpp`) turn the front wheels as far as the tyres can use at that speed, and no further: the muscle
+How much of it is done for you is up to *Driving help*, under *Controls*:
+
+| | Spinning wheels, locked brakes | Steering |
+|---|---|---|
+| None | Yours | Yours |
+| Pedals, to begin with | Eased | Yours |
+| Everything | Eased | Slides are caught and held for you, as described further down |
+
+With the steering yours, the wheel at speed turns the front wheels as far as they can use in a steady bend. Steer into a skid and they go as far as the slide
+does and 8 degrees more; let go and caster turns them towards where the car is going. Nothing countersteers for you: floored in a bend the tail comes out by 25
+to 90 degrees, by car and by ground, and who keeps the wheel turned in goes round. Somebody who sees it 0.18 s late and has only keys can hold a slide in every
+car on every surface (`Tests/test_handling.cpp`). The rules are those of Jim Smith's Demolition Hill.
+
+The cars have most of their roll stiffness at the front, and front tyres with 3 % less grip than the back ones: turned in and left alone they push wide instead
+of spinning. Bots still drive with everything, and online each player's own choice counts.
+
+With *Everything*, the driving aids (`Core/src/driving_aids.cpp`) turn the front wheels as far as the tyres can use at that speed, and no further: the muscle
 car gets 90% of its grip out of a turn at speed, where it used to get about 80%. Pull the handbrake in a turn and the
 tail comes out to some 26 degrees, not round. Keep your foot down and it stays there: the rear tyres spin and push the car on
 round the bend, steering out of the slide takes it wider and steering in brings it tighter. Lift, or steer straight, and it comes back into line.
@@ -489,6 +505,7 @@ Esc pauses, with the settings and the way out; so do Back and Start on a gamepad
 | `-paint=0..10` | The colour of your car |
 | `-driver=0..10` | Who you are: Earl, Dale, Tammy, Marcus, Ray, Kenji, Rosa, Bubba, Duke, Crystal, Jesse |
 | `-tyres=0..5` | All-terrains, dirt tyres, mud tyres, slicks, rain tyres, snow tyres |
+| `-help=1` | Driving help: 0 none, 1 the pedals, 2 everything |
 | `-manual` | A manual gearbox. With `-test` or `-drive` it's shifted for you |
 | `-play` | Straight to the track, past the menu |
 | `-inside` | From the driver's seat |

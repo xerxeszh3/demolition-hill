@@ -20,6 +20,7 @@
 
 #include "dh/port/car_specs.hpp"
 #include "dh/port/conditions.hpp"
+#include "dh/port/driving_aids.hpp"
 #include "dh/port/session.hpp"
 
 #include "DHControls.h"
@@ -158,6 +159,7 @@ void UDHUserSettings::ToDefaults()
 	Volume = 0.8f;
 	OwnEngine = OtherEngines = Effects = Crowd = Rumble = 1.0f;
 	bManual = bInside = false;
+	DrivingHelp = int32(dh::port::Help::Pedals);
 	Upscaler = int32(OnDeck() ? EDHUpscaler::Taa : EDHUpscaler::Tsr);  // TSR is made for faster cards
 	Sharpness = 0.0f;
 	LessDelay = 0;
@@ -229,6 +231,7 @@ void UDHUserSettings::Begin()
 	}
 	// Unreal has applied what's in the file, which isn't what a test or a Deck's first time wants.
 	ApplyNonResolutionSettings();
+	DrivingHelp = FMath::Clamp(DrivingHelp, 0, int32(dh::port::Help::Count) - 1);
 	SaveSettings();
 }
 
@@ -354,6 +357,7 @@ void UDHSession::Initialize(FSubsystemCollectionBase& Collection)
 	const TCHAR* Line = FCommandLine::Get();
 	UDHUserSettings::Get()->bManual |= FParse::Param(Line, TEXT("manual"));
 	UDHUserSettings::Get()->bInside |= FParse::Param(Line, TEXT("inside"));
+	FParse::Value(Line, TEXT("-help="), UDHUserSettings::Get()->DrivingHelp);
 	FParse::Value(Line, TEXT("-car="), Choices.Car);
 	FParse::Value(Line, TEXT("-paint="), Choices.Paint);
 	FParse::Value(Line, TEXT("-modcar="), Choices.ModCar);
