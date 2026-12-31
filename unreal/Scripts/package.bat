@@ -23,6 +23,11 @@ popd
 
 python "%ROOT%\unreal\Scripts\get_fsr.py" || echo Without AMD's files, or some fetched earlier, there'll be no FSR.
 
+rem The art in the project is made out of Art and game/assets. Without this, what's
+rem packed is whatever was made the last time.
+call "%~1\Engine\Build\BatchFiles\Build.bat" DemolitionHillEditor Win64 Development -project="%ROOT%\unreal\DemolitionHill.uproject" || exit /b 1
+"%~1\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "%ROOT%\unreal\DemolitionHill.uproject" -run=pythonscript -script="%ROOT%\unreal\Scripts\import_art.py" -unattended -nosplash -AllowCommandletRendering || exit /b 1
+
 call "%~1\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun -project="%ROOT%\unreal\DemolitionHill.uproject" -platform=Win64 -target=DemolitionHill -clientconfig=Shipping -build -cook -stage -pak -iostore -compressed -nodebuginfo -unattended -nop4 -utf8output -applocaldirectory="%~1\Engine\Binaries\ThirdParty\AppLocalDependencies" -stagingdirectory="%OUT%" || exit /b 1
 
 copy /y "%ROOT%\LICENSE" "%OUT%\Windows\LICENSE.txt" >nul || exit /b 1
