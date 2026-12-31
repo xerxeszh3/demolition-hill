@@ -12,6 +12,12 @@ OUT=${2:-$ROOT/build/package}
 
 (cd "$ROOT/unreal/Link" && cargo build --release --locked --target-dir "$ROOT/build/link")
 
+# The art in the project is made out of Art and game/assets. Without this, what's
+# packed is whatever was made the last time.
+"$UNREAL/Engine/Build/BatchFiles/Linux/Build.sh" DemolitionHillEditor Linux Development -project="$ROOT/unreal/DemolitionHill.uproject"
+"$UNREAL/Engine/Binaries/Linux/UnrealEditor-Cmd" "$ROOT/unreal/DemolitionHill.uproject" -run=pythonscript \
+    -script="$ROOT/unreal/Scripts/import_art.py" -unattended -nosplash -AllowCommandletRendering -RenderOffscreen
+
 "$UNREAL/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun -project="$ROOT/unreal/DemolitionHill.uproject" \
     -platform=Linux -target=DemolitionHill -clientconfig=Shipping -build -cook -stage -pak -iostore -compressed \
     -nodebuginfo -unattended -nop4 -utf8output -stagingdirectory="$OUT"

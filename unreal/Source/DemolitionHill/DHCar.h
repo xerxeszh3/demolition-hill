@@ -248,7 +248,9 @@ public:
 	double WorstShake() const { return MostShaken; }
 	// Playing over the network.
 	/** What a player elsewhere does with it. */
-	void Steer(const dh::vehicle::DriverInput& Input, bool bHorn = false);
+	void Steer(const dh::vehicle::DriverInput& Input, bool bHorn = false, dh::port::Help With = dh::port::Help::Pedals);
+	/** How much of the driving is done for whoever drives. */
+	dh::port::Help HelpWanted() const;
 	/** Whoever drives it leans on the horn. */
 	bool Honks() const { return bHorn; }
 	void Honk(bool bNow) { bHorn = bNow; }
@@ -441,6 +443,7 @@ private:
 	std::atomic<bool> bTowed{false};  // to just ahead of the truck
 	std::atomic<bool> bBrakes{false};
 	std::atomic<bool> bManual{false};
+	std::atomic<dh::port::Help> Helped{dh::port::Help::Pedals};  // for people: see HelpWanted
 	std::atomic<bool> bHorn{false};
 	std::atomic<int32> Shifts{0};  // up, less down
 	std::atomic<double> HardestPull{0.0};

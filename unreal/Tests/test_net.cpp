@@ -766,14 +766,22 @@ void test_packing() {
         check(decode_input(encode_input(sent), got) && got.input.gear == wanted, "gear " + std::to_string(gear) + " arrives as " + std::to_string(got.input.gear));
     }
 
-    for (int held = 0; held < 8; ++held) {
+    for (int held = 0; held < 24; ++held) {
         InputNews sent, got;
         sent.input.handbrake = (held & 1) != 0;
         sent.horn = (held & 2) != 0;
         sent.back = (held & 4) != 0;
+        sent.help = static_cast<Help>(held >> 3);
         sent.uses = static_cast<std::uint8_t>(held * 31);
         sent.resets = 9;
-        check(decode_input(encode_input(sent), got) && got.input.handbrake == sent.input.handbrake && got.horn == sent.horn && got.back == sent.back && got.uses == sent.uses && got.resets == 9, "handbrake, horn and what's used, " + std::to_string(held));
+        check(decode_input(encode_input(sent), got) && got.input.handbrake == sent.input.handbrake && got.horn == sent.horn && got.back == sent.back && got.uses == sent.uses && got.resets == 9 && got.help == sent.help, "handbrake, horn, what's used and the help, " + std::to_string(held));
+    }
+
+    {
+        Bytes odd = encode_input({});
+        InputNews got;
+        odd[6] = 24;  // help there is none of
+        check(!decode_input(odd, got), "an input with an unknown kind of help is taken");
     }
 
     const CarSetup setup = car_setup(BodyStyle::Van);

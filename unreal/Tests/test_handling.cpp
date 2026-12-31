@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "test_body.hpp"
 
@@ -27,8 +28,9 @@ void check(bool ok, const std::string& what) {
 
 const char* name_of(int surface) { return surface == kAsphalt ? "asphalt" : surface == kDirt ? "clay" : "snow"; }
 
-TestCar rolling(BodyStyle style, int surface, double speed) {
+TestCar rolling(BodyStyle style, int surface, double speed, Help help = Help::Full) {
     TestCar car(style, surface);
+    car.help = help;
     for (int i = 0; i < 120; ++i) {
         car.tick({}, kStep);
     }
@@ -70,7 +72,8 @@ void test_cornering() {
                         before = heading(car);
                         widest = std::max(widest, std::abs(angle(car)));
                     }
-                    const double used = turned / 2.0 * pace / kGravity / (car.ground.grip.mu * car.setup.params.grip_scale);
+                    // The front tyres have the least, on purpose, so that's all there is for a steady turn.
+                    const double used = turned / 2.0 * pace / kGravity / (car.ground.grip.mu * car.setup.params.grip_scale * car.setup.params.front_grip);
                     if (speed == 22.0) {
                         std::printf("%-7s %-7s at 22 m/s, %s: turns with %.0f%% of its grip, %.0f deg sideways at most\n", car.setup.name, name_of(surface), flat ? "flat out" : "steady  ", used * 100.0, widest);
                     }
@@ -320,6 +323,132 @@ void test_bent_wheel_hands_off_pulls_gently() {
     }
 }
 
+// --- With the steering left to the player ------------------------------------------
+
+struct Slide {
+    double widest = 0.0;  // degrees
+    double end = 0.0;     // the same, after `seconds`
+    double held = 0.0;    // s at 10 to 50 degrees
+};
+
+// 65 km/h into a right turn, half a second of handbrake, then `drive` says what
+// the keys do, by the time and by the car's angle.
+template <class Drive>
+Slide after_handbrake(BodyStyle style, int surface, Help help, double seconds, Drive drive) {
+    TestCar car = rolling(style, surface, 18.0, help);
+    Slide out;
+    for (int i = 0; i * kStep < seconds; ++i) {
+        const double t = i * kStep, now = angle(car);
+        vehicle::DriverInput keys;
+        if (t < 0.6) {
+            keys.steer = 1.0;
+            keys.handbrake = t > 0.1;
+        } else {
+            keys = drive(now);
+        }
+        car.tick(keys, kStep);
+        out.widest = std::max(out.widest, std::abs(now));
+        out.held += t > 1.0 && now > 10.0 && now < 50.0 ? kStep : 0.0;
+        out.end = now;
+    }
+    return out;
+}
+
+// The wheel hard over and `pedal` down for 4 s from 80 km/h: degrees sideways at most.
+double widest_turned_in(BodyStyle style, int surface, Help help, double pedal) {
+    TestCar car = rolling(style, surface, 22.0, help);
+    double widest = 0.0;
+    for (int i = 0; i < 480; ++i) {
+        vehicle::DriverInput keys;
+        keys.steer = 1.0;
+        keys.throttle = pedal;
+        car.tick(keys, kStep);
+        widest = std::max(widest, std::abs(angle(car)));
+    }
+    return widest;
+}
+
+void test_own_steering_wheel_hard_over_off_throttle_doesnt_spin() {
+    for (const int surface : {kAsphalt, kDirt, kSnow}) {
+        double widest = 0.0;
+        for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
+            const double wide = widest_turned_in(static_cast<BodyStyle>(style), surface, Help::Pedals, 0.0);
+            widest = std::max(widest, wide);
+            check(wide < (surface == kSnow ? 50.0 : surface == kDirt ? 25.0 : 12.0), car_on(style, surface) + ": spins with nothing but the wheel turned, " + std::to_string(wide) + " deg");
+        }
+        std::printf("own steering on %-7s: %.0f deg sideways at most with the wheel hard over\n", name_of(surface), widest);
+    }
+}
+
+// Rear-wheel drive: a foot to the floor brings the tail out, and nobody takes it back in.
+void test_own_steering_floored_in_a_turn_brings_the_tail_out() {
+    for (const int surface : {kAsphalt, kDirt, kSnow}) {
+        for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
+            const BodyStyle body = static_cast<BodyStyle>(style);
+            const double coasts = widest_turned_in(body, surface, Help::Pedals, 0.0), floored = widest_turned_in(body, surface, Help::Pedals, 1.0);
+            const double held = widest_turned_in(body, surface, Help::Full, 1.0);
+            check(floored > coasts * 1.5, car_on(style, surface) + ": power doesn't bring its tail out, " + std::to_string(floored) + " deg");
+            check(floored > held * 1.8, car_on(style, surface) + ": something catches the slide, " + std::to_string(floored) + " deg");
+        }
+    }
+}
+
+// Wheel kept in, foot kept down: with no help at all that's a spin, and with
+// the pedals eased it still goes much further than the 26 degrees it's held at.
+void test_own_steering_without_countersteer_the_slide_runs_away() {
+    const auto careless = [](double) {
+        vehicle::DriverInput keys;
+        keys.steer = 1.0;
+        keys.throttle = 0.8;
+        return keys;
+    };
+    for (const int surface : {kAsphalt, kDirt, kSnow}) {
+        for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
+            const BodyStyle body = static_cast<BodyStyle>(style);
+            check(after_handbrake(body, surface, Help::Off, 5.0, careless).widest > 90.0, car_on(style, surface) + ": never spins");
+            check(after_handbrake(body, surface, Help::Pedals, 5.0, careless).widest > 50.0, car_on(style, surface) + ": the slide is held for the player");
+        }
+    }
+}
+
+// Somebody who sees it 0.18 s late and only has keys can hold it, and never spins.
+void test_own_steering_late_countersteer_holds_the_slide() {
+    for (const int surface : {kAsphalt, kDirt, kSnow}) {
+        double least = 9.0, widest = 0.0;
+        for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
+            for (const Help help : {Help::Off, Help::Pedals}) {
+                std::vector<double> seen;
+                // Without help it takes a lighter foot, above all with the muscle car's engine.
+                const double foot = help == Help::Off ? 0.4 : 0.7;
+                const Slide it = after_handbrake(static_cast<BodyStyle>(style), surface, help, 4.0, [&seen, foot](double now) {
+                    seen.push_back(now);
+                    const std::size_t late = seen.size() > 22 ? seen.size() - 22 : 0, before = late > 12 ? late - 12 : 0;
+                    const double off = seen[late] - 22.0 + 0.25 * (seen[late] - seen[before]) / 0.1;
+                    vehicle::DriverInput keys;
+                    keys.steer = off > 4.0 ? -1.0 : off < -6.0 ? 1.0 : 0.0;
+                    keys.throttle = foot;
+                    return keys;
+                });
+                least = std::min(least, it.held);
+                widest = std::max(widest, it.widest);
+                check(it.widest < 75.0, car_on(style, surface) + ": can't be caught, " + std::to_string(it.widest) + " deg");
+                check(it.held > 1.2, car_on(style, surface) + ": can't be held, " + std::to_string(it.held) + " s");
+            }
+        }
+        std::printf("own steering on %-7s: countersteering late holds a slide for %.1f of 3 s at least, %.0f deg at most\n", name_of(surface), least, widest);
+    }
+}
+
+// Let go of wheel and pedals and caster has it straight again.
+void test_own_steering_hands_off_straightens_up() {
+    for (const int surface : {kAsphalt, kDirt, kSnow}) {
+        for (int style = 0; style < static_cast<int>(BodyStyle::Count); ++style) {
+            const Slide it = after_handbrake(static_cast<BodyStyle>(style), surface, Help::Pedals, 5.0, [](double) { return vehicle::DriverInput{}; });
+            check(std::abs(it.end) < 3.0, car_on(style, surface) + ": doesn't straighten up, " + std::to_string(it.end) + " deg");
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -332,6 +461,11 @@ int main() {
     test_stick_part_way_turns_part_as_hard();
     test_stick_all_the_way_or_not_at_all_is_a_key();
     test_bent_wheel_hands_off_pulls_gently();
+    test_own_steering_wheel_hard_over_off_throttle_doesnt_spin();
+    test_own_steering_floored_in_a_turn_brings_the_tail_out();
+    test_own_steering_without_countersteer_the_slide_runs_away();
+    test_own_steering_late_countersteer_holds_the_slide();
+    test_own_steering_hands_off_straightens_up();
     std::printf(failures == 0 ? "all handling checks passed\n" : "%d checks failed\n", failures);
     return failures == 0 ? 0 : 1;
 }

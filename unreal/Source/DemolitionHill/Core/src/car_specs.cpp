@@ -12,9 +12,15 @@ constexpr double kStandardMass = 1900.0;
 
 // Against the Godot game's, whose cars are held up by the edges of their
 // tyres. Without that prop they lean some 4 degrees per g, like the big soft
-// sedans they are, and most of the anti-roll sits at the back to keep the
-// tail as lively as it was.
-constexpr double kSpring = 0.8, kDamper = 0.9, kFrontRoll = 0.7, kRearRoll = 1.6;
+// sedans they are, and nearly all of the anti-roll sits at the front, where cars
+// like these had their only bar. With as much of it at the back, and nobody to
+// catch slides, turning the wheel at speed was enough to spin them.
+constexpr double kSpring = 0.8, kDamper = 0.9, kFrontRoll = 1.6, kRearRoll = 0.7;
+
+// Every maker had them push wide at the limit, by soft bushings and by how the
+// front wheels lean out in a bend. We have neither, so this stands for both. How
+// much is our own estimate: the least that keeps a steady turn from spinning.
+constexpr double kFrontGrip = 0.97;
 
 // The front wheels can turn as far as this at any speed, and quickly: that's
 // what it takes to catch a slide. How much of it the wheel uses is up to
@@ -189,6 +195,7 @@ CarSetup car_setup(BodyStyle style) {
     p.suspension.rebound_damping *= kDamper;
     p.front_anti_roll *= kFrontRoll;
     p.rear_anti_roll *= kRearRoll;
+    p.front_grip = kFrontGrip;
     // How the brakes are shared out goes by where a car's weight is, or the back
     // wheels of one with a heavy nose lock long before the front ones do. In all
     // of them both ends give in together where there's this much grip.

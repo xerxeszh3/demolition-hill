@@ -299,6 +299,19 @@ void SDHTrackMap::LetGo(bool bKeep)
 		Drawing->It.take_back();
 	}
 	Drawing->It.settle();
+	// The road ends before the map does. A cursor that went on without what it
+	// carried comes back to it, or the next button would find nothing there.
+	const OwnTrack& Now = Drawing->It.track();
+	if (!bPointer && Grab == EGrab::Corner && Drawing->Picked >= 0 && Drawing->Picked < int32(Now.corners.size()))
+	{
+		Drawing->CursorX = Now.corners[Drawing->Picked].x;
+		Drawing->CursorZ = Now.corners[Drawing->Picked].z;
+	}
+	else if (!bPointer && Grab == EGrab::Thing && Drawing->PickedThing >= 0 && Drawing->PickedThing < int32(Now.props.size()))
+	{
+		Drawing->CursorX = Now.props[Drawing->PickedThing].x;
+		Drawing->CursorZ = Now.props[Drawing->PickedThing].z;
+	}
 	Grab = EGrab::Nothing;
 }
 

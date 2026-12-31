@@ -25,6 +25,7 @@ struct TestCar {
     dh::port::BodyState body;
     dh::port::DrivingAids aids;
     dh::port::KeyboardThrottle foot;
+    dh::port::Help help = dh::port::Help::Full;
     dh::vehicle::GroundSample ground;
     const dh::port::OvalTrack* track = nullptr;  // flat and all one surface without
     dh::port::TrackGround track_ground;
@@ -116,7 +117,7 @@ struct TestCar {
     void control(const dh::vehicle::DriverInput& keys, double dt) {
         dh::vehicle::DriverInput raw = keys;
         raw.throttle = foot.update(keys.throttle, chassis, dt);
-        chassis.set_input(aids.update(chassis, body, raw, dt));
+        chassis.set_input(aids.update(chassis, body, raw, dt, help));
     }
 
     void tick(const dh::vehicle::DriverInput& keys, double dt) {

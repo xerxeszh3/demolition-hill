@@ -75,6 +75,22 @@ constexpr double kStickFrom = 1.2, kStickFull = 1.8;  // of the back tyres' best
 constexpr double kStickEnd = 4.0;
 constexpr double kDegrees = 180.0 / kPi;
 
+// Without anybody catching slides: how Jim Smith's Demolition Hill steers
+// (native/core/src/vehicle/steering.cpp there). The wheel goes where the driver
+// has it. Turned into a skid the front wheels may go as far as the slide does
+// and a little further, and nobody's hands are quicker than kHandSpeed. Let go
+// of, they trail the way the front axle goes, as on casters. When, how far and
+// how soon to countersteer is the driver's business.
+constexpr double kCounterFrom = 0.05, kCounterMargin = 0.14;             // rad of slide
+constexpr double kTurnRate = 3.0, kReturnRate = 4.0, kCounterRate = 7.0;  // of the lock per second
+constexpr double kHandSpeed = 1.22, kCasterSpeed = 2.1;                   // rad/s at the front wheels
+constexpr double kCasterShare = 0.85, kHandsOff = 0.12;
+constexpr double kTrailFrom = 0.052, kTrailFull = 0.157;  // rad of slide
+constexpr double kTrailSlow = 3.0, kTrailFast = 5.0;      // m/s
+// What spinning the driven wheels may do past the road's speed, as a share of
+// it, before the pedal is eased: plenty to hang the tail out with.
+constexpr double kSpinShare = 0.2, kSpinAtLeast = 6.0, kSpinFades = 3.0;  // -, m/s, m/s
+
 double mix(double a, double b, double t) { return a + (b - a) * t; }
 double sign(double v) { return v > 0.0 ? 1.0 : (v < 0.0 ? -1.0 : 0.0); }
 
@@ -87,7 +103,7 @@ Grip wheel_grip(const Chassis& car, int wheel) {
     const auto i = static_cast<std::size_t>(wheel);
     const vehicle::SurfaceGrip& g = car.hits()[i].ground.grip;
     const vehicle::VehicleParams& p = car.params();
-    return {g.mu * p.grip_scale * std::clamp(car.sim().modifiers().grip[i], 0.0, 1.0),
+    return {g.mu * p.grip_scale * (wheel < vehicle::kRearLeft ? p.front_grip : 1.0) * std::clamp(car.sim().modifiers().grip[i], 0.0, 1.0),
             p.tire.peak_slip_ratio * g.slip_scale, p.tire.peak_slip_angle * g.slip_scale};
 }
 
@@ -308,7 +324,53 @@ double way_ahead(const Chassis& car) {
     return car.sim().steering().angle() - (wheel(car, vehicle::kFrontLeft).slip_angle + wheel(car, vehicle::kFrontRight).slip_angle) * 0.5;
 }
 
+// rad at the front wheels with the wheel hard over and no slide to catch: what
+// the bend that this speed and grip allow needs, with the front tyres at their
+// best. It goes by the speed alone, so the tail coming out changes nothing.
+double corner_lock(const Chassis& car) {
+    const double speed = std::max(std::abs(car.ground_speed()), 1.0);
+    const Grip left = wheel_grip(car, vehicle::kFrontLeft), right = wheel_grip(car, vehicle::kFrontRight);
+    const Grip& best = left.mu > right.mu ? left : right;
+    return std::min(car.params().wheelbase * best.mu * kGravity / (speed * speed) + best.angle, everyday_lock(car));
+}
+
+// 1, or less of the pedal once the driven wheels run away.
+double spin_share(const Chassis& car, double pedal) {
+    const double road = std::abs(car.ground_speed());
+    const double driven = std::abs(wheel(car, vehicle::kRearLeft).omega + wheel(car, vehicle::kRearRight).omega) * 0.5 * car.params().wheel_radius;
+    return std::clamp(1.0 - (driven - road - kSpinShare * pedal * std::max(road, kSpinAtLeast)) / kSpinFades, 0.0, 1.0);
+}
+
 }  // namespace
+
+// rad at the front wheels, + = right.
+double DrivingAids::hands_on(const Chassis& car, double wanted, double dt) {
+    const double speed = car.ground_speed();
+    const bool stands = car.hits()[vehicle::kRearLeft].hit && car.hits()[vehicle::kRearRight].hit;
+    const double slide = stands && speed > kTrailSlow ? -rear_slide(car) : 0.0;  // + = the tail goes right
+    const double out = std::abs(slide), full = car.sim().steering().max_angle_at(speed);
+    const bool into = wanted * slide > 0.0;
+    double lock = corner_lock(car);
+    if (into) {
+        lock = std::max(lock, std::min(out + kCounterMargin * std::min(out / kCounterFrom, 1.0), full));
+    }
+    const bool steered = car.hits()[vehicle::kFrontLeft].hit && car.hits()[vehicle::kFrontRight].hit;
+    const double loose = !steered ? 0.0 : (1.0 - std::clamp(std::abs(wanted) / kHandsOff, 0.0, 1.0)) *
+                         std::clamp((out - kTrailFrom) / (kTrailFull - kTrailFrom), 0.0, 1.0) *
+                         std::clamp((speed - kTrailSlow) / (kTrailFast - kTrailSlow), 0.0, 1.0);
+    const double trailing = std::clamp(way_ahead(car) * kCasterShare, -full, full);
+    const double target = mix(wanted * lock, trailing, loose);
+    const bool countering = into && out > kCounterFrom;
+    const bool centring = std::abs(target) < std::abs(hands_) && target * hands_ >= 0.0;
+    double rate = std::min((countering ? kCounterRate : centring ? kReturnRate : kTurnRate) * lock, kHandSpeed);
+    if (loose > 0.0) {
+        rate = std::max(rate, kCasterSpeed * loose);
+    } else if (countering && (trailing - hands_) * wanted > 0.0) {
+        rate = kCasterSpeed;
+    }
+    hands_ += std::clamp(target - hands_, -rate * dt, rate * dt);
+    return hands_;
+}
 
 double DrivingAids::pedal_curve(double pedal, double grip) {
     const double linear = mix(kPedalLinearNoGrip, kPedalLinearTarmac, std::clamp(grip / kTarmacGrip, 0.0, 1.0));
@@ -356,16 +418,17 @@ double pulls(const Chassis& car, double pedal) {
 }  // namespace
 
 vehicle::DriverInput DrivingAids::update(const Chassis& car, const BodyState& body, const vehicle::DriverInput& pedals,
-                                         double dt) {
+                                         double dt, Help help) {
     const vehicle::DriverInput raw = car.on_edges ? pedals : without_resting(pedals);
     vehicle::DriverInput out = raw;
     const double full = car.sim().steering().max_angle_at(car.ground_speed());
     const double lock = everyday_lock(car) / full;  // of the whole rack
     // In reverse the pedals swap over and slip runs the other way.
     if (car.sim().telemetry().gear < 0) {
-        throttle_limit_ = car.on_edges ? 1.0 : ease_throttle(car, throttle_limit_, kAngle, 0.0, 0.0, dt);
+        throttle_limit_ = car.on_edges || help == Help::Off ? 1.0 : ease_throttle(car, throttle_limit_, kAngle, 0.0, 0.0, dt);
         brake_limit_ = 1.0;
         wheel_ = raw.steer;
+        hands_ = raw.steer * lock * full;
         help_ = raw.handbrake ? 0.0 : std::min(help_ + dt / kHandbrakeFade, 1.0);
         drift_ = 0.0;
         out.steer = raw.steer * lock - (car.on_edges ? 0.0 : bent(car, lock));
@@ -373,6 +436,17 @@ vehicle::DriverInput DrivingAids::update(const Chassis& car, const BodyState& bo
         if (!car.on_edges && (!automatic || raw.brake > raw.throttle)) {
             double& pedal = automatic ? out.brake : out.throttle;
             pedal = std::min(pulls(car, pedal), throttle_limit_);
+        }
+        return out;
+    }
+    if (help != Help::Full) {
+        drift_ = 0.0;
+        out.steer = std::clamp(hands_on(car, raw.steer, dt) / full, -1.0, 1.0) - bent(car, lock);
+        out.throttle = pulls(car, raw.throttle);
+        brake_limit_ = help == Help::Off ? 1.0 : ease_brake(car, brake_limit_, dt);
+        if (help == Help::Pedals) {
+            out.throttle *= spin_share(car, raw.throttle);
+            out.brake = std::min(raw.brake, brake_limit_);
         }
         return out;
     }

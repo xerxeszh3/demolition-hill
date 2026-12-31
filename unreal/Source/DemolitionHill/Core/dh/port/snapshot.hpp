@@ -9,6 +9,7 @@
 #include "dh/net/snapshot_codec.hpp"
 #include "dh/port/chassis.hpp"
 #include "dh/port/derby.hpp"
+#include "dh/port/driving_aids.hpp"
 #include "dh/port/hill.hpp"
 #include "dh/port/link.hpp"
 #include "dh/port/race.hpp"
@@ -88,6 +89,7 @@ struct InputNews {
     std::uint8_t resets = 0;  // counts up when the player wants to be put back on the track
     std::uint8_t uses = 0;    // and when what's in the box is used, in an arcade race...
     bool back = false;        // ... over the shoulder
+    Help help = Help::Pedals;  // the host drives the car as well, and has to do it alike
 };
 Bytes encode_input(const InputNews& news);
 bool decode_input(const Bytes& data, InputNews& news);
